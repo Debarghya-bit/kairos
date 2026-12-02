@@ -1,0 +1,601 @@
+/* Modals */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  background: rgba(23, 20, 15, 0.42);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s ease, visibility 0.2s ease;
+}
+
+body.has-modal .modal-backdrop {
+  opacity: 1;
+  visibility: visible;
+}
+
+.modal {
+  width: min(760px, calc(100vw - 24px));
+  max-height: min(88dvh, 820px);
+  overflow-y: auto;
+  border: 0;
+  border-radius: var(--radius);
+  padding: var(--space-5);
+  background: color-mix(in srgb, var(--surface) var(--surface-alpha), transparent);
+  color: var(--ink);
+  box-shadow: 0 24px 56px rgba(23, 20, 15, 0.28);
+  backdrop-filter: blur(var(--blur));
+  opacity: 0;
+  transform: translateY(12px) scale(0.98);
+  visibility: hidden;
+  transition: opacity 0.22s ease, transform 0.22s ease, visibility 0.22s ease;
+}
+
+.modal[open] {
+  display: block;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  visibility: visible;
+}
+
+@starting-style {
+  .modal[open] {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+
+.modal::backdrop {
+  background: transparent;
+}
+
+.modal header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.modal h2 {
+  margin: 0;
+  font-family: var(--display);
+}
+
+.modal-tabs,
+.control-row,
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.modal-tabs {
+  margin-bottom: var(--space-5);
+}
+
+/* Clock, Timer & Stopwatch */
+.clock-modal.fullscreen {
+  width: 100vw;
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  border-radius: 0;
+}
+
+.clock-pane {
+  display: none;
+  min-height: 300px;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-4);
+  text-align: center;
+}
+
+.clock-pane.is-active {
+  display: grid;
+}
+
+.clock-pane time {
+  font-size: clamp(2.4rem, 9vw, 4.8rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.timer-inputs {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.timer-inputs input {
+  width: 72px;
+  text-align: center;
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.lap-list {
+  width: min(420px, 100%);
+  max-height: 150px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.lap-list li {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--well);
+}
+
+/* Pomodoro */
+.pomo-phases {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.pomo-phases .keycap {
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: 0.84rem;
+}
+
+.pomo-ring-wrap {
+  position: relative;
+  width: 184px;
+  height: 184px;
+  display: grid;
+  place-items: center;
+}
+
+.pomo-ring {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.pomo-ring-track,
+.pomo-ring-progress {
+  fill: none;
+  stroke-width: 10;
+}
+
+.pomo-ring-track {
+  stroke: var(--well);
+}
+
+.pomo-ring-progress {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.25s linear, stroke 0.2s ease;
+}
+
+.pomo-pane[data-phase="short"] .pomo-ring-progress,
+.pomo-pane[data-phase="long"] .pomo-ring-progress {
+  stroke: var(--success);
+}
+
+.pomo-center {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+}
+
+.pomo-center time {
+  font-size: 2.3rem;
+  line-height: 1;
+}
+
+.pomo-status {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.pomo-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+.pomo-autostart {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.pomo-autostart input {
+  accent-color: var(--accent);
+}
+
+.pomo-durations {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.pomo-durations label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.pomo-durations input {
+  width: 72px;
+  text-align: center;
+  border: 0;
+  border-radius: 8px;
+  padding: 7px 8px;
+  background: var(--well);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.1);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Calculator */
+.calculator-modal {
+  width: min(540px, calc(100vw - 24px));
+}
+
+.calc-display-wrap {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--well);
+  box-shadow: inset 0 3px 7px rgba(0, 0, 0, 0.14);
+  display: grid;
+  gap: 6px;
+}
+
+.calc-display {
+  min-height: 52px;
+  text-align: right;
+  font-size: 1.9rem;
+  font-weight: 600;
+  overflow-x: auto;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.calc-base-readout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.calc-base-readout span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calc-toolbar,
+.calc-memory {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
+}
+
+.calc-toolbar select {
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--well);
+  color: var(--ink);
+}
+
+.calc-scientific,
+.calc-programmer {
+  display: none;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.calculator-modal[data-mode="scientific"] .calc-scientific {
+  display: grid;
+}
+
+.calculator-modal[data-mode="programmer"] .calc-programmer {
+  display: grid;
+}
+
+.calculator-modal[data-mode="programmer"] [data-angle] {
+  display: none;
+}
+
+.calc-keypad {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.calc-keypad button,
+.calc-scientific button,
+.calc-programmer button {
+  min-height: 42px;
+  padding: 6px 8px;
+}
+
+.calc-history {
+  display: grid;
+  gap: 4px;
+  max-height: 112px;
+  overflow-y: auto;
+  margin-top: var(--space-3);
+}
+
+.calc-history button {
+  border: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.calc-history button:hover {
+  background: var(--well);
+  color: var(--ink);
+}
+
+/* Music & SVG Gramophone */
+.music-modal {
+  width: min(880px, calc(100vw - 24px));
+}
+
+.music-layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+.gramophone {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 280px;
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  background: var(--well);
+  box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.12);
+  overflow: hidden;
+}
+
+.gramophone-svg {
+  width: 100%;
+  max-width: 240px;
+  height: auto;
+  display: block;
+}
+
+.gramo-platter {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.music-modal.is-playing .gramo-platter {
+  animation: spin 4s linear infinite;
+}
+
+.gramo-arm {
+  transform-box: view-box;
+  transform-origin: 72px 76px;
+  transform: rotate(0deg);
+  transition: transform 0.6s ease;
+}
+
+.music-modal.is-playing .gramo-arm {
+  transform: rotate(-18deg);
+}
+
+.gramo-wave {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.music-modal.is-playing .gramo-wave {
+  animation: sound-pulse 1.8s ease-out infinite;
+}
+
+.music-modal.is-playing .gramo-wave.w2 {
+  animation-delay: 0.6s;
+}
+
+.music-modal.is-playing .gramo-wave.w3 {
+  animation-delay: 1.2s;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sound-pulse {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+.music-details,
+.music-search,
+.track,
+.track span {
+  min-width: 0;
+}
+
+.music-details {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+}
+
+.music-details h3 {
+  margin: 0;
+  font-size: 1.45rem;
+  overflow-wrap: anywhere;
+}
+
+.music-details p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.music-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.music-controls input {
+  accent-color: var(--accent);
+}
+
+.music-progress-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.music-progress-row small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
+}
+
+.music-progress {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.music-search {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.music-search input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  border-radius: 8px;
+  padding: 10px;
+  background: var(--well);
+  color: var(--ink);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.1);
+}
+
+.music-results,
+.queue {
+  max-height: 210px;
+  overflow-y: auto;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.track {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  width: 100%;
+  border: 0;
+  border-radius: 8px;
+  padding: 7px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.track:hover,
+.track.is-current {
+  background: var(--well);
+}
+
+.track img {
+  width: 44px;
+  height: 44px;
+  border-radius: 7px;
+  object-fit: cover;
+}
+
+.track span {
+  display: grid;
+}
+
+.track strong,
+.track small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.music-skeleton {
+  height: 54px;
+  border-radius: 8px;
+  background: var(--well);
+  opacity: 0.65;
+}
+
+#youtube-host {
+  position: fixed;
+  right: -260px;
+  bottom: -260px;
+  width: 200px;
+  height: 200px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 680px) {
+  .music-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .gramophone {
+    min-height: 220px;
+  }
+
+  .clock-pane {
+    min-height: 250px;
+  }
+}

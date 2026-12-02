@@ -1,0 +1,80 @@
+{% extends 'base.html' %}
+{% block title %}Routine · Sign in{% endblock %}
+{% block body_class %}auth-page{% endblock %}
+{% block styles %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/components.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">
+{% endblock %}
+{% block body %}
+<main class="auth-shell">
+  <section class="auth-intro">
+    <a class="wordmark" href="/">Routine</a>
+    <div>
+      <p class="eyebrow">PERSONAL PRODUCTIVITY</p>
+      <h1>A calmer place for your day.</h1>
+      <p>Notes, tasks and focus tools gathered into one tactile workspace.</p>
+    </div>
+    <button type="button" class="appearance-trigger keycap" data-action="toggle-appearance">Appearance</button>
+  </section>
+
+  <section class="auth-card" aria-labelledby="auth-title">
+    <div class="auth-heading">
+      <p class="eyebrow">WELCOME</p>
+      <h2 id="auth-title">Pick up where you left off.</h2>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+      {% endfor %}
+    {% endwith %}
+
+    <div class="auth-tabs" role="tablist">
+      <button type="button" class="keycap is-active" role="tab" aria-selected="true" data-auth-tab="login">Log in</button>
+      <button type="button" class="keycap" role="tab" aria-selected="false" data-auth-tab="signup">Create account</button>
+    </div>
+
+    <form id="login-form" method="post" action="{{ url_for('auth.login', next=request.args.get('next')) }}" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>
+        Username
+        <input name="username" autocomplete="username" required minlength="3" maxlength="32">
+      </label>
+      <label>
+        Password
+        <span class="password-field">
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+          <button class="icon-button" type="button" data-password="login-password" aria-label="Show password">Show</button>
+        </span>
+      </label>
+      <p class="field-error" aria-live="polite"></p>
+      <button class="keycap primary" type="submit">Log in</button>
+    </form>
+
+    <form id="signup-form" method="post" action="{{ url_for('auth.signup') }}" novalidate hidden>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>
+        Username
+        <input name="username" autocomplete="username" required minlength="3" maxlength="32">
+        <small>3–32 letters, numbers or underscores.</small>
+      </label>
+      <label>
+        Password
+        <span class="password-field">
+          <input id="signup-password" name="password" type="password" autocomplete="new-password" required minlength="8">
+          <button class="icon-button" type="button" data-password="signup-password" aria-label="Show password">Show</button>
+        </span>
+      </label>
+      <label>
+        Confirm password
+        <input name="confirm_password" type="password" autocomplete="new-password" required minlength="8">
+      </label>
+      <p class="field-error" aria-live="polite"></p>
+      <button class="keycap primary" type="submit">Create account</button>
+    </form>
+  </section>
+</main>
+
+<div class="appearance-popover" id="appearance-popover" hidden></div>
+<script type="module" src="{{ url_for('static', filename='js/login.js') }}"></script>
+{% endblock %}

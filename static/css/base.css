@@ -1,0 +1,183 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  min-height: 100dvh;
+  margin: 0;
+  color: var(--ink);
+  background:
+    radial-gradient(circle at 12% 8%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 36%),
+    radial-gradient(circle at 86% 18%, color-mix(in srgb, var(--success) 10%, transparent), transparent 34%),
+    radial-gradient(circle at 88% 88%, color-mix(in srgb, var(--surface) 75%, transparent), transparent 44%),
+    repeating-linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--ink) 2%, transparent) 0 1px,
+      transparent 1px 28px
+    ),
+    var(--ground);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button {
+  color: inherit;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+[contenteditable]:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 52%, transparent);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.wordmark {
+  color: var(--ink);
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  text-decoration: none;
+}
+
+/* Tactile keycap buttons */
+.keycap {
+  min-height: 38px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 8px 13px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow:
+    0 var(--depth) 0 color-mix(in srgb, var(--ink) 24%, var(--well)),
+    0 8px 14px rgba(0, 0, 0, 0.06);
+  cursor: pointer;
+  transition: transform 0.16s cubic-bezier(0.22, 1.35, 0.36, 1), box-shadow 0.16s ease, background-color 0.16s ease;
+}
+
+.keycap:active {
+  transform: translateY(var(--depth));
+  box-shadow: 0 0 0 transparent;
+}
+
+.keycap.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow:
+    0 var(--depth) 0 var(--accent-strong),
+    0 8px 16px rgba(0, 0, 0, 0.1);
+}
+
+.keycap.is-active {
+  background: var(--well);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.12);
+}
+
+.header-pill {
+  background: color-mix(in srgb, var(--surface) var(--surface-alpha), transparent);
+  backdrop-filter: blur(var(--blur));
+}
+
+/* Material surfaces (opaque unless transparency > 0) */
+.surface {
+  background: color-mix(in srgb, var(--surface) var(--surface-alpha), transparent);
+  backdrop-filter: blur(var(--blur));
+  border-radius: var(--radius);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 10px 26px rgba(32, 24, 14, 0.08);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .surface,
+  .sidebar,
+  .modal,
+  .header-pill,
+  .appearance-popover {
+    background: var(--surface);
+  }
+}
+
+.icon-button,
+.text-button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: var(--muted);
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+
+.icon-button:hover,
+.text-button:hover {
+  color: var(--ink);
+}
+
+.text-button {
+  text-decoration: underline;
+}
+
+.flash {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
+  color: var(--ink);
+  font-size: 0.92rem;
+}
+
+/* Respect motion preference */
+html[data-motion="off"] *,
+html[data-motion="off"] *::before,
+html[data-motion="off"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-motion="system"] *,
+  html[data-motion="system"] *::before,
+  html[data-motion="system"] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

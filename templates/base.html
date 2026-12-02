@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en" data-theme="clay" data-accent="tangerine" data-motion="on" data-transparency="0" data-depth="4">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23c5480f'/><circle cx='16' cy='16' r='6' fill='%23ffffff'/></svg>">
+  <title>{% block title %}Routine{% endblock %}</title>
+  <script>
+    (() => {
+      try {
+        const defaults = { theme: 'clay', accent: 'tangerine', motion: 'on', transparencyEnabled: false, transparency: 24, depth: 4 };
+        const raw = JSON.parse(localStorage.getItem('routine.prefs') || '{}');
+        const p = { ...defaults, ...raw };
+        if (raw.transparency !== undefined && raw.transparencyEnabled === undefined) {
+          p.transparencyEnabled = Number(raw.transparency) > 0;
+        }
+        const alpha = p.transparencyEnabled ? Math.min(60, Math.max(0, Number(p.transparency) || 0)) : 0;
+        const depth = Math.min(4, Math.max(0, Number(p.depth) ?? 4));
+        const h = document.documentElement;
+        h.dataset.theme = p.theme;
+        h.dataset.accent = String(p.accent || 'tangerine').startsWith('#') ? 'custom' : p.accent;
+        h.dataset.motion = p.motion;
+        h.dataset.transparency = String(alpha);
+        h.dataset.depth = String(depth);
+        h.style.setProperty('--transparency-num', String(alpha));
+        h.style.setProperty('--transparency', alpha + '%');
+        h.style.setProperty('--depth', depth + 'px');
+        if (/^#[0-9a-fA-F]{6}$/.test(p.accent || '')) {
+          const hex = p.accent.slice(1);
+          const rgb = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
+          const lin = c => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
+          const lum = 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+          const darkLum = 0.2126 * lin(24) + 0.7152 * lin(20) + 0.0722 * lin(16);
+          const onAccent = (1.05 / (lum + 0.05)) >= ((lum + 0.05) / (darkLum + 0.05)) ? '#ffffff' : '#181410';
+          const strong = '#' + rgb.map(c => Math.max(0, Math.round(c * 0.72)).toString(16).padStart(2, '0')).join('');
+          h.style.setProperty('--accent', p.accent);
+          h.style.setProperty('--accent-strong', strong);
+          h.style.setProperty('--accent-text', strong);
+          h.style.setProperty('--on-accent', onAccent);
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Playfair+Display:wght@600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+  {% block styles %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  {% block body %}{% endblock %}
+</body>
+</html>

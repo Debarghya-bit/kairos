@@ -1,0 +1,520 @@
+{% extends 'base.html' %}
+{% block title %}Routine{% endblock %}
+{% block styles %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/layout.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/components.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/widgets.css') }}">
+{% endblock %}
+{% block body %}
+<div class="app-shell">
+  <aside class="sidebar" aria-label="Main navigation">
+    <a class="wordmark" href="/">Routine</a>
+    <nav>
+      <p class="nav-label">WORKSPACE</p>
+      <button type="button" class="nav-item is-active" data-view="home">Overview</button>
+      <button type="button" class="nav-item" data-view="notes">Notes</button>
+      <button type="button" class="nav-item" data-view="tasks">Calendar</button>
+      <button type="button" class="nav-item" data-view="analytics">Analytics</button>
+      <button type="button" class="nav-item" data-view="settings">Settings</button>
+    </nav>
+    <div class="sidebar-tools">
+      <button type="button" class="keycap tool-launch" data-modal="calculator">Calculator</button>
+      <button type="button" class="keycap tool-launch" data-modal="music">Music</button>
+    </div>
+    <div id="sidebar-mini-player" class="mini-player" hidden></div>
+    <div class="user-menu">
+      <span>{{ name }}</span>
+      <form id="logout-form" action="{{ url_for('auth.logout') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="text-button" type="submit">Log out</button>
+      </form>
+    </div>
+  </aside>
+
+  <main class="main-content">
+    <header class="page-top">
+      <div>
+        <p class="eyebrow" id="view-kicker">TODAY</p>
+        <h1 id="view-title">Welcome back, {{ name }}.</h1>
+      </div>
+      <div class="top-actions">
+        <button type="button" class="keycap header-pill mobile-only-tool" data-modal="calculator">Calculator</button>
+        <button type="button" class="keycap header-pill mobile-only-tool" data-modal="music">Music</button>
+        <button type="button" class="keycap header-pill" data-view="settings">Settings</button>
+        <button type="button" class="keycap header-pill" data-modal="clock" aria-label="Open clock">
+          <time id="clock-display">--:--</time>
+        </button>
+      </div>
+    </header>
+
+    <section class="view is-active" id="view-home">
+      <div class="overview-grid">
+        <article class="surface focus-card">
+          <p class="eyebrow">NEXT UP</p>
+          <h2>Make one task easier to start.</h2>
+          <div class="focus-actions">
+            <button type="button" class="keycap primary" data-view="tasks">Open calendar</button>
+            <button type="button" class="keycap" data-view="notes">Open notes</button>
+          </div>
+        </article>
+        <article class="surface mini-card">
+          <span>Total tasks</span>
+          <strong id="home-total">0</strong>
+        </article>
+        <article class="surface mini-card">
+          <span>Completed</span>
+          <strong id="home-completed">0</strong>
+        </article>
+      </div>
+    </section>
+
+    <section class="view" id="view-notes">
+      <div class="page-header">
+        <div>
+          <p class="eyebrow">NOTES</p>
+          <h2>Your notebook</h2>
+        </div>
+        <button type="button" class="keycap primary" data-action="new-note">New note</button>
+      </div>
+      <div class="notes-layout">
+        <aside class="surface note-list" id="note-list" aria-label="Notes"></aside>
+        <article class="surface editor">
+          <label class="sr-only" for="note-title">Note title</label>
+          <input id="note-title" class="note-title" placeholder="Untitled note">
+          <div class="editor-tools" aria-label="Text formatting">
+            <button type="button" class="keycap" data-format="bold">Bold</button>
+            <button type="button" class="keycap" data-format="italic">Italic</button>
+            <button type="button" class="keycap" data-format="insertUnorderedList">List</button>
+          </div>
+          <div id="notepad" contenteditable="true" aria-label="Note content"></div>
+          <p class="save-status" id="save-status" aria-live="polite">Choose a note to start.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="view" id="view-tasks">
+      <div class="page-header gcal-page-header">
+        <div>
+          <p class="eyebrow">CALENDAR</p>
+          <h2>Plan the work ahead.</h2>
+        </div>
+      </div>
+      <div class="surface gcal-shell" id="gcal-shell">
+        <header class="gcal-topbar">
+          <div class="gcal-topbar-left">
+            <button type="button" class="icon-button gcal-menu-btn" data-action="toggle-cal-sidebar" aria-label="Toggle calendar sidebar" aria-expanded="true">&#9776;</button>
+            <button type="button" class="keycap primary gcal-create-btn" data-action="new-event">+ Create</button>
+            <button type="button" class="keycap gcal-today-btn" data-action="cal-today">Today</button>
+            <div class="gcal-nav-arrows">
+              <button type="button" class="icon-button gcal-arrow-btn" data-action="prev-range" aria-label="Previous">&#8249;</button>
+              <button type="button" class="icon-button gcal-arrow-btn" data-action="next-range" aria-label="Next">&#8250;</button>
+            </div>
+            <h3 id="calendar-title" class="gcal-title"></h3>
+          </div>
+          <div class="gcal-view-switcher" role="tablist" aria-label="Calendar view">
+            <button type="button" class="gcal-view-tab" role="tab" data-cal-view="day">Day</button>
+            <button type="button" class="gcal-view-tab" role="tab" data-cal-view="week">Week</button>
+            <button type="button" class="gcal-view-tab is-active" role="tab" data-cal-view="month">Month</button>
+            <button type="button" class="gcal-view-tab" role="tab" data-cal-view="schedule">Schedule</button>
+          </div>
+        </header>
+
+        <div class="gcal-body">
+          <aside class="gcal-sidebar" id="gcal-sidebar" aria-label="Calendar sidebar">
+            <div class="gcal-mini-card">
+              <div class="gcal-mini-header">
+                <span id="mini-calendar-title" class="gcal-mini-title"></span>
+                <div class="gcal-mini-arrows">
+                  <button type="button" class="icon-button" data-action="previous-month" aria-label="Previous month">&#8249;</button>
+                  <button type="button" class="icon-button" data-action="next-month" aria-label="Next month">&#8250;</button>
+                </div>
+              </div>
+              <div class="gcal-mini-grid" id="mini-calendar-grid"></div>
+            </div>
+
+            <div class="gcal-filter-card">
+              <p class="nav-label">MY CALENDARS</p>
+              <label class="gcal-filter-item">
+                <input type="checkbox" data-cal-filter="High" checked>
+                <span class="gcal-filter-dot is-high"></span>
+                <span>High priority</span>
+              </label>
+              <label class="gcal-filter-item">
+                <input type="checkbox" data-cal-filter="Medium" checked>
+                <span class="gcal-filter-dot is-medium"></span>
+                <span>Medium priority</span>
+              </label>
+              <label class="gcal-filter-item">
+                <input type="checkbox" data-cal-filter="Low" checked>
+                <span class="gcal-filter-dot is-low"></span>
+                <span>Low priority</span>
+              </label>
+              <label class="gcal-filter-item">
+                <input type="checkbox" data-cal-filter="completed" checked>
+                <span class="gcal-filter-dot is-done"></span>
+                <span>Show completed</span>
+              </label>
+            </div>
+
+            <div class="gcal-day-panel">
+              <div class="selected-date" id="selected-date"></div>
+              <form id="task-form" class="task-form">
+                <input id="task-input" maxlength="200" placeholder="Quick add task" required aria-label="Task description">
+                <select id="task-priority" aria-label="Task priority">
+                  <option value="Medium">Medium</option>
+                  <option value="High">High</option>
+                  <option value="Low">Low</option>
+                </select>
+                <button type="submit" class="keycap primary">Add</button>
+              </form>
+              <ul id="task-list" class="task-list" aria-live="polite"></ul>
+            </div>
+          </aside>
+
+          <div class="gcal-main" id="calendar-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-analytics">
+      <div class="page-header analytics-page-header">
+        <div>
+          <p class="eyebrow">ANALYTICS</p>
+          <h2 id="analytics-heading">Progress &amp; insights.</h2>
+        </div>
+        <span class="analytics-range-label" id="analytics-range-label"></span>
+      </div>
+
+      <div class="surface analytics-toolbar">
+        <div class="analytics-ctrl-group">
+          <div class="analytics-segmented" role="group" aria-label="Time range">
+            <button type="button" class="analytics-seg is-active" data-analytics-range="7">7D</button>
+            <button type="button" class="analytics-seg" data-analytics-range="14">14D</button>
+            <button type="button" class="analytics-seg" data-analytics-range="30">30D</button>
+            <button type="button" class="analytics-seg" data-analytics-range="month">Month</button>
+          </div>
+          <div class="analytics-nav-btns">
+            <button type="button" class="icon-button" data-analytics-nav="-1" aria-label="Previous period">&#8249;</button>
+            <button type="button" class="keycap analytics-today-btn" data-analytics-nav="0">Today</button>
+            <button type="button" class="icon-button" data-analytics-nav="1" aria-label="Next period">&#8250;</button>
+          </div>
+        </div>
+
+        <div class="analytics-ctrl-group">
+          <div class="analytics-prio-pills" role="group" aria-label="Filter by priority">
+            <button type="button" class="analytics-pill is-active" data-analytics-prio="All">All</button>
+            <button type="button" class="analytics-pill" data-analytics-prio="High">High</button>
+            <button type="button" class="analytics-pill" data-analytics-prio="Medium">Medium</button>
+            <button type="button" class="analytics-pill" data-analytics-prio="Low">Low</button>
+          </div>
+        </div>
+
+        <label class="analytics-goal-ctrl">
+          <span>Daily goal: <strong id="analytics-goal-val">3</strong></span>
+          <input id="analytics-goal-slider" type="range" min="1" max="15" value="3" aria-label="Daily task target">
+        </label>
+      </div>
+
+      <div class="stats-grid">
+        <article class="surface stat"><span>Total</span><strong id="st-total">0</strong></article>
+        <article class="surface stat"><span>Completed</span><strong id="st-completed">0</strong></article>
+        <article class="surface stat"><span>Pending</span><strong id="st-pending">0</strong></article>
+        <article class="surface stat">
+          <span>Efficiency</span>
+          <strong id="st-efficiency">0%</strong>
+          <div class="efficiency-track" aria-hidden="true">
+            <div class="efficiency-fill" id="efficiency-fill"></div>
+          </div>
+        </article>
+      </div>
+
+      <div class="insights-strip">
+        <article class="surface insight-mini">
+          <span>Current streak</span>
+          <strong id="st-streak">0d</strong>
+          <small id="st-best-streak">Best: 0d</small>
+        </article>
+        <article class="surface insight-mini">
+          <span>Scheduled focus</span>
+          <strong id="st-hours">0h</strong>
+          <small>Timed events</small>
+        </article>
+        <article class="surface insight-mini">
+          <span>Daily pace</span>
+          <strong id="st-pace">0</strong>
+          <small>Tasks / day</small>
+        </article>
+        <article class="surface insight-mini">
+          <span>Goal days hit</span>
+          <strong id="st-goal-days">0 / 7</strong>
+          <small>Meets daily target</small>
+        </article>
+      </div>
+
+      <article class="surface chart-panel">
+        <div class="chart-panel-head">
+          <div>
+            <p class="eyebrow">TREND</p>
+            <h3>Click any day bar to inspect tasks</h3>
+          </div>
+          <div class="analytics-segmented" role="tablist" aria-label="Chart metric">
+            <button type="button" class="analytics-seg is-active" role="tab" data-chart-mode="bars">Tasks</button>
+            <button type="button" class="analytics-seg" role="tab" data-chart-mode="rate">Efficiency %</button>
+            <button type="button" class="analytics-seg" role="tab" data-chart-mode="hours">Focus Hours</button>
+          </div>
+        </div>
+        <div class="chart-canvas-wrap">
+          <canvas id="analytics-chart" aria-label="Completed and pending tasks chart"></canvas>
+        </div>
+      </article>
+
+      <div class="analytics-subgrid">
+        <article class="surface subchart-card">
+          <div class="subchart-head">
+            <p class="eyebrow">PRIORITIES</p>
+            <h3>Completion by priority</h3>
+          </div>
+          <div class="prio-chart-layout">
+            <div class="prio-canvas-wrap">
+              <canvas id="priority-chart" aria-label="Priority distribution chart"></canvas>
+            </div>
+            <ul class="prio-legend" id="priority-legend"></ul>
+          </div>
+        </article>
+
+        <article class="surface subchart-card">
+          <div class="subchart-head">
+            <p class="eyebrow">SCHEDULE</p>
+            <h3>Peak productivity hours</h3>
+          </div>
+          <div class="hours-canvas-wrap">
+            <canvas id="hours-chart" aria-label="Tasks by time of day"></canvas>
+          </div>
+        </article>
+      </div>
+
+      <div class="analytics-bottom-grid">
+        <article class="surface heatmap-card">
+          <div class="heatmap-head">
+            <div>
+              <p class="eyebrow">CONSISTENCY</p>
+              <h3>12-week activity</h3>
+            </div>
+            <span class="heatmap-hover-info" id="heatmap-hover-info">Hover or click a day</span>
+          </div>
+          <div class="heatmap-wrap">
+            <div class="heatmap-weekdays" aria-hidden="true">
+              <span></span><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span>
+            </div>
+            <div class="heatmap-grid" id="analytics-heatmap"></div>
+          </div>
+          <div class="heatmap-legend" aria-hidden="true">
+            <span>Less</span>
+            <i class="hm-cell lv-0"></i>
+            <i class="hm-cell lv-1"></i>
+            <i class="hm-cell lv-2"></i>
+            <i class="hm-cell lv-3"></i>
+            <i class="hm-cell lv-4"></i>
+            <span>More</span>
+          </div>
+        </article>
+
+        <article class="surface drilldown-card" id="analytics-drilldown">
+          <div class="drilldown-head">
+            <div>
+              <p class="eyebrow">DAY BREAKDOWN</p>
+              <h3 id="drilldown-date">Today</h3>
+            </div>
+            <button type="button" class="keycap" id="drilldown-open-cal">Open in calendar</button>
+          </div>
+          <p class="drilldown-meta" id="drilldown-meta">Select a bar or heatmap day to inspect its tasks.</p>
+          <ul class="drilldown-list" id="drilldown-list"></ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="view" id="view-settings">
+      <div class="page-header">
+        <div>
+          <p class="eyebrow">SETTINGS</p>
+          <h2>Shape your workspace.</h2>
+        </div>
+        <button type="button" class="keycap" data-action="reset-prefs">Reset defaults</button>
+      </div>
+      <div id="settings-root" class="settings-grid"></div>
+    </section>
+  </main>
+</div>
+
+<div id="modal-backdrop" class="modal-backdrop"></div>
+
+<dialog id="clock-modal" class="modal clock-modal" aria-modal="true" aria-labelledby="clock-title">
+  <header>
+    <h2 id="clock-title">Time tools</h2>
+    <button type="button" class="icon-button" data-action="close-modal" aria-label="Close">Close</button>
+  </header>
+  <div class="modal-tabs" role="tablist">
+    <button type="button" class="keycap is-active" data-clock-tab="clock">Clock</button>
+    <button type="button" class="keycap" data-clock-tab="timer">Timer</button>
+    <button type="button" class="keycap" data-clock-tab="pomodoro">Pomodoro</button>
+    <button type="button" class="keycap" data-clock-tab="stopwatch">Stopwatch</button>
+    <button type="button" class="keycap" data-action="fullscreen-clock">Full screen</button>
+  </div>
+  <div class="clock-pane is-active" data-clock-pane="clock">
+    <time id="large-clock">--:--:--</time>
+    <p id="clock-date"></p>
+  </div>
+  <div class="clock-pane" data-clock-pane="timer">
+    <div class="timer-inputs">
+      <input id="timer-hours" inputmode="numeric" value="00" aria-label="Hours">
+      <input id="timer-minutes" inputmode="numeric" value="05" aria-label="Minutes">
+      <input id="timer-seconds" inputmode="numeric" value="00" aria-label="Seconds">
+    </div>
+    <time id="timer-display">05:00</time>
+    <div class="presets">
+      <button type="button" class="keycap" data-timer-preset="5">5m</button>
+      <button type="button" class="keycap" data-timer-preset="10">10m</button>
+      <button type="button" class="keycap" data-timer-preset="25">25m</button>
+      <button type="button" class="keycap" data-timer-preset="45">45m</button>
+    </div>
+    <div class="control-row">
+      <button type="button" class="keycap primary" id="timer-toggle">Start</button>
+      <button type="button" class="keycap" id="timer-reset">Reset</button>
+    </div>
+  </div>
+  <div class="clock-pane" data-clock-pane="stopwatch">
+    <time id="stopwatch-display">00:00.00</time>
+    <div class="control-row">
+      <button type="button" class="keycap primary" id="stopwatch-toggle">Start</button>
+      <button type="button" class="keycap" id="stopwatch-lap">Lap</button>
+      <button type="button" class="keycap" id="stopwatch-reset">Reset</button>
+    </div>
+    <ol id="lap-list" class="lap-list"></ol>
+  </div>
+  <div class="clock-pane pomo-pane" data-clock-pane="pomodoro">
+    <div class="pomo-phases" role="group" aria-label="Pomodoro phase">
+      <button type="button" class="keycap is-active" data-pomo-phase="focus">Focus</button>
+      <button type="button" class="keycap" data-pomo-phase="short">Short break</button>
+      <button type="button" class="keycap" data-pomo-phase="long">Long break</button>
+    </div>
+    <div class="pomo-ring-wrap">
+      <svg class="pomo-ring" viewBox="0 0 180 180" aria-hidden="true">
+        <circle class="pomo-ring-track" cx="90" cy="90" r="78"></circle>
+        <circle class="pomo-ring-progress" id="pomo-ring-progress" cx="90" cy="90" r="78"></circle>
+      </svg>
+      <div class="pomo-center">
+        <time id="pomo-display">25:00</time>
+        <span class="pomo-status" id="pomo-status">Focus · Cycle 1/4</span>
+      </div>
+    </div>
+    <div class="control-row">
+      <button type="button" class="keycap primary" id="pomo-toggle">Start</button>
+      <button type="button" class="keycap" id="pomo-skip">Skip</button>
+      <button type="button" class="keycap" id="pomo-reset">Reset</button>
+    </div>
+    <div class="pomo-meta">
+      <span class="pomo-sessions" id="pomo-sessions">Completed today: 0</span>
+      <label class="pomo-autostart">
+        <input type="checkbox" id="pomo-autostart">
+        <span>Auto-advance</span>
+      </label>
+    </div>
+    <div class="pomo-durations">
+      <label>Focus (m)<input id="pomo-focus-mins" type="number" min="1" max="120" value="25"></label>
+      <label>Short (m)<input id="pomo-short-mins" type="number" min="1" max="60" value="5"></label>
+      <label>Long (m)<input id="pomo-long-mins" type="number" min="1" max="90" value="15"></label>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="calculator-modal" class="modal calculator-modal" aria-modal="true" aria-labelledby="calculator-title">
+  <header>
+    <h2 id="calculator-title">Calculator</h2>
+    <button type="button" class="icon-button" data-action="close-modal" aria-label="Close">Close</button>
+  </header>
+  <div id="calculator-root"></div>
+</dialog>
+
+<dialog id="music-modal" class="modal music-modal" aria-modal="true" aria-labelledby="music-title">
+  <header>
+    <h2 id="music-title">Music</h2>
+    <button type="button" class="icon-button" data-action="close-modal" aria-label="Close">Close</button>
+  </header>
+  <div id="music-root"></div>
+</dialog>
+
+<dialog id="event-modal" class="modal event-modal" aria-modal="true" aria-labelledby="event-modal-title">
+  <header>
+    <h2 id="event-modal-title">New event</h2>
+    <button type="button" class="icon-button" data-action="close-modal" aria-label="Close">Close</button>
+  </header>
+  <form id="event-form" class="event-form">
+    <input type="hidden" id="event-id">
+    <label class="event-field">
+      <span class="eyebrow">Title</span>
+      <input id="event-content" maxlength="200" placeholder="Add title" required>
+    </label>
+    <div class="event-row-2">
+      <label class="event-field">
+        <span class="eyebrow">Date</span>
+        <input id="event-date" type="date" required>
+      </label>
+      <label class="event-field">
+        <span class="eyebrow">Priority</span>
+        <select id="event-priority">
+          <option value="Medium">Medium</option>
+          <option value="High">High</option>
+          <option value="Low">Low</option>
+        </select>
+      </label>
+    </div>
+    <label class="event-all-day">
+      <input id="event-all-day" type="checkbox" checked>
+      <span>All day</span>
+    </label>
+    <div class="event-row-2" id="event-time-row" hidden>
+      <label class="event-field">
+        <span class="eyebrow">Start time</span>
+        <input id="event-start-time" type="time" value="09:00">
+      </label>
+      <label class="event-field">
+        <span class="eyebrow">End time</span>
+        <input id="event-end-time" type="time" value="10:00">
+      </label>
+    </div>
+    <div class="event-field">
+      <span class="eyebrow">Color</span>
+      <div class="event-colors" id="event-colors" role="radiogroup" aria-label="Event color">
+        <button type="button" class="event-swatch is-selected" data-event-color="" title="Default (by priority)" aria-label="Default"></button>
+        <button type="button" class="event-swatch color-blue" data-event-color="blue" title="Blue" aria-label="Blue"></button>
+        <button type="button" class="event-swatch color-emerald" data-event-color="emerald" title="Emerald" aria-label="Emerald"></button>
+        <button type="button" class="event-swatch color-amber" data-event-color="amber" title="Amber" aria-label="Amber"></button>
+        <button type="button" class="event-swatch color-crimson" data-event-color="crimson" title="Crimson" aria-label="Crimson"></button>
+        <button type="button" class="event-swatch color-plum" data-event-color="plum" title="Plum" aria-label="Plum"></button>
+        <button type="button" class="event-swatch color-teal" data-event-color="teal" title="Teal" aria-label="Teal"></button>
+      </div>
+    </div>
+    <label class="event-field">
+      <span class="eyebrow">Description</span>
+      <textarea id="event-description" rows="3" maxlength="1000" placeholder="Add notes or details"></textarea>
+    </label>
+    <p class="event-form-error" id="event-form-error" hidden></p>
+    <div class="event-modal-actions">
+      <div class="event-modal-left">
+        <button type="button" class="keycap" id="event-toggle-complete" hidden>Mark complete</button>
+        <button type="button" class="keycap danger-btn" id="event-delete-btn" hidden>Delete</button>
+      </div>
+      <div class="event-modal-right">
+        <button type="button" class="keycap" data-action="close-modal">Cancel</button>
+        <button type="submit" class="keycap primary">Save</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<div id="youtube-host" aria-hidden="true"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js"></script>
+<script type="module" src="{{ url_for('static', filename='js/main.js') }}"></script>
+{% endblock %}
