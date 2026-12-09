@@ -1,78 +1,264 @@
+import { accountKey } from './account-storage.js';
 import { accents, applyPrefs, getPrefs, themes } from './prefs.js';
 
-function themeButtons(selected) {
+const MOTION_OPTIONS = [
+  ['on', 'On'],
+  ['off', 'Off'],
+  ['system', 'System'],
+];
+
+const CLOCK_FORMAT_OPTIONS = [
+  ['auto', 'Auto'],
+  ['12h', '12-hour'],
+  ['24h', '24-hour'],
+];
+
+const CAL_VIEW_OPTIONS = [
+  ['day', 'Day'],
+  ['week', 'Week'],
+  ['month', 'Month'],
+  ['schedule', 'Schedule'],
+];
+
+function escapeHtml(value) {
+  const span = document.createElement('span');
+  span.textContent = value == null ? '' : String(value);
+  return span.innerHTML;
+}
+
+function readWorkspacePrefs() {
+  const dailyGoal = Math.max(1, Math.min(15, Number(localStorage.getItem(accountKey('routine.dailyGoal'))) || 3));
+  const storedCal = localStorage.getItem(accountKey('routine.calView'));
+  const calView = ['day', 'week', 'month', 'schedule'].includes(storedCal) ? storedCal : 'month';
+  let pomo = { focus: 25, short: 5, long: 15, auto: false };
+  try {
+    const raw = JSON.parse(localStorage.getItem(accountKey('routine.pomo')) || '{}');
+    pomo = {
+      focus: Math.max(1, Math.min(120, Number(raw.focus) || 25)),
+      short: Math.max(1, Math.min(60, Number(raw.short) || 5)),
+      long: Math.max(1, Math.min(90, Number(raw.long) || 15)),
+      auto: Boolean(raw.auto),
+    };
+  } catch {
+    // Keep defaults when storage is invalid
+  }
+  return { dailyGoal, calView, pomo };
+}
+
+function savePomoWorkspacePrefs(partial) {
+  let existing = {};
+  try {
+    existing = JSON.parse(localStorage.getItem(accountKey('routine.pomo')) || '{}') || {};
+  } catch {
+    existing = {};
+  }
+  const next = {
+    ...existing,
+    focus: Math.max(1, Math.min(120, Number(partial.focus ?? existing.focus) || 25)),
+    short: Math.max(1, Math.min(60, Number(partial.short ?? existing.short) || 5)),
+    long: Math.max(1, Math.min(90, Number(partial.long ?? existing.long) || 15)),
+    auto: partial.auto !== undefined ? Boolean(partial.auto) : Boolean(existing.auto),
+  };
+  localStorage.setItem(accountKey('routine.pomo'), JSON.stringify(next));
+  document.dispatchEvent(new CustomEvent('routine:pomo-prefs-changed'));
+  return next;
+}
+
+function themeLabel(id) {
+  return themes.find(item => item.id === id)?.label || 'Clay';
+}
+
+function accentLabel(id) {
+  if (id.startsWith('#')) return id.toUpperCase();
+  return accents.find(item => item.id === id)?.label || 'Tangerine';
+}
+
+function motionLabel(id) {
+  return MOTION_OPTIONS.find(([key]) => key === id)?.[1] || 'On';
+}
+
+function computeBlurPx(effectiveAlpha) {
+  return effectiveAlpha > 0 ? Math.round(4 + effectiveAlpha * 0.25) : 0;
+}
+
+function themeButtons(selected, compact) {
   return themes
-    .map(
-      item =>
-        `<button type="button" class="choice ${item.id === selected ? 'is-selected' : ''}" data-pref="theme" data-value="${item.id}">
+    .map(item => {
+      const active = item.id === selected;
+      if (compact) {
+        return `<button type="button" class="choice ${active ? 'is-selected' : ''}" data-pref="theme" data-value="${item.id}" aria-pressed="${active}">
           <span class="swatch" style="background:${item.color}"></span>
           <span>${item.label}</span>
-        </button>`
-    )
+        </button>`;
+      }
+      return `<button type="button" class="theme-tile ${active ? 'is-selected' : ''}" data-pref="theme" data-value="${item.id}" aria-pressed="${active}">
+        <span class="theme-tile-preview" style="background:${item.ground}">
+          <span class="theme-tile-card" style="background:${item.surface}">
+            <span class="theme-tile-bar" style="background:${item.ink}"></span>
+            <span class="theme-tile-dot"></span>
+          </span>
+        </span>
+        <span class="theme-tile-name">${item.label}</span>
+      </button>`;
+    })
     .join('');
 }
 
 function accentButtons(selected) {
-  const customValue = selected.startsWith('#') ? selected : '#c5480f';
+  const isCustom = selected.startsWith('#');
+  const customValue = isCustom ? selected : '#c5480f';
   const presets = accents
-    .map(
-      item =>
-        `<button type="button" class="choice ${item.id === selected ? 'is-selected' : ''}" data-pref="accent" data-value="${item.id}">
-          <span class="swatch" style="background:${item.color}"></span>
-          <span>${item.label}</span>
-        </button>`
-    )
+    .map(item => {
+      const active = item.id === selected;
+      return `<button type="button" class="choice ${active ? 'is-selected' : ''}" data-pref="accent" data-value="${item.id}" aria-pressed="${active}">
+        <span class="swatch" style="background:${item.color}"></span>
+        <span>${item.label}</span>
+      </button>`;
+    })
     .join('');
-  return `${presets}<input type="color" value="${customValue}" data-pref="accent-custom" aria-label="Custom accent colour">`;
+  return `${presets}
+    <label class="choice choice-custom ${isCustom ? 'is-selected' : ''}" data-custom-accent-pill>
+      <span class="swatch" data-custom-accent-swatch style="background:${customValue}"></span>
+      <span data-custom-accent-label>${isCustom ? customValue.toUpperCase() : 'Custom'}</span>
+      <input type="color" value="${customValue}" data-pref="accent-custom" aria-label="Custom accent colour">
+    </label>`;
 }
 
-function motionButtons(selected) {
-  return [
-    ['on', 'On'],
-    ['off', 'Off'],
-    ['system', 'Follow system'],
-  ]
-    .map(
-      ([id, label]) =>
-        `<button type="button" class="choice ${id === selected ? 'is-selected' : ''}" data-pref="motion" data-value="${id}">${label}</button>`
-    )
+function segmentedButtons(prefAttr, options, selected) {
+  return options
+    .map(([id, label]) => {
+      const active = id === selected;
+      return `<button type="button" class="analytics-seg ${active ? 'is-active' : ''}" data-pref="${prefAttr}" data-value="${id}" aria-pressed="${active}">${label}</button>`;
+    })
     .join('');
+}
+
+function depthStepButtons(selectedDepth) {
+  return [0, 1, 2, 3, 4]
+    .map(step => {
+      const active = step === Number(selectedDepth);
+      return `<button type="button" class="depth-step ${active ? 'is-selected' : ''}" data-pref="depth-step" data-value="${step}" aria-pressed="${active}">${step === 0 ? 'Flat' : `${step}px`}</button>`;
+    })
+    .join('');
+}
+
+function previewCardMarkup(prefs) {
+  const effectiveAlpha = prefs.transparencyEnabled ? prefs.transparency : 0;
+  const opacityPct = 100 - effectiveAlpha;
+  const blurPx = computeBlurPx(effectiveAlpha);
+  const summary = `${themeLabel(prefs.theme)} · ${accentLabel(prefs.accent)}`;
+
+  return `
+    <aside class="settings-preview-col" aria-label="Live appearance preview" data-resize-tab="settings-preview">
+      <div class="settings-preview-sticky">
+        <div class="settings-preview-stage">
+          <article class="surface setting-card settings-preview-card">
+            <div class="settings-preview-head">
+              <div>
+                <p class="eyebrow">LIVE PREVIEW</p>
+                <h3>Material &amp; feel</h3>
+              </div>
+              <span class="overview-badge is-accent" data-preview-badge>${escapeHtml(summary)}</span>
+            </div>
+
+            <div class="preview-sample-task">
+              <span class="preview-task-check" aria-hidden="true">✓</span>
+              <div class="preview-task-copy">
+                <strong>Review weekly routine</strong>
+                <small>09:30 – 10:15 · High priority</small>
+              </div>
+              <span class="overview-badge">Today</span>
+            </div>
+
+            <div class="preview-progress-wrap">
+              <div class="preview-progress-label">
+                <span>Daily momentum</span>
+                <span>68%</span>
+              </div>
+              <div class="efficiency-track" aria-hidden="true">
+                <div class="efficiency-fill preview-fill"></div>
+              </div>
+            </div>
+
+            <div class="preview-keycap-row">
+              <button type="button" class="keycap primary">Press to test depth</button>
+              <button type="button" class="keycap">Secondary</button>
+            </div>
+
+            <dl class="preview-specs">
+              <div>
+                <dt>Key travel</dt>
+                <dd data-preview-spec="depth">${prefs.depth}px</dd>
+              </div>
+              <div>
+                <dt>Opacity</dt>
+                <dd data-preview-spec="opacity">${opacityPct}%</dd>
+              </div>
+              <div>
+                <dt>Backdrop blur</dt>
+                <dd data-preview-spec="blur">${blurPx}px</dd>
+              </div>
+              <div>
+                <dt>Motion</dt>
+                <dd data-preview-spec="motion">${motionLabel(prefs.motion)}</dd>
+              </div>
+            </dl>
+          </article>
+        </div>
+      </div>
+    </aside>`;
 }
 
 export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
   const effectiveAlpha = prefs.transparencyEnabled ? prefs.transparency : 0;
+  const blurPx = computeBlurPx(effectiveAlpha);
+
   const appearanceCard = `
-    <article class="surface setting-card">
-      <p class="eyebrow">APPEARANCE</p>
-      <h3>Material and accent</h3>
-      <div class="setting-row">
-        <label>Theme
-          <div class="choice-grid">${themeButtons(prefs.theme)}</div>
-        </label>
+    <article class="surface setting-card" data-resize-tab="settings-appearance">
+      <div class="setting-card-head">
+        <div>
+          <p class="eyebrow">APPEARANCE</p>
+          <h3>Material and accent</h3>
+        </div>
       </div>
       <div class="setting-row">
-        <label>Accent
+        <div class="setting-field">
+          <span class="setting-field-label">Theme</span>
+          <div class="${compact ? 'choice-grid' : 'theme-grid'}">${themeButtons(prefs.theme, compact)}</div>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="setting-field">
+          <span class="setting-field-label">Accent</span>
           <div class="choice-grid">${accentButtons(prefs.accent)}</div>
-        </label>
+        </div>
       </div>
     </article>`;
 
   const motionCard = `
-    <article class="surface setting-card">
-      <p class="eyebrow">MOTION &amp; DEPTH</p>
-      <h3>Interaction feel</h3>
+    <article class="surface setting-card" data-resize-tab="settings-motion">
+      <div class="setting-card-head">
+        <div>
+          <p class="eyebrow">MOTION &amp; DEPTH</p>
+          <h3>Interaction feel</h3>
+        </div>
+      </div>
       <div class="setting-row">
-        <label>Animations
-          <div class="choice-grid">${motionButtons(prefs.motion)}</div>
-        </label>
+        <div class="setting-field">
+          <span class="setting-field-label">Animations</span>
+          <div class="analytics-segmented settings-segmented" role="group" aria-label="Animations">
+            ${segmentedButtons('motion', MOTION_OPTIONS, prefs.motion)}
+          </div>
+        </div>
       </div>
       ${
         compact
           ? ''
           : `<div class="setting-row">
               <label>
-                <span class="setting-row-inline"><span>Key travel</span><output>${prefs.depth}px</output></span>
-                <input type="range" min="0" max="4" step="1" value="${prefs.depth}" data-pref="depth">
+                <span class="setting-row-inline"><span>Key travel</span><output data-output="depth">${prefs.depth}px</output></span>
+                <div class="depth-steps" role="group" aria-label="Key travel presets">${depthStepButtons(prefs.depth)}</div>
+                <input class="range-slider" type="range" min="0" max="4" step="1" value="${prefs.depth}" data-pref="depth" aria-label="Key travel depth">
               </label>
             </div>`
       }
@@ -82,42 +268,238 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
     return `${appearanceCard}${motionCard}`;
   }
 
+  const ws = readWorkspacePrefs();
+
   const transparencyCard = `
-    <article class="surface setting-card">
-      <p class="eyebrow">TRANSPARENCY</p>
-      <h3>Let the backdrop through</h3>
+    <article class="surface setting-card" data-resize-tab="settings-transparency">
+      <div class="setting-card-head">
+        <div>
+          <p class="eyebrow">TRANSPARENCY</p>
+          <h3>Let the backdrop through</h3>
+        </div>
+        <output class="overview-badge" data-output="blur">${blurPx}px blur</output>
+      </div>
       <div class="setting-row">
         <label class="toggle-switch">
           <input type="checkbox" ${prefs.transparencyEnabled ? 'checked' : ''} data-pref="transparency-toggle">
-          <span>Enable surface transparency</span>
+          <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+          <span class="toggle-label">Enable surface transparency</span>
         </label>
       </div>
       <div class="setting-row">
         <label>
-          <span class="setting-row-inline"><span>Transparency level</span><output>${effectiveAlpha}%</output></span>
-          <input type="range" min="0" max="60" step="1" value="${effectiveAlpha}" data-pref="transparency" ${prefs.transparencyEnabled ? '' : 'disabled'}>
+          <span class="setting-row-inline"><span>Transparency level</span><output data-output="transparency">${effectiveAlpha}%</output></span>
+          <input class="range-slider" type="range" min="0" max="60" step="1" value="${effectiveAlpha}" data-pref="transparency" ${prefs.transparencyEnabled ? '' : 'disabled'}>
         </label>
       </div>
     </article>`;
 
-  const accountCard = username
-    ? `<article class="surface setting-card account-card">
+  const workspaceCard = `
+    <article class="surface setting-card" data-resize-tab="settings-workspace">
+      <div class="setting-card-head">
         <div>
-          <p class="eyebrow">SESSION</p>
-          <h3>Signed in as ${escapeHtml(username)}</h3>
+          <p class="eyebrow">WORKSPACE &amp; FOCUS</p>
+          <h3>Defaults across views</h3>
         </div>
-        <button type="button" class="keycap" data-action="trigger-logout">Log out</button>
+      </div>
+      <div class="setting-row">
+        <div class="setting-field">
+          <span class="setting-field-label">Clock format</span>
+          <div class="analytics-segmented settings-segmented" role="group" aria-label="Clock format">
+            ${segmentedButtons('clockFormat', CLOCK_FORMAT_OPTIONS, prefs.clockFormat || 'auto')}
+          </div>
+        </div>
+      </div>
+      <div class="setting-row">
+        <label>
+          <span class="setting-row-inline"><span>Daily task goal</span><output data-output="dailyGoal">${ws.dailyGoal} tasks</output></span>
+          <input class="range-slider" type="range" min="1" max="15" step="1" value="${ws.dailyGoal}" data-ws-pref="dailyGoal">
+        </label>
+      </div>
+      <div class="setting-row">
+        <div class="setting-field">
+          <span class="setting-field-label">Default calendar view</span>
+          <div class="analytics-segmented settings-segmented" role="group" aria-label="Default calendar view">
+            ${CAL_VIEW_OPTIONS.map(([id, label]) => {
+              const active = id === ws.calView;
+              return `<button type="button" class="analytics-seg ${active ? 'is-active' : ''}" data-ws-pref="calView" data-value="${id}" aria-pressed="${active}">${label}</button>`;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="setting-field">
+          <span class="setting-field-label">Pomodoro durations (minutes)</span>
+          <div class="settings-pomo-grid">
+            <label class="settings-num-field">
+              <span>Focus</span>
+              <input type="number" min="1" max="120" value="${ws.pomo.focus}" data-ws-pref="pomo-focus">
+            </label>
+            <label class="settings-num-field">
+              <span>Short break</span>
+              <input type="number" min="1" max="60" value="${ws.pomo.short}" data-ws-pref="pomo-short">
+            </label>
+            <label class="settings-num-field">
+              <span>Long break</span>
+              <input type="number" min="1" max="90" value="${ws.pomo.long}" data-ws-pref="pomo-long">
+            </label>
+          </div>
+          <label class="toggle-switch settings-subtoggle">
+            <input type="checkbox" ${ws.pomo.auto ? 'checked' : ''} data-ws-pref="pomo-auto">
+            <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+            <span class="toggle-label">Auto-advance Pomodoro sessions</span>
+          </label>
+        </div>
+      </div>
+    </article>`;
+
+  const initial = username ? escapeHtml(username.trim().charAt(0).toUpperCase() || 'U') : '';
+  const accountCard = username
+    ? `<article class="surface setting-card account-card" data-resize-tab="settings-account">
+        <div class="account-identity">
+          <span class="account-avatar" aria-hidden="true">${initial}</span>
+          <div>
+            <p class="eyebrow">SESSION</p>
+            <h3>Signed in as ${escapeHtml(username)}</h3>
+            <p class="account-shortcuts">
+              <span><kbd>Ctrl/⌘</kbd>+<kbd>K</kbd> Quick Switcher</span>
+              <span><kbd>Ctrl/⌘</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> Commands</span>
+            </p>
+          </div>
+        </div>
+        <div class="account-actions">
+          <button type="button" class="keycap" data-action="trigger-logout" title="Sign out and choose another account">Switch account</button>
+          <button type="button" class="keycap" data-action="trigger-logout">Log out</button>
+        </div>
+        <p class="account-note">For your security, Routine signs you out when you close it and asks for your password every time you return.</p>
       </article>`
     : '';
 
-  return `${appearanceCard}${motionCard}${transparencyCard}${accountCard}`;
+  return `
+    <div class="bento-grid settings-bento">
+      ${appearanceCard}
+      ${previewCardMarkup(prefs)}
+      ${motionCard}
+      ${transparencyCard}
+      ${workspaceCard}
+      ${accountCard}
+    </div>`;
 }
 
-export function bindPrefs(root, onChange = () => {}, options = {}) {
-  const rerender = (partial) => {
+export function syncSettingsUI(root, prefs) {
+  if (!root) return;
+  const effectiveAlpha = prefs.transparencyEnabled ? prefs.transparency : 0;
+  const blurPx = computeBlurPx(effectiveAlpha);
+  const summary = `${themeLabel(prefs.theme)} · ${accentLabel(prefs.accent)}`;
+
+  root.querySelectorAll('[data-pref="theme"]').forEach(btn => {
+    const active = btn.dataset.value === prefs.theme;
+    btn.classList.toggle('is-selected', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  root.querySelectorAll('[data-pref="accent"]').forEach(btn => {
+    const active = btn.dataset.value === prefs.accent;
+    btn.classList.toggle('is-selected', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  const isCustomAccent = prefs.accent.startsWith('#');
+  const customPill = root.querySelector('[data-custom-accent-pill]');
+  const customSwatch = root.querySelector('[data-custom-accent-swatch]');
+  const customLabel = root.querySelector('[data-custom-accent-label]');
+  const customInput = root.querySelector('[data-pref="accent-custom"]');
+  const customHex = isCustomAccent ? prefs.accent : '#c5480f';
+  if (customPill) customPill.classList.toggle('is-selected', isCustomAccent);
+  if (customSwatch) customSwatch.style.background = customHex;
+  if (customLabel) customLabel.textContent = isCustomAccent ? customHex.toUpperCase() : 'Custom';
+  if (customInput && customInput.value !== customHex) customInput.value = customHex;
+
+  root.querySelectorAll('[data-pref="motion"]').forEach(btn => {
+    const active = btn.dataset.value === prefs.motion;
+    btn.classList.toggle('is-active', active);
+    btn.classList.toggle('is-selected', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  root.querySelectorAll('[data-pref="clockFormat"]').forEach(btn => {
+    const active = btn.dataset.value === (prefs.clockFormat || 'auto');
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  root.querySelectorAll('[data-pref="depth-step"]').forEach(btn => {
+    const active = Number(btn.dataset.value) === prefs.depth;
+    btn.classList.toggle('is-selected', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  const depthSlider = root.querySelector('[data-pref="depth"]');
+  if (depthSlider) depthSlider.value = String(prefs.depth);
+  const depthOut = root.querySelector('[data-output="depth"]');
+  if (depthOut) depthOut.textContent = `${prefs.depth}px`;
+
+  const transpToggle = root.querySelector('[data-pref="transparency-toggle"]');
+  if (transpToggle) transpToggle.checked = Boolean(prefs.transparencyEnabled);
+
+  const transpSlider = root.querySelector('[data-pref="transparency"]');
+  if (transpSlider) {
+    transpSlider.disabled = !prefs.transparencyEnabled;
+    transpSlider.value = String(effectiveAlpha);
+  }
+  const transpOut = root.querySelector('[data-output="transparency"]');
+  if (transpOut) transpOut.textContent = `${effectiveAlpha}%`;
+  const blurOut = root.querySelector('[data-output="blur"]');
+  if (blurOut) blurOut.textContent = `${blurPx}px blur`;
+
+  const badge = root.querySelector('[data-preview-badge]');
+  if (badge) badge.textContent = summary;
+
+  const summaryEl = document.querySelector('#settings-active-summary');
+  if (summaryEl) summaryEl.textContent = summary;
+
+  const depthSpec = root.querySelector('[data-preview-spec="depth"]');
+  if (depthSpec) depthSpec.textContent = `${prefs.depth}px`;
+  const opacitySpec = root.querySelector('[data-preview-spec="opacity"]');
+  if (opacitySpec) opacitySpec.textContent = `${100 - effectiveAlpha}%`;
+  const blurSpec = root.querySelector('[data-preview-spec="blur"]');
+  if (blurSpec) blurSpec.textContent = `${blurPx}px`;
+  const motionSpec = root.querySelector('[data-preview-spec="motion"]');
+  if (motionSpec) motionSpec.textContent = motionLabel(prefs.motion);
+}
+
+export function syncWorkspaceSettingsUI(root) {
+  if (!root) return;
+  const ws = readWorkspacePrefs();
+  const goalSlider = root.querySelector('[data-ws-pref="dailyGoal"]');
+  if (goalSlider) goalSlider.value = String(ws.dailyGoal);
+  const goalOut = root.querySelector('[data-output="dailyGoal"]');
+  if (goalOut) goalOut.textContent = `${ws.dailyGoal} tasks`;
+
+  root.querySelectorAll('[data-ws-pref="calView"]').forEach(btn => {
+    const active = btn.dataset.value === ws.calView;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  const focusEl = root.querySelector('[data-ws-pref="pomo-focus"]');
+  if (focusEl) focusEl.value = String(ws.pomo.focus);
+  const shortEl = root.querySelector('[data-ws-pref="pomo-short"]');
+  if (shortEl) shortEl.value = String(ws.pomo.short);
+  const longEl = root.querySelector('[data-ws-pref="pomo-long"]');
+  if (longEl) longEl.value = String(ws.pomo.long);
+  const autoEl = root.querySelector('[data-ws-pref="pomo-auto"]');
+  if (autoEl) autoEl.checked = ws.pomo.auto;
+}
+
+export function bindPrefs(root, onChange = () => {}, _options = {}) {
+  const applyAndSync = partial => {
     const current = getPrefs();
     const prefs = applyPrefs({ ...current, ...partial });
-    root.innerHTML = settingsMarkup(prefs, options);
+    syncSettingsUI(root, prefs);
+    if (partial.clockFormat !== undefined) {
+      document.dispatchEvent(new CustomEvent('routine:clock-prefs-changed'));
+    }
     onChange(prefs);
   };
 
@@ -126,8 +508,23 @@ export function bindPrefs(root, onChange = () => {}, options = {}) {
 
   root.addEventListener('click', event => {
     const button = event.target.closest('[data-pref]');
-    if (button?.dataset.value) {
-      rerender({ [button.dataset.pref]: button.dataset.value });
+    if (button?.dataset.value !== undefined) {
+      const key = button.dataset.pref;
+      if (key === 'depth-step') {
+        applyAndSync({ depth: Number(button.dataset.value) });
+      } else {
+        applyAndSync({ [key]: button.dataset.value });
+      }
+      return;
+    }
+
+    const calBtn = event.target.closest('[data-ws-pref="calView"]');
+    if (calBtn?.dataset.value) {
+      localStorage.setItem(accountKey('routine.calView'), calBtn.dataset.value);
+      syncWorkspaceSettingsUI(root);
+      document.dispatchEvent(
+        new CustomEvent('routine:cal-view-changed', { detail: { view: calBtn.dataset.value } })
+      );
     }
   });
 
@@ -135,30 +532,47 @@ export function bindPrefs(root, onChange = () => {}, options = {}) {
     const target = event.target;
     if (target.dataset.pref === 'transparency-toggle') {
       const current = getPrefs();
-      rerender({
+      applyAndSync({
         transparencyEnabled: target.checked,
         transparency: current.transparency > 0 ? current.transparency : 24,
       });
+      return;
+    }
+
+    if (target.dataset.wsPref === 'pomo-auto') {
+      savePomoWorkspacePrefs({ auto: target.checked });
     }
   });
 
   root.addEventListener('input', event => {
     const target = event.target;
     const key = target.dataset.pref;
-    if (!key || key === 'transparency-toggle') return;
-    if (key === 'accent-custom') {
-      rerender({ accent: target.value });
-    } else if (key === 'transparency') {
-      const val = Number(target.value);
-      rerender({ transparencyEnabled: val > 0, transparency: val });
-    } else if (key === 'depth') {
-      rerender({ depth: Number(target.value) });
+    if (key && key !== 'transparency-toggle') {
+      if (key === 'accent-custom') {
+        applyAndSync({ accent: target.value });
+      } else if (key === 'transparency') {
+        const val = Number(target.value);
+        applyAndSync({ transparencyEnabled: val > 0, transparency: val });
+      } else if (key === 'depth') {
+        applyAndSync({ depth: Number(target.value) });
+      }
+      return;
+    }
+
+    const wsKey = target.dataset.wsPref;
+    if (!wsKey) return;
+    if (wsKey === 'dailyGoal') {
+      const goal = Math.max(1, Math.min(15, Number(target.value) || 3));
+      localStorage.setItem(accountKey('routine.dailyGoal'), String(goal));
+      const goalOut = root.querySelector('[data-output="dailyGoal"]');
+      if (goalOut) goalOut.textContent = `${goal} tasks`;
+      document.dispatchEvent(new CustomEvent('routine:goal-changed', { detail: { goal } }));
+    } else if (wsKey === 'pomo-focus') {
+      savePomoWorkspacePrefs({ focus: target.value });
+    } else if (wsKey === 'pomo-short') {
+      savePomoWorkspacePrefs({ short: target.value });
+    } else if (wsKey === 'pomo-long') {
+      savePomoWorkspacePrefs({ long: target.value });
     }
   });
-}
-
-function escapeHtml(value) {
-  const span = document.createElement('span');
-  span.textContent = value;
-  return span.innerHTML;
 }

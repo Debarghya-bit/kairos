@@ -1,5 +1,14 @@
 __pycache__/
 *.py[cod]
 .env
-instance/*.db
+.env.*
+!.env.example
+instance/
+*.db
+*.db-journal
+.secret.key*
+.db.key*
 .pytest_cache/
+.venv-build/
+build/
+dist/

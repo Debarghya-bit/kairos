@@ -1,104 +1,646 @@
 {% extends 'base.html' %}
 {% block title %}Routine{% endblock %}
+{% block meta %}<meta name="account-scope" content="{{ account_scope(current_user) }}">{% endblock %}
 {% block styles %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/layout.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/components.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/widgets.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/notes.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/resizable.css') }}">
 {% endblock %}
 {% block body %}
 <div class="app-shell">
-  <aside class="sidebar" aria-label="Main navigation">
-    <a class="wordmark" href="/">Routine</a>
-    <nav>
-      <p class="nav-label">WORKSPACE</p>
-      <button type="button" class="nav-item is-active" data-view="home">Overview</button>
-      <button type="button" class="nav-item" data-view="notes">Notes</button>
-      <button type="button" class="nav-item" data-view="tasks">Calendar</button>
-      <button type="button" class="nav-item" data-view="analytics">Analytics</button>
-      <button type="button" class="nav-item" data-view="settings">Settings</button>
-    </nav>
-    <div class="sidebar-tools">
-      <button type="button" class="keycap tool-launch" data-modal="calculator">Calculator</button>
-      <button type="button" class="keycap tool-launch" data-modal="music">Music</button>
+  <aside class="sidebar" id="app-sidebar" aria-label="Main navigation">
+    <div class="sidebar-header">
+      <a class="wordmark" href="/" title="Routine">
+        <span class="wordmark-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 32 32" fill="none">
+            <rect width="32" height="32" rx="9" fill="currentColor"/>
+            <circle cx="16" cy="16" r="6" fill="var(--on-accent)"/>
+          </svg>
+        </span>
+        <span class="wordmark-text">Routine</span>
+      </a>
+      <button type="button" class="keycap sidebar-mode-btn" id="sidebar-mode-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="sidebar-mode-menu" aria-label="Sidebar mode" title="Sidebar layout mode">
+        <svg class="sidebar-mode-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="3"/>
+          <line x1="9.5" y1="4" x2="9.5" y2="20"/>
+        </svg>
+        <svg class="sidebar-mode-caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="6 9 12 15 18 9"/>
+        </svg>
+      </button>
     </div>
+
+    <nav aria-label="Workspace">
+      <p class="nav-label">WORKSPACE</p>
+      <button type="button" class="nav-item is-active" data-view="home" title="Overview">
+        <span class="nav-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7.5" height="7.5" rx="2"/>
+            <rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/>
+            <rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/>
+            <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/>
+          </svg>
+        </span>
+        <span class="nav-text">Overview</span>
+      </button>
+      <button type="button" class="nav-item" data-view="notes" title="Notes">
+        <span class="nav-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 3 14 8 19 8"/>
+            <line x1="9" y1="13" x2="15" y2="13"/>
+            <line x1="9" y1="17" x2="13" y2="17"/>
+          </svg>
+        </span>
+        <span class="nav-text">Notes</span>
+      </button>
+      <button type="button" class="nav-item" data-view="tasks" title="Calendar">
+        <span class="nav-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="5" width="18" height="16" rx="2.5"/>
+            <line x1="16" y1="3" x2="16" y2="7"/>
+            <line x1="8" y1="3" x2="8" y2="7"/>
+            <line x1="3" y1="10" x2="21" y2="10"/>
+          </svg>
+        </span>
+        <span class="nav-text">Calendar</span>
+      </button>
+      <button type="button" class="nav-item" data-view="analytics" title="Analytics">
+        <span class="nav-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="5" y1="19" x2="5" y2="13"/>
+            <line x1="12" y1="19" x2="12" y2="7"/>
+            <line x1="19" y1="19" x2="19" y2="10"/>
+          </svg>
+        </span>
+        <span class="nav-text">Analytics</span>
+      </button>
+      <button type="button" class="nav-item mobile-only-nav" data-view="settings" title="Settings">
+        <span class="nav-text">Settings</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-tools">
+      <p class="nav-label">TOOLS</p>
+      <button type="button" class="keycap tool-launch" data-modal="calculator" title="Calculator">
+        <span class="nav-icon" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="3" width="16" height="18" rx="2.5"/>
+            <line x1="8" y1="7.5" x2="16" y2="7.5"/>
+            <circle cx="8.5" cy="12.5" r="0.8" fill="currentColor"/>
+            <circle cx="12" cy="12.5" r="0.8" fill="currentColor"/>
+            <circle cx="15.5" cy="12.5" r="0.8" fill="currentColor"/>
+            <circle cx="8.5" cy="16.5" r="0.8" fill="currentColor"/>
+            <circle cx="12" cy="16.5" r="0.8" fill="currentColor"/>
+            <circle cx="15.5" cy="16.5" r="0.8" fill="currentColor"/>
+          </svg>
+        </span>
+        <span class="nav-text">Calculator</span>
+      </button>
+      <button type="button" class="keycap tool-launch" data-modal="music" title="Music">
+        <span class="nav-icon" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 18V5l11-2v13"/>
+            <circle cx="6.5" cy="18" r="2.5"/>
+            <circle cx="17.5" cy="16" r="2.5"/>
+          </svg>
+        </span>
+        <span class="nav-text">Music</span>
+      </button>
+    </div>
+
     <div id="sidebar-mini-player" class="mini-player" hidden></div>
+
     <div class="user-menu">
-      <span>{{ name }}</span>
-      <form id="logout-form" action="{{ url_for('auth.logout') }}" method="post">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="text-button" type="submit">Log out</button>
-      </form>
+      <button type="button" class="keycap tool-launch sidebar-settings-btn" data-view="settings" title="Settings">
+        <span class="nav-icon" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </span>
+        <span class="nav-text">Settings</span>
+      </button>
+      <div class="user-menu-meta">
+        <div class="user-identity" title="{{ name }}">
+          <div class="user-avatar" aria-hidden="true">{{ name[:1]|upper }}</div>
+          <span class="user-name">{{ name }}</span>
+        </div>
+        <form id="logout-form" action="{{ url_for('auth.logout') }}" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="keycap tool-launch sidebar-logout-btn" type="submit" title="Log out" aria-label="Log out">
+            <span class="nav-icon" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                <polyline points="16 17 21 12 16 7"/>
+                <line x1="21" y1="12" x2="9" y2="12"/>
+              </svg>
+            </span>
+            <span class="nav-text">Log out</span>
+          </button>
+        </form>
+      </div>
     </div>
   </aside>
 
+  <div class="surface sidebar-mode-menu" id="sidebar-mode-menu" role="menu" aria-label="Sidebar display mode" hidden>
+    <p class="nav-label sidebar-mode-heading">SIDEBAR MODE</p>
+    <button type="button" class="keycap sidebar-mode-option" role="menuitemradio" aria-checked="true" data-sidebar-mode-option="expanded">
+      <span class="nav-icon" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="16" rx="3"/>
+          <line x1="10" y1="4" x2="10" y2="20"/>
+          <line x1="6" y1="9" x2="7.5" y2="9"/>
+          <line x1="6" y1="13" x2="7.5" y2="13"/>
+        </svg>
+      </span>
+      <span class="sidebar-mode-label">Expanded</span>
+      <span class="sidebar-mode-dot" aria-hidden="true"></span>
+    </button>
+    <button type="button" class="keycap sidebar-mode-option" role="menuitemradio" aria-checked="false" data-sidebar-mode-option="collapsed">
+      <span class="nav-icon" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="16" rx="3"/>
+          <line x1="7.5" y1="4" x2="7.5" y2="20"/>
+        </svg>
+      </span>
+      <span class="sidebar-mode-label">Collapsed</span>
+      <span class="sidebar-mode-dot" aria-hidden="true"></span>
+    </button>
+    <button type="button" class="keycap sidebar-mode-option" role="menuitemradio" aria-checked="false" data-sidebar-mode-option="hover">
+      <span class="nav-icon" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="16" rx="3"/>
+          <line x1="8.5" y1="4" x2="8.5" y2="20"/>
+          <polyline points="13 9 16 12 13 15"/>
+        </svg>
+      </span>
+      <span class="sidebar-mode-label">Expand when hovered</span>
+      <span class="sidebar-mode-dot" aria-hidden="true"></span>
+    </button>
+  </div>
+
   <main class="main-content">
-    <header class="page-top">
-      <div>
+    <header class="page-top" id="page-top">
+      <div id="view-heading">
         <p class="eyebrow" id="view-kicker">TODAY</p>
         <h1 id="view-title">Welcome back, {{ name }}.</h1>
       </div>
       <div class="top-actions">
         <button type="button" class="keycap header-pill mobile-only-tool" data-modal="calculator">Calculator</button>
         <button type="button" class="keycap header-pill mobile-only-tool" data-modal="music">Music</button>
-        <button type="button" class="keycap header-pill" data-view="settings">Settings</button>
         <button type="button" class="keycap header-pill" data-modal="clock" aria-label="Open clock">
           <time id="clock-display">--:--</time>
         </button>
       </div>
     </header>
 
-    <section class="view is-active" id="view-home">
-      <div class="overview-grid">
-        <article class="surface focus-card">
-          <p class="eyebrow">NEXT UP</p>
-          <h2>Make one task easier to start.</h2>
-          <div class="focus-actions">
+    <section class="view is-active" id="view-home" data-resize-folder-root="overview" data-resize-active="false">
+      <div class="overview-layout-bar">
+        <div class="layout-toolbar-group">
+          <button type="button" class="keycap layout-resize-btn" data-resize-folder="overview" aria-pressed="false" title="Resize Overview tabs">
+            <span data-resize-label>Resize</span>
+          </button>
+          <button type="button" class="keycap layout-reset-btn" data-resize-reset="overview" hidden>Reset</button>
+        </div>
+      </div>
+
+      <div class="bento-grid overview-bento-grid" id="overview-bento-grid">
+        <article class="surface overview-kpi" data-resize-tab="kpi-today">
+          <span class="overview-kpi-label">Today's tasks</span>
+          <strong id="home-today-ratio">0 / 0</strong>
+          <div class="efficiency-track" aria-hidden="true">
+            <div class="efficiency-fill" id="home-today-bar"></div>
+          </div>
+          <small id="home-today-sub">No tasks scheduled today</small>
+        </article>
+        <article class="surface overview-kpi" data-resize-tab="kpi-high">
+          <span class="overview-kpi-label">High priority</span>
+          <strong id="home-high-pending">0</strong>
+          <small id="home-high-sub">All high-priority clear</small>
+        </article>
+        <article class="surface overview-kpi" data-resize-tab="kpi-week">
+          <span class="overview-kpi-label">7-day tasks</span>
+          <div class="overview-kpi-pair">
+            <strong id="home-completed">0</strong>
+            <span>/</span>
+            <span id="home-total">0</span>
+          </div>
+          <small id="home-week-eff">0% efficiency · 0 pending</small>
+        </article>
+        <article class="surface overview-kpi" data-resize-tab="kpi-streak">
+          <span class="overview-kpi-label">Streak &amp; focus</span>
+          <strong id="home-streak">0d</strong>
+          <small id="home-focus-sub">0h scheduled · Best 0d</small>
+        </article>
+
+        <article class="surface focus-card" data-resize-tab="hero-next">
+          <div class="overview-hero-top">
+            <p class="eyebrow">NEXT UP</p>
+            <span class="overview-badge is-accent" id="home-next-badge">READY</span>
+          </div>
+          <h2 id="home-next-title">Make one task easier to start.</h2>
+          <p class="overview-next-meta" id="home-next-meta">Loading your schedule and notes…</p>
+          <div class="focus-actions" id="home-next-actions">
             <button type="button" class="keycap primary" data-view="tasks">Open calendar</button>
             <button type="button" class="keycap" data-view="notes">Open notes</button>
           </div>
         </article>
-        <article class="surface mini-card">
-          <span>Total tasks</span>
-          <strong id="home-total">0</strong>
-        </article>
-        <article class="surface mini-card">
-          <span>Completed</span>
-          <strong id="home-completed">0</strong>
-        </article>
-      </div>
-    </section>
 
-    <section class="view" id="view-notes">
-      <div class="page-header">
-        <div>
-          <p class="eyebrow">NOTES</p>
-          <h2>Your notebook</h2>
-        </div>
-        <button type="button" class="keycap primary" data-action="new-note">New note</button>
-      </div>
-      <div class="notes-layout">
-        <aside class="surface note-list" id="note-list" aria-label="Notes"></aside>
-        <article class="surface editor">
-          <label class="sr-only" for="note-title">Note title</label>
-          <input id="note-title" class="note-title" placeholder="Untitled note">
-          <div class="editor-tools" aria-label="Text formatting">
-            <button type="button" class="keycap" data-format="bold">Bold</button>
-            <button type="button" class="keycap" data-format="italic">Italic</button>
-            <button type="button" class="keycap" data-format="insertUnorderedList">List</button>
+        <article class="surface quick-capture-card" data-resize-tab="hero-capture">
+          <p class="eyebrow">QUICK CAPTURE</p>
+          <h3>Add a task for today</h3>
+          <form id="home-task-form" class="overview-quick-form">
+            <input id="home-task-input" maxlength="200" placeholder="What needs to get done today?" required aria-label="Task description">
+            <div class="overview-quick-row">
+              <select id="home-task-priority" aria-label="Task priority">
+                <option value="Medium">Medium</option>
+                <option value="High">High</option>
+                <option value="Low">Low</option>
+              </select>
+              <button type="submit" class="keycap primary">Add task</button>
+            </div>
+          </form>
+          <div class="overview-shortcut-row">
+            <button type="button" class="keycap mini-keycap" data-home-action="daily-note">Daily note</button>
+            <button type="button" class="keycap mini-keycap" data-home-action="new-note">+ Note</button>
+            <button type="button" class="keycap mini-keycap" data-home-action="open-pomo">Pomodoro</button>
+            <button type="button" class="keycap mini-keycap" data-modal="calculator">Calculator</button>
+            <button type="button" class="keycap mini-keycap" data-modal="music">Music</button>
           </div>
-          <div id="notepad" contenteditable="true" aria-label="Note content"></div>
-          <p class="save-status" id="save-status" aria-live="polite">Choose a note to start.</p>
+        </article>
+
+        <article class="surface overview-panel" data-resize-tab="panel-today">
+          <div class="overview-panel-head">
+            <div>
+              <p class="eyebrow">TODAY'S SCHEDULE</p>
+              <h3>Tasks for today</h3>
+            </div>
+            <div class="overview-head-actions">
+              <span class="overview-pill-count" id="home-today-count">0 pending</span>
+              <div class="analytics-segmented" role="group" aria-label="Filter today's tasks">
+                <button type="button" class="analytics-seg is-active" data-home-filter="all" aria-pressed="true">All</button>
+                <button type="button" class="analytics-seg" data-home-filter="pending" aria-pressed="false">Pending</button>
+                <button type="button" class="analytics-seg" data-home-filter="done" aria-pressed="false">Done</button>
+              </div>
+              <button type="button" class="text-button overview-link" data-view="tasks">Calendar →</button>
+            </div>
+          </div>
+          <ul class="overview-task-list" id="home-today-list" aria-live="polite"></ul>
+        </article>
+
+        <article class="surface overview-panel" data-resize-tab="panel-momentum">
+          <div class="overview-panel-head">
+            <div>
+              <p class="eyebrow">MOMENTUM</p>
+              <h3>Daily goal &amp; 7-day trend</h3>
+            </div>
+            <button type="button" class="text-button overview-link" data-view="analytics">Analytics →</button>
+          </div>
+          <div class="overview-goal-row">
+            <div class="overview-ring-wrap" aria-hidden="true">
+              <svg class="overview-ring" viewBox="0 0 84 84">
+                <circle class="overview-ring-track" cx="42" cy="42" r="34"></circle>
+                <circle class="overview-ring-fill" id="home-goal-ring" cx="42" cy="42" r="34"></circle>
+              </svg>
+              <span class="overview-ring-val" id="home-goal-count">0/3</span>
+            </div>
+            <div class="overview-goal-info">
+              <strong id="home-goal-label">Daily target</strong>
+              <div class="overview-spark-bars" id="home-mini-bars" aria-label="Last 7 days task activity"></div>
+            </div>
+          </div>
+          <div class="overview-prio-bars" id="home-prio-bars"></div>
+        </article>
+
+        <article class="surface overview-panel" data-resize-tab="panel-radar">
+          <div class="overview-panel-head">
+            <div>
+              <p class="eyebrow">RADAR</p>
+              <h3>Overdue &amp; upcoming</h3>
+            </div>
+            <span class="overview-pill-count" id="home-radar-badge">0 overdue · 0 upcoming</span>
+          </div>
+          <div class="overview-subblock" id="home-overdue-wrap" hidden>
+            <p class="overview-sublabel">OVERDUE</p>
+            <ul class="overview-task-list" id="home-overdue-list"></ul>
+          </div>
+          <div class="overview-subblock">
+            <p class="overview-sublabel">NEXT 7 DAYS</p>
+            <ul class="overview-task-list" id="home-upcoming-list"></ul>
+          </div>
+        </article>
+
+        <article class="surface overview-panel" data-resize-tab="panel-notes">
+          <div class="overview-panel-head">
+            <div>
+              <p class="eyebrow">NOTES</p>
+              <h3>Recent &amp; pinned</h3>
+            </div>
+            <div class="overview-head-actions">
+              <span class="overview-pill-count" id="home-notes-count">0 notes</span>
+              <button type="button" class="text-button overview-link" data-view="notes">Notes →</button>
+            </div>
+          </div>
+          <ul class="overview-note-list" id="home-notes-list"></ul>
+          <div class="overview-tags-strip" id="home-tags-list" hidden></div>
+        </article>
+
+        <article class="surface overview-panel" data-resize-tab="panel-tools">
+          <div class="overview-panel-head">
+            <div>
+              <p class="eyebrow">FOCUS &amp; TOOLS</p>
+              <h3>Active session</h3>
+            </div>
+          </div>
+          <div class="overview-tools-grid">
+            <button type="button" class="overview-tool-tile" data-home-action="open-pomo">
+              <span class="eyebrow">POMODORO</span>
+              <strong id="home-pomo-time">25:00</strong>
+              <small id="home-pomo-status">Focus · Cycle 1/4</small>
+              <small id="home-pomo-sessions">0 completed today</small>
+            </button>
+            <button type="button" class="overview-tool-tile" data-modal="music">
+              <span class="eyebrow">MUSIC</span>
+              <strong id="home-music-title">No track playing</strong>
+              <small id="home-music-artist">Search YouTube Music</small>
+            </button>
+          </div>
         </article>
       </div>
     </section>
 
-    <section class="view" id="view-tasks">
-      <div class="page-header gcal-page-header">
-        <div>
-          <p class="eyebrow">CALENDAR</p>
-          <h2>Plan the work ahead.</h2>
+    <section class="view" id="view-notes" data-resize-folder-root="notes" data-resize-active="false">
+      <div class="notes-page-header">
+        <div class="notes-header-actions notes-header-left">
+          <button type="button" class="keycap notes-mobile-toggle" data-action="toggle-notes-sidebar" aria-label="Toggle files panel">Files</button>
+          <button type="button" class="keycap notes-mobile-toggle" data-action="toggle-notes-backlinks" aria-label="Toggle links panel">Links</button>
+          <button type="button" class="keycap" data-action="daily-note" title="Open today's daily note">Today</button>
+          <button type="button" class="keycap" data-action="quick-switcher" title="Quick Switcher (Ctrl/Cmd+K)">Switch</button>
+          <button type="button" class="keycap" data-action="command-palette" title="Command Palette (Ctrl/Cmd+Shift+P)">Commands</button>
+          <button type="button" class="keycap" id="notes-graph-toggle" data-action="toggle-graph" title="Toggle link graph">Graph</button>
+          <div class="notes-menu-wrap">
+            <button type="button" class="keycap notes-more-btn" id="notes-header-more-btn" data-notes-menu-toggle="notes-header-more-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="notes-header-more-menu" aria-label="Layout actions" title="Layout actions">⋯</button>
+            <div class="surface notes-dropdown-menu" id="notes-header-more-menu" role="menu" aria-label="Layout actions" hidden>
+              <button type="button" class="keycap layout-resize-btn notes-menu-item" role="menuitem" data-resize-folder="notes" aria-pressed="false" title="Resize Notes panels">
+                <span data-resize-label>Resize</span>
+              </button>
+              <button type="button" class="keycap layout-reset-btn notes-menu-item" role="menuitem" data-resize-reset="notes" hidden>Reset</button>
+            </div>
+          </div>
+        </div>
+        <div class="notes-header-actions notes-header-right">
+          <button type="button" class="keycap" id="notes-focus-toggle" data-action="toggle-focus-mode" aria-pressed="false" title="Focus mode (Esc to exit)">Focus</button>
+          <button type="button" class="keycap primary" data-action="new-note">New note</button>
         </div>
       </div>
+
+      <div class="notes-workspace" id="notes-workspace" data-editor-mode="split">
+        <aside class="surface notes-sidebar" id="notes-sidebar" aria-label="Notes explorer" data-resize-tab="notes-sidebar">
+          <div class="notes-search-row">
+            <div class="notes-search-box">
+              <input id="notes-search" type="search" placeholder="Search (tag:, path:, &quot;exact&quot;, -term)" aria-label="Search notes">
+              <button type="button" class="icon-button" id="notes-search-clear" hidden aria-label="Clear search">×</button>
+            </div>
+            <button type="button" class="keycap mini-keycap notes-add-folder-btn" data-action="new-folder" title="Create new folder" aria-label="New folder">+ Folder</button>
+          </div>
+          <div class="notes-explorer-controls">
+            <select id="notes-sort" aria-label="Sort notes">
+              <option value="modified">Modified</option>
+              <option value="created">Created</option>
+              <option value="az">A–Z</option>
+            </select>
+            <div class="notes-menu-wrap">
+              <button type="button" class="keycap mini-keycap notes-more-btn" id="notes-explorer-more-btn" data-notes-menu-toggle="notes-explorer-more-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="notes-explorer-more-menu" aria-label="Import and export notes" title="Import &amp; Export">⋯</button>
+              <div class="surface notes-dropdown-menu" id="notes-explorer-more-menu" role="menu" aria-label="Note archive actions" hidden>
+                <button type="button" class="keycap mini-keycap notes-menu-item" role="menuitem" data-action="export-notes" title="Export .zip">Export</button>
+                <button type="button" class="keycap mini-keycap notes-menu-item" role="menuitem" data-action="import-notes" title="Import .md or .zip">Import</button>
+              </div>
+            </div>
+            <input type="file" id="notes-import-input" multiple accept=".md,.markdown,.zip" hidden>
+          </div>
+          <div class="notes-active-filter" id="notes-active-filter" hidden></div>
+          <div class="notes-tree" id="note-list" aria-label="Notes and folders"></div>
+          <div class="notes-tags-section">
+            <p class="nav-label">TAGS</p>
+            <div class="notes-tag-list" id="notes-tag-list"></div>
+          </div>
+        </aside>
+
+        <div class="surface notes-center" data-resize-tab="notes-center">
+          <div id="notes-editor-shell" class="notes-editor-shell">
+            <div class="note-tabs" id="note-tabs" role="tablist" aria-label="Open notes"></div>
+            <div class="note-title-bar">
+              <label class="sr-only" for="note-title">Note title</label>
+              <input id="note-title" class="note-title" placeholder="Untitled note" maxlength="100">
+              <div class="note-meta-actions">
+                <select id="note-folder-select" aria-label="Move to folder"></select>
+                <button type="button" class="keycap mini-keycap" id="note-pin-btn" aria-pressed="false" title="Pin note">Pin</button>
+                <div class="notes-mode-group" role="group" aria-label="Editor mode">
+                  <button type="button" class="notes-mode-btn" data-notes-mode="source" aria-pressed="false">Source</button>
+                  <button type="button" class="notes-mode-btn" data-notes-mode="split" aria-pressed="true">Split</button>
+                  <button type="button" class="notes-mode-btn" data-notes-mode="reading" aria-pressed="false">Reading</button>
+                </div>
+                <button type="button" class="keycap mini-keycap notes-panel-toggle-btn" id="notes-right-toggle" data-action="toggle-right-panel" aria-expanded="true" aria-controls="notes-right-panel" aria-label="Toggle Backlinks and Outline panel" title="Toggle Backlinks &amp; Outline">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="2.5"/>
+                    <line x1="15" y1="4" x2="15" y2="20"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="editor-tools notes-toolbar" role="toolbar" aria-label="Markdown formatting">
+              <button type="button" class="notes-tool-btn" data-md-action="bold" title="Bold (Ctrl+B)" aria-label="Bold (Ctrl+B)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M6 4h8a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/>
+                  <path d="M6 12h9a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/>
+                </svg>
+              </button>
+              <button type="button" class="notes-tool-btn" data-md-action="italic" title="Italic (Ctrl+I)" aria-label="Italic (Ctrl+I)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="19" y1="4" x2="10" y2="4"/>
+                  <line x1="14" y1="20" x2="5" y2="20"/>
+                  <line x1="15" y1="4" x2="9" y2="20"/>
+                </svg>
+              </button>
+              <button type="button" class="notes-tool-btn" data-md-action="highlight" title="Highlight" aria-label="Highlight">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m9 11-6 6v3h9l3-3"/>
+                  <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>
+                </svg>
+              </button>
+              <span class="notes-toolbar-sep" aria-hidden="true"></span>
+              <button type="button" class="notes-tool-btn" data-md-action="heading" title="Heading (H2)" aria-label="Heading">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 12h8"/>
+                  <path d="M4 18V6"/>
+                  <path d="M12 18V6"/>
+                  <path d="M21 18h-4c0-4 4-3 4-6 0-1.5-2-2.5-4-1"/>
+                </svg>
+              </button>
+              <span class="notes-toolbar-sep" aria-hidden="true"></span>
+              <button type="button" class="notes-tool-btn" data-md-action="ul" title="Bullet list" aria-label="Bullet list">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="9" y1="6" x2="20" y2="6"/>
+                  <line x1="9" y1="12" x2="20" y2="12"/>
+                  <line x1="9" y1="18" x2="20" y2="18"/>
+                  <circle cx="4.5" cy="6" r="1" fill="currentColor"/>
+                  <circle cx="4.5" cy="12" r="1" fill="currentColor"/>
+                  <circle cx="4.5" cy="18" r="1" fill="currentColor"/>
+                </svg>
+              </button>
+              <button type="button" class="notes-tool-btn" data-md-action="ol" title="Numbered list" aria-label="Numbered list">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="10" y1="6" x2="21" y2="6"/>
+                  <line x1="10" y1="12" x2="21" y2="12"/>
+                  <line x1="10" y1="18" x2="21" y2="18"/>
+                  <path d="M4 6h1v4"/>
+                  <path d="M4 10h2"/>
+                  <path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>
+                </svg>
+              </button>
+              <button type="button" class="notes-tool-btn" data-md-action="task" title="Task item" aria-label="Task item">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3.5" y="5" width="14" height="14" rx="2.5"/>
+                  <polyline points="7.5 12 10.5 15 16.5 8.5"/>
+                </svg>
+              </button>
+              <span class="notes-toolbar-sep" aria-hidden="true"></span>
+              <button type="button" class="notes-tool-btn" data-md-action="link" title="Link (Ctrl+L)" aria-label="Link (Ctrl+L)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+                </svg>
+              </button>
+              <button type="button" class="notes-tool-btn" data-md-action="code" title="Code" aria-label="Code">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="16 18 22 12 16 6"/>
+                  <polyline points="8 6 2 12 8 18"/>
+                </svg>
+              </button>
+              <button type="button" class="notes-tool-btn" data-md-action="quote" title="Quote" aria-label="Quote">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"/>
+                  <path d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h.75c0 2.25.25 4-2.75 4v3c0 1 0 1 1 1z"/>
+                </svg>
+              </button>
+            </div>
+
+            <div class="note-conflict-bar" id="note-conflict-bar" hidden>
+              <span>This note changed elsewhere. Choose which version to keep:</span>
+              <div class="note-conflict-actions">
+                <button type="button" class="keycap primary mini-keycap" data-conflict="keep-mine">Keep mine</button>
+                <button type="button" class="keycap mini-keycap" data-conflict="keep-theirs">Keep theirs</button>
+              </div>
+            </div>
+
+            <details class="note-properties" id="note-properties" hidden>
+              <summary>Properties</summary>
+              <div class="note-properties-body" id="note-properties-body"></div>
+            </details>
+
+            <div class="notes-panes">
+              <div class="notes-source-wrap" data-resize-tab="notes-source">
+                <textarea id="notepad" class="notes-source" aria-label="Markdown editor" placeholder="Start writing Markdown… Type [[ to link notes or #tag"></textarea>
+                <div class="wikilink-autocomplete" id="wikilink-autocomplete" hidden></div>
+              </div>
+              <div class="notes-reading-pane" id="note-preview" aria-label="Rendered note"></div>
+            </div>
+
+            <footer class="notes-footer">
+              <div class="save-status-wrap" id="save-status-wrap" data-save-state="idle">
+                <span class="save-status-dot" aria-hidden="true"></span>
+                <p class="save-status" id="save-status" aria-live="polite">Choose a note to start.</p>
+              </div>
+              <span class="note-word-count" id="note-word-count">0 words · 0 chars · 0 min read</span>
+            </footer>
+          </div>
+
+          <div id="notes-graph-panel" class="notes-graph-panel" hidden>
+            <div class="notes-graph-controls">
+              <input id="graph-filter" type="search" placeholder="Filter nodes or #tag" aria-label="Filter graph">
+              <label class="graph-check"><input type="checkbox" id="graph-orphans" checked> Orphans</label>
+              <label class="graph-check"><input type="checkbox" id="graph-local"> Local</label>
+              <select id="graph-depth" aria-label="Local graph depth">
+                <option value="1">Depth 1</option>
+                <option value="2">Depth 2</option>
+                <option value="3">Depth 3</option>
+              </select>
+              <button type="button" class="keycap mini-keycap" id="graph-zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
+              <button type="button" class="keycap mini-keycap" id="graph-zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
+              <button type="button" class="keycap mini-keycap" id="graph-reset">Reset</button>
+            </div>
+            <div class="notes-graph-canvas-wrap">
+              <canvas id="notes-graph-canvas" aria-label="Note link graph"></canvas>
+              <div id="notes-graph-tooltip" class="notes-graph-tooltip" hidden></div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="surface notes-right-panel" id="notes-right-panel" aria-label="Backlinks and outline" data-resize-tab="notes-right">
+          <div class="notes-right-header">
+            <div class="notes-right-tabs" role="tablist">
+              <button type="button" class="notes-right-tab is-active" role="tab" aria-selected="true" data-right-tab="backlinks">Backlinks</button>
+              <button type="button" class="notes-right-tab" role="tab" aria-selected="false" data-right-tab="outline">Outline</button>
+            </div>
+            <button type="button" class="icon-button notes-right-collapse-btn" id="notes-right-collapse" data-action="collapse-right-panel" aria-label="Collapse panel" title="Collapse panel">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="13 17 18 12 13 7"/>
+                <polyline points="6 17 11 12 6 7"/>
+              </svg>
+            </button>
+          </div>
+          <div class="notes-right-pane" data-right-pane="backlinks">
+            <p class="nav-label">LINKED MENTIONS</p>
+            <div id="backlinks-linked" class="backlinks-group"></div>
+            <p class="nav-label">UNLINKED MENTIONS</p>
+            <div id="backlinks-unlinked" class="backlinks-group"></div>
+          </div>
+          <div class="notes-right-pane" data-right-pane="outline" hidden>
+            <p class="nav-label">HEADINGS</p>
+            <div id="notes-outline-list" class="outline-list"></div>
+          </div>
+        </aside>
+      </div>
+
+      <div class="notes-overlay" id="notes-palette-overlay" hidden>
+        <div class="surface notes-palette" role="dialog" aria-modal="true" aria-label="Quick Switcher and Command Palette">
+          <input id="notes-palette-input" class="notes-palette-input" autocomplete="off">
+          <div id="notes-palette-list" class="notes-palette-list"></div>
+          <p id="notes-palette-hint" class="notes-palette-hint"></p>
+        </div>
+      </div>
+
+      <div class="notes-overlay" id="notes-action-modal" hidden>
+        <div class="surface notes-modal-card" role="dialog" aria-modal="true">
+          <h3 id="notes-modal-title">Action</h3>
+          <input id="notes-modal-input" class="notes-modal-input">
+          <textarea id="notes-modal-textarea" class="notes-modal-textarea" rows="7" hidden></textarea>
+          <div class="notes-modal-actions">
+            <button type="button" class="keycap mini-keycap" id="notes-modal-cancel">Cancel</button>
+            <button type="button" class="keycap mini-keycap" id="notes-modal-alt" hidden></button>
+            <button type="button" class="keycap primary mini-keycap" id="notes-modal-confirm">Save</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="notes-overlay" id="notes-folder-delete-modal" hidden>
+        <div class="surface notes-modal-card" role="dialog" aria-modal="true">
+          <h3>Delete folder <span id="notes-folder-delete-name"></span>?</h3>
+          <p class="notes-modal-desc">Choose what to do with notes inside this folder:</p>
+          <div class="notes-modal-actions">
+            <button type="button" class="keycap mini-keycap" id="folder-del-cancel">Cancel</button>
+            <button type="button" class="keycap mini-keycap" id="folder-del-move">Move notes out</button>
+            <button type="button" class="keycap primary mini-keycap" id="folder-del-all">Delete all</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-tasks" data-resize-folder-root="calendar" data-resize-active="false">
       <div class="surface gcal-shell" id="gcal-shell">
         <header class="gcal-topbar">
           <div class="gcal-topbar-left">
@@ -111,17 +653,23 @@
             </div>
             <h3 id="calendar-title" class="gcal-title"></h3>
           </div>
-          <div class="gcal-view-switcher" role="tablist" aria-label="Calendar view">
-            <button type="button" class="gcal-view-tab" role="tab" data-cal-view="day">Day</button>
-            <button type="button" class="gcal-view-tab" role="tab" data-cal-view="week">Week</button>
-            <button type="button" class="gcal-view-tab is-active" role="tab" data-cal-view="month">Month</button>
-            <button type="button" class="gcal-view-tab" role="tab" data-cal-view="schedule">Schedule</button>
+          <div class="layout-toolbar-group">
+            <div class="gcal-view-switcher" role="tablist" aria-label="Calendar view">
+              <button type="button" class="gcal-view-tab" role="tab" data-cal-view="day">Day</button>
+              <button type="button" class="gcal-view-tab" role="tab" data-cal-view="week">Week</button>
+              <button type="button" class="gcal-view-tab is-active" role="tab" data-cal-view="month">Month</button>
+              <button type="button" class="gcal-view-tab" role="tab" data-cal-view="schedule">Schedule</button>
+            </div>
+            <button type="button" class="keycap layout-resize-btn" data-resize-folder="calendar" aria-pressed="false" title="Resize Calendar panels">
+              <span data-resize-label>Resize</span>
+            </button>
+            <button type="button" class="keycap layout-reset-btn" data-resize-reset="calendar" hidden>Reset</button>
           </div>
         </header>
 
         <div class="gcal-body">
-          <aside class="gcal-sidebar" id="gcal-sidebar" aria-label="Calendar sidebar">
-            <div class="gcal-mini-card">
+          <aside class="gcal-sidebar" id="gcal-sidebar" aria-label="Calendar sidebar" data-resize-tab="cal-sidebar">
+            <div class="gcal-mini-card" data-resize-tab="cal-mini">
               <div class="gcal-mini-header">
                 <span id="mini-calendar-title" class="gcal-mini-title"></span>
                 <div class="gcal-mini-arrows">
@@ -132,7 +680,7 @@
               <div class="gcal-mini-grid" id="mini-calendar-grid"></div>
             </div>
 
-            <div class="gcal-filter-card">
+            <div class="gcal-filter-card" data-resize-tab="cal-filters">
               <p class="nav-label">MY CALENDARS</p>
               <label class="gcal-filter-item">
                 <input type="checkbox" data-cal-filter="High" checked>
@@ -156,7 +704,7 @@
               </label>
             </div>
 
-            <div class="gcal-day-panel">
+            <div class="gcal-day-panel" data-resize-tab="cal-daylist">
               <div class="selected-date" id="selected-date"></div>
               <form id="task-form" class="task-form">
                 <input id="task-input" maxlength="200" placeholder="Quick add task" required aria-label="Task description">
@@ -171,20 +719,12 @@
             </div>
           </aside>
 
-          <div class="gcal-main" id="calendar-grid"></div>
+          <div class="gcal-main" id="calendar-grid" data-resize-tab="cal-main"></div>
         </div>
       </div>
     </section>
 
-    <section class="view" id="view-analytics">
-      <div class="page-header analytics-page-header">
-        <div>
-          <p class="eyebrow">ANALYTICS</p>
-          <h2 id="analytics-heading">Progress &amp; insights.</h2>
-        </div>
-        <span class="analytics-range-label" id="analytics-range-label"></span>
-      </div>
-
+    <section class="view" id="view-analytics" data-resize-folder-root="analytics" data-resize-active="false">
       <div class="surface analytics-toolbar">
         <div class="analytics-ctrl-group">
           <div class="analytics-segmented" role="group" aria-label="Time range">
@@ -198,6 +738,7 @@
             <button type="button" class="keycap analytics-today-btn" data-analytics-nav="0">Today</button>
             <button type="button" class="icon-button" data-analytics-nav="1" aria-label="Next period">&#8250;</button>
           </div>
+          <span class="analytics-range-label" id="analytics-range-label"></span>
         </div>
 
         <div class="analytics-ctrl-group">
@@ -213,63 +754,66 @@
           <span>Daily goal: <strong id="analytics-goal-val">3</strong></span>
           <input id="analytics-goal-slider" type="range" min="1" max="15" value="3" aria-label="Daily task target">
         </label>
+
+        <div class="layout-toolbar-group">
+          <button type="button" class="keycap layout-resize-btn" data-resize-folder="analytics" aria-pressed="false" title="Resize Analytics tiles">
+            <span data-resize-label>Resize</span>
+          </button>
+          <button type="button" class="keycap layout-reset-btn" data-resize-reset="analytics" hidden>Reset</button>
+        </div>
       </div>
 
-      <div class="stats-grid">
-        <article class="surface stat"><span>Total</span><strong id="st-total">0</strong></article>
-        <article class="surface stat"><span>Completed</span><strong id="st-completed">0</strong></article>
-        <article class="surface stat"><span>Pending</span><strong id="st-pending">0</strong></article>
-        <article class="surface stat">
+      <div class="bento-grid analytics-bento-grid" id="analytics-bento-grid">
+        <article class="surface stat" data-resize-tab="stat-total"><span>Total</span><strong id="st-total">0</strong></article>
+        <article class="surface stat" data-resize-tab="stat-completed"><span>Completed</span><strong id="st-completed">0</strong></article>
+        <article class="surface stat" data-resize-tab="stat-pending"><span>Pending</span><strong id="st-pending">0</strong></article>
+        <article class="surface stat" data-resize-tab="stat-efficiency">
           <span>Efficiency</span>
           <strong id="st-efficiency">0%</strong>
           <div class="efficiency-track" aria-hidden="true">
             <div class="efficiency-fill" id="efficiency-fill"></div>
           </div>
         </article>
-      </div>
 
-      <div class="insights-strip">
-        <article class="surface insight-mini">
+        <article class="surface insight-mini" data-resize-tab="insight-streak">
           <span>Current streak</span>
           <strong id="st-streak">0d</strong>
           <small id="st-best-streak">Best: 0d</small>
         </article>
-        <article class="surface insight-mini">
+        <article class="surface insight-mini" data-resize-tab="insight-hours">
           <span>Scheduled focus</span>
           <strong id="st-hours">0h</strong>
           <small>Timed events</small>
         </article>
-        <article class="surface insight-mini">
+        <article class="surface insight-mini" data-resize-tab="insight-pace">
           <span>Daily pace</span>
           <strong id="st-pace">0</strong>
           <small>Tasks / day</small>
         </article>
-        <article class="surface insight-mini">
+        <article class="surface insight-mini" data-resize-tab="insight-goal">
           <span>Goal days hit</span>
           <strong id="st-goal-days">0 / 7</strong>
           <small>Meets daily target</small>
         </article>
-      </div>
 
-      <article class="surface chart-panel">
-        <div class="chart-panel-head">
-          <div>
-            <p class="eyebrow">TREND</p>
-            <h3>Click any day bar to inspect tasks</h3>
+        <article class="surface chart-panel" data-resize-tab="chart-trend">
+          <div class="chart-panel-head">
+            <div>
+              <p class="eyebrow">TREND</p>
+              <h3>Click any day bar to inspect tasks</h3>
+            </div>
+            <div class="analytics-segmented" role="tablist" aria-label="Chart metric">
+              <button type="button" class="analytics-seg is-active" role="tab" data-chart-mode="bars">Tasks</button>
+              <button type="button" class="analytics-seg" role="tab" data-chart-mode="rate">Efficiency %</button>
+              <button type="button" class="analytics-seg" role="tab" data-chart-mode="hours">Focus Hours</button>
+            </div>
           </div>
-          <div class="analytics-segmented" role="tablist" aria-label="Chart metric">
-            <button type="button" class="analytics-seg is-active" role="tab" data-chart-mode="bars">Tasks</button>
-            <button type="button" class="analytics-seg" role="tab" data-chart-mode="rate">Efficiency %</button>
-            <button type="button" class="analytics-seg" role="tab" data-chart-mode="hours">Focus Hours</button>
+          <div class="chart-canvas-wrap">
+            <canvas id="analytics-chart" aria-label="Completed and pending tasks chart"></canvas>
           </div>
-        </div>
-        <div class="chart-canvas-wrap">
-          <canvas id="analytics-chart" aria-label="Completed and pending tasks chart"></canvas>
-        </div>
-      </article>
+        </article>
 
-      <div class="analytics-subgrid">
-        <article class="surface subchart-card">
+        <article class="surface subchart-card" data-resize-tab="chart-priority">
           <div class="subchart-head">
             <p class="eyebrow">PRIORITIES</p>
             <h3>Completion by priority</h3>
@@ -282,7 +826,7 @@
           </div>
         </article>
 
-        <article class="surface subchart-card">
+        <article class="surface subchart-card" data-resize-tab="chart-hours">
           <div class="subchart-head">
             <p class="eyebrow">SCHEDULE</p>
             <h3>Peak productivity hours</h3>
@@ -291,10 +835,8 @@
             <canvas id="hours-chart" aria-label="Tasks by time of day"></canvas>
           </div>
         </article>
-      </div>
 
-      <div class="analytics-bottom-grid">
-        <article class="surface heatmap-card">
+        <article class="surface heatmap-card" data-resize-tab="card-heatmap">
           <div class="heatmap-head">
             <div>
               <p class="eyebrow">CONSISTENCY</p>
@@ -319,7 +861,7 @@
           </div>
         </article>
 
-        <article class="surface drilldown-card" id="analytics-drilldown">
+        <article class="surface drilldown-card" id="analytics-drilldown" data-resize-tab="card-drilldown">
           <div class="drilldown-head">
             <div>
               <p class="eyebrow">DAY BREAKDOWN</p>
@@ -333,13 +875,19 @@
       </div>
     </section>
 
-    <section class="view" id="view-settings">
-      <div class="page-header">
-        <div>
-          <p class="eyebrow">SETTINGS</p>
-          <h2>Shape your workspace.</h2>
+    <section class="view" id="view-settings" data-resize-folder-root="settings" data-resize-active="false">
+      <div class="surface settings-toolbar">
+        <div class="settings-toolbar-info">
+          <span class="settings-status-dot" aria-hidden="true"></span>
+          <span class="settings-toolbar-label" id="settings-active-summary">Clay · Tangerine</span>
         </div>
-        <button type="button" class="keycap" data-action="reset-prefs">Reset defaults</button>
+        <div class="layout-toolbar-group">
+          <button type="button" class="keycap layout-resize-btn" data-resize-folder="settings" aria-pressed="false" title="Resize Settings tabs">
+            <span data-resize-label>Resize</span>
+          </button>
+          <button type="button" class="keycap layout-reset-btn" data-resize-reset="settings" hidden>Reset layout</button>
+          <button type="button" class="keycap" data-action="reset-prefs">Reset defaults</button>
+        </div>
       </div>
       <div id="settings-root" class="settings-grid"></div>
     </section>
@@ -427,18 +975,30 @@
   </div>
 </dialog>
 
-<dialog id="calculator-modal" class="modal calculator-modal" aria-modal="true" aria-labelledby="calculator-title">
+<dialog id="calculator-modal" class="modal calculator-modal" aria-modal="true" aria-labelledby="calculator-title" data-resize-folder-root="calculator" data-resize-active="false">
   <header>
     <h2 id="calculator-title">Calculator</h2>
-    <button type="button" class="icon-button" data-action="close-modal" aria-label="Close">Close</button>
+    <div class="modal-head-actions">
+      <button type="button" class="keycap layout-resize-btn" data-resize-folder="calculator" aria-pressed="false" title="Resize Calculator tabs">
+        <span data-resize-label>Resize</span>
+      </button>
+      <button type="button" class="keycap layout-reset-btn" data-resize-reset="calculator" hidden>Reset</button>
+      <button type="button" class="icon-button" data-action="close-modal" aria-label="Close">Close</button>
+    </div>
   </header>
   <div id="calculator-root"></div>
 </dialog>
 
-<dialog id="music-modal" class="modal music-modal" aria-modal="true" aria-labelledby="music-title">
+<dialog id="music-modal" class="modal music-modal" aria-modal="true" aria-labelledby="music-title" data-resize-folder-root="music" data-resize-active="false">
   <header>
     <h2 id="music-title">Music</h2>
-    <button type="button" class="icon-button" data-action="close-modal" aria-label="Close">Close</button>
+    <div class="modal-head-actions">
+      <button type="button" class="keycap layout-resize-btn" data-resize-folder="music" aria-pressed="false" title="Resize Music tabs">
+        <span data-resize-label>Resize</span>
+      </button>
+      <button type="button" class="keycap layout-reset-btn" data-resize-reset="music" hidden>Reset</button>
+      <button type="button" class="icon-button" data-action="close-modal" aria-label="Close">Close</button>
+    </div>
   </header>
   <div id="music-root"></div>
 </dialog>
@@ -514,7 +1074,8 @@
 
 <div id="youtube-host" aria-hidden="true"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js"></script>
+<script defer src="{{ url_for('static', filename='vendor/chart/chart.umd.min.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/notes/purify.min.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/notes/markdown-it.min.js') }}"></script>
 <script type="module" src="{{ url_for('static', filename='js/main.js') }}"></script>
 {% endblock %}

@@ -7,14 +7,50 @@ export const defaults = {
   transparencyEnabled: false,
   transparency: 24,
   depth: 4,
+  clockFormat: 'auto',
 };
 
 export const themes = [
-  { id: 'clay', label: 'Clay', color: '#dfd7c9' },
-  { id: 'graphite', label: 'Graphite', color: '#24221e' },
-  { id: 'paper', label: 'Paper', color: '#e5d9c3' },
-  { id: 'sage', label: 'Sage', color: '#d4dcd0' },
-  { id: 'system', label: 'System', color: 'linear-gradient(135deg, #dfd7c9 50%, #24221e 50%)' },
+  {
+    id: 'clay',
+    label: 'Clay',
+    color: '#dfd7c9',
+    ground: '#ded7c9',
+    surface: '#f5f0e6',
+    ink: '#24201b',
+  },
+  {
+    id: 'graphite',
+    label: 'Graphite',
+    color: '#24221e',
+    ground: '#24221e',
+    surface: '#33302a',
+    ink: '#f4eee5',
+  },
+  {
+    id: 'paper',
+    label: 'Paper',
+    color: '#e5d9c3',
+    ground: '#e5d9c3',
+    surface: '#f8f0e1',
+    ink: '#2d2217',
+  },
+  {
+    id: 'sage',
+    label: 'Sage',
+    color: '#d4dcd0',
+    ground: '#d4dcd0',
+    surface: '#eef2ea',
+    ink: '#1c241c',
+  },
+  {
+    id: 'system',
+    label: 'System',
+    color: 'linear-gradient(135deg, #dfd7c9 50%, #24221e 50%)',
+    ground: 'linear-gradient(135deg, #ded7c9 50%, #24221e 50%)',
+    surface: 'linear-gradient(135deg, #f5f0e6 50%, #33302a 50%)',
+    ink: '#585148',
+  },
 ];
 
 export const accents = [
@@ -79,7 +115,8 @@ export function computeCustomAccent(hexColor) {
 export function applyPrefs(next, save = true) {
   const merged = { ...defaults, ...next };
   const clampedTransparency = Math.min(60, Math.max(0, Number(merged.transparency) || 0));
-  const clampedDepth = Math.min(4, Math.max(0, Number(merged.depth) ?? 4));
+  const rawDepth = Number(merged.depth);
+  const clampedDepth = Math.min(4, Math.max(0, Number.isFinite(rawDepth) ? rawDepth : defaults.depth));
   const effectiveTransparency = merged.transparencyEnabled ? clampedTransparency : 0;
 
   const prefs = {
@@ -89,6 +126,7 @@ export function applyPrefs(next, save = true) {
     transparencyEnabled: Boolean(merged.transparencyEnabled) && clampedTransparency > 0,
     transparency: clampedTransparency,
     depth: clampedDepth,
+    clockFormat: ['auto', '12h', '24h'].includes(merged.clockFormat) ? merged.clockFormat : defaults.clockFormat,
   };
 
   const root = document.documentElement;
@@ -97,6 +135,7 @@ export function applyPrefs(next, save = true) {
   root.dataset.motion = prefs.motion;
   root.dataset.transparency = String(effectiveTransparency);
   root.dataset.depth = String(prefs.depth);
+  root.dataset.clockFormat = prefs.clockFormat;
 
   root.style.setProperty('--transparency-num', String(effectiveTransparency));
   root.style.setProperty('--transparency', `${effectiveTransparency}%`);

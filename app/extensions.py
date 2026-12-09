@@ -7,4 +7,6 @@ from flask_wtf.csrf import CSRFProtect
 db = SQLAlchemy()
 csrf = CSRFProtect()
 login_manager = LoginManager()
-limiter = Limiter(key_func=get_remote_address, default_limits=["240 per hour"])
+# No global default: a blanket "240 per hour" throttled normal use of the JSON API
+# (page load + autosave easily exceeds it). Sensitive routes set explicit limits.
+limiter = Limiter(key_func=get_remote_address)

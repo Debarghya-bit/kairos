@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 from app import create_app
+from tests.auth_helpers import login_as
 
 
 def make_app(csrf_enabled=False):
@@ -177,8 +178,7 @@ def test_legacy_date_str_column_migrated(tmp_path):
         }
     )
     client = app.test_client()
-    with client.session_transaction() as sess:
-        sess["_user_id"] = "1"
+    login_as(app, client, 1)
 
     existing = client.get("/api/tasks?date=2026-12-01").get_json()
     assert len(existing) == 1 and existing[0]["content"] == "Old task"
@@ -238,8 +238,9 @@ def test_notes_sanitization_and_stats_date():
         json={"title": "Safe", "content": '<p>Hello</p><script>alert("xss")</script>'},
     )
     assert updated.status_code == 200
-    assert "<script" not in updated.get_json()["content"]
-    assert "<p>Hello</p>" in updated.get_json()["content"]
+    # Notes are stored verbatim as Markdown; HTML is escaped at render time
+    # (markdown-it with html:false + DOMPurify in static/js/notes/markdown.js).
+    assert updated.get_json()["content"] == '<p>Hello</p><script>alert("xss")</script>'
 
     client.post("/api/tasks", json={"content": "Done", "date": "2026-12-02", "priority": "Medium"})
     client.post("/api/tasks", json={"content": "Todo", "date": "2026-12-02", "priority": "Low"})
@@ -284,3 +285,19 @@ def test_music_search_mocked_and_errors():
         err = client.get("/api/music/search?q=uncached-query")
         assert err.status_code == 503
         assert "error" in err.get_json()
+
+
+def test_api_not_throttled_by_global_rate_limit():
+    """Regression: a global "240 per hour" default used to 429 normal API use."""
+    app = create_app(
+        {
+            "TESTING": True,
+            "WTF_CSRF_ENABLED": False,
+            "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+            "RATELIMIT_ENABLED": True,
+        }
+    )
+    client = app.test_client()
+    signup(client)
+    statuses = {client.get("/api/tasks?date=2026-12-02").status_code for _ in range(300)}
+    assert statuses == {200}

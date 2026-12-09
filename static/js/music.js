@@ -64,31 +64,37 @@ export function initMusic() {
   if (!root || !modal) return;
 
   root.innerHTML = `
-    <div class="music-layout">
-      <div class="gramophone" id="gramophone-host">${gramophoneSvg('')}</div>
-      <div class="music-details">
-        <p class="eyebrow" id="music-status">Search YouTube Music</p>
-        <h3 id="music-track-title">Choose a song</h3>
-        <p id="music-track-artist">Search the YouTube Music catalogue</p>
-        <div class="music-controls">
-          <button type="button" class="keycap primary" data-music="toggle" id="music-toggle">Play</button>
-          <button type="button" class="keycap" data-music="previous">Previous</button>
-          <button type="button" class="keycap" data-music="next">Next</button>
-          <input type="range" min="0" max="100" value="70" data-music-volume aria-label="Volume">
+    <div class="bento-grid music-bento">
+      <div class="music-tab-card" data-resize-tab="music-gramophone">
+        <div class="gramophone" id="gramophone-host">${gramophoneSvg('')}</div>
+      </div>
+      <div class="music-tab-card" data-resize-tab="music-details">
+        <div class="music-details">
+          <p class="eyebrow" id="music-status">Search YouTube Music</p>
+          <h3 id="music-track-title">Choose a song</h3>
+          <p id="music-track-artist">Search the YouTube Music catalogue</p>
+          <div class="music-controls">
+            <button type="button" class="keycap primary" data-music="toggle" id="music-toggle">Play</button>
+            <button type="button" class="keycap" data-music="previous">Previous</button>
+            <button type="button" class="keycap" data-music="next">Next</button>
+            <input type="range" min="0" max="100" value="70" data-music-volume aria-label="Volume">
+          </div>
+          <div class="music-progress-row">
+            <small id="music-elapsed">00:00</small>
+            <input class="music-progress" type="range" min="0" max="0" value="0" data-music-seek aria-label="Track progress">
+            <small id="music-total">00:00</small>
+          </div>
+          <div class="music-search">
+            <input id="music-query" placeholder="Song or artist" autocomplete="off" aria-label="Search YouTube Music">
+            <button type="button" class="keycap" data-music="search">Search</button>
+          </div>
+          <div class="music-results" id="music-results" aria-live="polite"><p>No tracks yet.</p></div>
         </div>
-        <div class="music-progress-row">
-          <small id="music-elapsed">00:00</small>
-          <input class="music-progress" type="range" min="0" max="0" value="0" data-music-seek aria-label="Track progress">
-          <small id="music-total">00:00</small>
-        </div>
-        <div class="music-search">
-          <input id="music-query" placeholder="Song or artist" autocomplete="off" aria-label="Search YouTube Music">
-          <button type="button" class="keycap" data-music="search">Search</button>
-        </div>
-        <div class="music-results" id="music-results" aria-live="polite"><p>No tracks yet.</p></div>
+      </div>
+      <div class="music-tab-card" data-resize-tab="music-queue">
+        <div class="queue" id="music-queue"></div>
       </div>
     </div>
-    <div class="queue" id="music-queue"></div>
   `;
 
   const gramoHost = root.querySelector('#gramophone-host');
@@ -126,6 +132,11 @@ export function initMusic() {
     totalEl.textContent = current?.duration || formatTime((current?.seconds || 0) * 1000, false);
     gramoHost.innerHTML = gramophoneSvg(current?.thumb || '');
     renderMiniPlayer(current);
+    document.dispatchEvent(
+      new CustomEvent('routine:music-updated', {
+        detail: { playing: state.playing, track: current || null, status: state.status },
+      })
+    );
   };
 
   const renderMiniPlayer = current => {

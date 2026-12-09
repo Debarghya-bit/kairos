@@ -1,4 +1,6 @@
 import os
+import secrets
+import sys
 from pathlib import Path
 
 from flask import Flask
@@ -7,14 +9,97 @@ from sqlalchemy import text
 from .extensions import csrf, db, limiter, login_manager
 
 
+_PLACEHOLDER_SECRETS = {"", "replace-with-a-long-random-value", "development-only-change-me", "change-me"}
+
+
+def default_data_dir() -> Path:
+    """Return the persistent user data directory for desktop/frozen runs."""
+    override = os.environ.get("ROUTINE_DATA_DIR")
+    if override:
+        return Path(override).expanduser().resolve()
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        portable_db = exe_dir / "instance" / "productivity.db"
+        if portable_db.exists():
+            return exe_dir
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    base = Path(local_app_data) if local_app_data else (Path.home() / "AppData" / "Local")
+    return base / "Routine"
+
+
+def _resolve_desktop_secret_key(instance_path: str) -> str:
+    """Load or create a persistent per-install Flask SECRET_KEY (DPAPI-protected on Windows)."""
+    inst_dir = Path(instance_path)
+    inst_dir.mkdir(parents=True, exist_ok=True)
+    key_file = inst_dir / ".secret.key.dpapi"
+    if os.name == "nt":
+        from .db_crypto import _atomic_write_bytes, _dpapi_protect, _dpapi_unprotect
+
+        if key_file.exists():
+            raw = _dpapi_unprotect(key_file.read_bytes()).decode("utf-8").strip()
+            if raw:
+                return raw
+        new_secret = secrets.token_hex(32)
+        _atomic_write_bytes(key_file, _dpapi_protect(new_secret.encode("utf-8")))
+        return new_secret
+
+    plain_file = inst_dir / ".secret.key"
+    if plain_file.exists():
+        raw = plain_file.read_text(encoding="utf-8").strip()
+        if raw:
+            return raw
+    new_secret = secrets.token_hex(32)
+    plain_file.write_text(new_secret, encoding="utf-8")
+    return new_secret
+
+
 def create_app(test_config=None):
-    app = Flask(__name__, instance_relative_config=True, template_folder="../templates", static_folder="../static")
+    is_frozen = getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS")
+    if is_frozen:
+        bundle_dir = Path(sys._MEIPASS)
+        template_folder = str(bundle_dir / "templates")
+        static_folder = str(bundle_dir / "static")
+    else:
+        template_folder = "../templates"
+        static_folder = "../static"
+
+    flask_kwargs = {
+        "instance_relative_config": True,
+        "template_folder": template_folder,
+        "static_folder": static_folder,
+    }
+    is_desktop = is_frozen or os.environ.get("ROUTINE_DESKTOP") == "1"
+    if is_desktop or os.environ.get("ROUTINE_DATA_DIR"):
+        flask_kwargs["instance_path"] = str(default_data_dir() / "instance")
+
+    app = Flask(__name__, **flask_kwargs)
+    Path(app.instance_path).mkdir(parents=True, exist_ok=True)
+
     is_production = os.environ.get("FLASK_ENV") == "production"
-    secret = os.environ.get("SECRET_KEY")
-    if is_production and not secret:
-        raise RuntimeError("SECRET_KEY must be set when FLASK_ENV=production")
+    is_testing = bool(test_config and test_config.get("TESTING"))
+    secret = (test_config or {}).get("SECRET_KEY") or os.environ.get("SECRET_KEY")
+    if secret in _PLACEHOLDER_SECRETS:
+        secret = None
+    if not secret and is_testing:
+        secret = secrets.token_hex(32)
+    if not secret:
+        # Never fall back to a well-known key: anyone who knows it can forge a
+        # session cookie for any account. Generate and keep a private random key
+        # in the instance folder instead (never served, git-ignored).
+        secret = _resolve_desktop_secret_key(app.instance_path)
+    if is_production and os.environ.get("FLASK_DEBUG") == "1":
+        raise RuntimeError("FLASK_DEBUG must be off when FLASK_ENV=production")
     app.config.from_mapping(
-        SECRET_KEY=secret or "development-only-change-me",
+        SECRET_KEY=secret,
+        SESSION_COOKIE_NAME="routine_session",
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        # Desktop/local runs are plain http://127.0.0.1; set SESSION_COOKIE_SECURE=1
+        # when serving over HTTPS.
+        SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE") == "1",
+        REMEMBER_COOKIE_HTTPONLY=True,
+        REMEMBER_COOKIE_SAMESITE="Lax",
+        MAX_CONTENT_LENGTH=32 * 1024 * 1024,
         SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", "sqlite:///productivity.db"),
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         WTF_CSRF_TIME_LIMIT=None,
@@ -23,17 +108,43 @@ def create_app(test_config=None):
     if test_config:
         app.config.update(test_config)
 
-    Path(app.instance_path).mkdir(parents=True, exist_ok=True)
+    db_uri = str(app.config.get("SQLALCHEMY_DATABASE_URI") or "")
+    db_key = None
+    if db_uri.startswith("sqlite:"):
+        from .db_crypto import attach_engine_encryption, ensure_encrypted_sqlite, resolve_db_key, sqlcipher_dbapi
+
+        db_key = resolve_db_key(app)
+        ensure_encrypted_sqlite(app, db_key)
+        engine_opts = dict(app.config.get("SQLALCHEMY_ENGINE_OPTIONS") or {})
+        engine_opts.setdefault("module", sqlcipher_dbapi)
+        app.config["SQLALCHEMY_ENGINE_OPTIONS"] = engine_opts
+
     db.init_app(app)
     csrf.init_app(app)
     limiter.init_app(app)
     login_manager.init_app(app)
     login_manager.login_view = "auth.login"
     login_manager.login_message_category = "error"
+    login_manager.session_protection = "basic"
+
+    from .security import (
+        account_scope,
+        apply_security_headers,
+        check_account_header,
+        csp_nonce,
+        purge_all_sessions,
+        validate_request_session,
+    )
+
+    app.before_request(validate_request_session)
+    app.before_request(check_account_header)
+    app.after_request(apply_security_headers)
+    app.jinja_env.globals["csp_nonce"] = csp_nonce
+    app.jinja_env.globals["account_scope"] = account_scope
 
     from .auth import bp as auth_bp
     from .music import bp as music_bp
-    from .notes import bp as notes_bp
+    from .notes import bp as notes_bp, migrate_notes_schema
     from .stats import bp as stats_bp
     from .tasks import bp as tasks_bp
 
@@ -44,8 +155,14 @@ def create_app(test_config=None):
     app.register_blueprint(music_bp)
 
     with app.app_context():
+        if db_key is not None:
+            attach_engine_encryption(db.engine, db_key)
         db.create_all()
         _migrate_task_columns()
+        migrate_notes_schema(app)
+        # Every start of the app begins signed out: sessions from a previous run
+        # cannot be resumed without entering the password again.
+        purge_all_sessions()
     return app
 
 
@@ -54,10 +171,8 @@ def _migrate_task_columns():
     columns = {row[1] for row in db.session.execute(text("PRAGMA table_info(task)"))}
     if not columns:
         return
-    changed = False
     if "date" not in columns:
         db.session.execute(text("ALTER TABLE task ADD COLUMN date DATE"))
-        changed = True
     if "date_str" in columns:
         db.session.execute(
             text("UPDATE task SET date = date(date_str) WHERE date IS NULL AND date_str IS NOT NULL")
@@ -68,7 +183,6 @@ def _migrate_task_columns():
             if "date_str" in idx_cols:
                 db.session.execute(text(f'DROP INDEX IF EXISTS "{idx_name}"'))
         db.session.execute(text("ALTER TABLE task DROP COLUMN date_str"))
-        changed = True
     migrations = [
         ("start_time", "ALTER TABLE task ADD COLUMN start_time VARCHAR(5)"),
         ("end_time", "ALTER TABLE task ADD COLUMN end_time VARCHAR(5)"),
@@ -79,6 +193,5 @@ def _migrate_task_columns():
     for col_name, ddl in migrations:
         if col_name not in columns:
             db.session.execute(text(ddl))
-            changed = True
-    if changed:
-        db.session.commit()
+    db.session.execute(text("CREATE INDEX IF NOT EXISTS ix_task_user_date ON task (user_id, date)"))
+    db.session.commit()

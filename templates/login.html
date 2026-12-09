@@ -6,6 +6,17 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">
 {% endblock %}
 {% block body %}
+{%- set flashed = get_flashed_messages(with_categories=true) -%}
+{%- set known = accounts|map(attribute='username')|list -%}
+{%- if request.args.get('mode') == 'signup' -%}
+  {%- set initial_mode = 'signup' -%}
+{%- elif selected_account and selected_account in known -%}
+  {%- set initial_mode = 'unlock' -%}
+{%- elif accounts and not selected_account -%}
+  {%- set initial_mode = 'accounts' -%}
+{%- else -%}
+  {%- set initial_mode = 'login' -%}
+{%- endif -%}
 <main class="auth-shell">
   <section class="auth-intro">
     <a class="wordmark" href="/">Routine</a>
@@ -17,41 +28,105 @@
     <button type="button" class="appearance-trigger keycap" data-action="toggle-appearance">Appearance</button>
   </section>
 
-  <section class="auth-card" aria-labelledby="auth-title">
+  <section class="auth-card" aria-labelledby="auth-title"
+           data-initial-mode="{{ initial_mode }}"
+           data-device-lock="{{ device_lock }}"
+           data-login-url="{{ url_for('auth.login', next=request.args.get('next')) }}"
+           data-forget-url="{{ url_for('auth.forget') }}">
     <div class="auth-heading">
       <p class="eyebrow">WELCOME</p>
-      <h2 id="auth-title">Pick up where you left off.</h2>
+      <h2 id="auth-title">{% if accounts %}Who's working today?{% else %}Pick up where you left off.{% endif %}</h2>
     </div>
 
-    {% with messages = get_flashed_messages(with_categories=true) %}
-      {% for category, message in messages %}
-        <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
-      {% endfor %}
-    {% endwith %}
+    {% for category, message in flashed %}
+      <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+    {% endfor %}
 
-    <div class="auth-tabs" role="tablist">
+    <div class="lockout-banner" id="lockout-banner" role="status" aria-live="polite" hidden>
+      <span class="lockout-icon" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      </span>
+      <span>Too many incorrect attempts. Try again in <strong id="lockout-remaining">0:00</strong>.</span>
+    </div>
+
+    {# --- Accounts already used on this device ------------------------------ #}
+    {% if accounts %}
+    <div class="account-picker" id="account-picker" data-auth-panel="accounts" hidden>
+      <p class="account-picker-label">Accounts on this device</p>
+      <ul class="account-list" role="list">
+        {% for account in accounts %}
+        <li class="account-row" data-account-row="{{ account.username }}">
+          <button type="button" class="account-tile" data-account="{{ account.username }}" data-lock="{{ account.lock }}">
+            <span class="account-avatar" aria-hidden="true">{{ account.username[:1]|upper }}</span>
+            <span class="account-text">
+              <span class="account-name">{{ account.username }}</span>
+              <span class="account-hint">Password required</span>
+            </span>
+            <svg class="account-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+          <button type="button" class="account-forget icon-button" data-forget="{{ account.username }}"
+                  aria-label="Remove {{ account.username }} from this device" title="Remove from this device">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+          </button>
+        </li>
+        {% endfor %}
+      </ul>
+      <div class="account-links">
+        <button type="button" class="link-button" data-auth-mode="login">Sign in from another account</button>
+        <button type="button" class="link-button" data-auth-mode="signup">Create account</button>
+      </div>
+    </div>
+
+    {# --- Password prompt for a chosen account ------------------------------ #}
+    <form id="unlock-form" class="unlock-form" method="post" action="{{ url_for('auth.login', next=request.args.get('next')) }}" data-auth-panel="unlock" novalidate hidden>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="unlock-identity">
+        <span class="account-avatar account-avatar-lg" id="unlock-avatar" aria-hidden="true">{{ (selected_account or '?')[:1]|upper }}</span>
+        <div>
+          <p class="unlock-name" id="unlock-name">{{ selected_account or '' }}</p>
+          <p class="unlock-sub">Enter your password to continue.</p>
+        </div>
+      </div>
+      {# Visible to password managers, read-only for people. #}
+      <input class="sr-only" id="unlock-username" name="username" autocomplete="username" value="{{ selected_account or '' }}" readonly tabindex="-1" aria-hidden="true">
+      <label>
+        Password
+        <span class="password-field">
+          <input id="unlock-password" name="password" type="password" autocomplete="current-password" required maxlength="256">
+          <button class="icon-button" type="button" data-password="unlock-password" aria-label="Show password">Show</button>
+        </span>
+      </label>
+      <p class="field-error" aria-live="polite">{% if initial_mode == 'unlock' and login_error %}{{ login_error }}{% endif %}</p>
+      <button class="keycap primary" type="submit" data-signin-submit>Sign in</button>
+      <button type="button" class="link-button" data-auth-mode="accounts">Choose a different account</button>
+    </form>
+    {% endif %}
+
+    {# --- Classic sign in / create account --------------------------------- #}
+    <div class="auth-tabs" role="tablist" data-auth-panel="login signup" hidden>
       <button type="button" class="keycap is-active" role="tab" aria-selected="true" data-auth-tab="login">Log in</button>
       <button type="button" class="keycap" role="tab" aria-selected="false" data-auth-tab="signup">Create account</button>
     </div>
 
-    <form id="login-form" method="post" action="{{ url_for('auth.login', next=request.args.get('next')) }}" novalidate>
+    <form id="login-form" method="post" action="{{ url_for('auth.login', next=request.args.get('next')) }}" data-auth-panel="login" novalidate hidden>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label>
         Username
-        <input name="username" autocomplete="username" required minlength="3" maxlength="32">
+        <input name="username" autocomplete="username" required minlength="3" maxlength="32"
+               value="{% if initial_mode == 'login' and selected_account %}{{ selected_account }}{% endif %}">
       </label>
       <label>
         Password
         <span class="password-field">
-          <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="256">
           <button class="icon-button" type="button" data-password="login-password" aria-label="Show password">Show</button>
         </span>
       </label>
-      <p class="field-error" aria-live="polite"></p>
-      <button class="keycap primary" type="submit">Log in</button>
+      <p class="field-error" aria-live="polite">{% if initial_mode == 'login' and login_error %}{{ login_error }}{% endif %}</p>
+      <button class="keycap primary" type="submit" data-signin-submit>Log in</button>
     </form>
 
-    <form id="signup-form" method="post" action="{{ url_for('auth.signup') }}" novalidate hidden>
+    <form id="signup-form" method="post" action="{{ url_for('auth.signup') }}" data-auth-panel="signup" novalidate hidden>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label>
         Username
@@ -61,20 +136,27 @@
       <label>
         Password
         <span class="password-field">
-          <input id="signup-password" name="password" type="password" autocomplete="new-password" required minlength="8">
+          <input id="signup-password" name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="256">
           <button class="icon-button" type="button" data-password="signup-password" aria-label="Show password">Show</button>
         </span>
       </label>
       <label>
         Confirm password
-        <input name="confirm_password" type="password" autocomplete="new-password" required minlength="8">
+        <input name="confirm_password" type="password" autocomplete="new-password" required minlength="8" maxlength="256">
       </label>
       <p class="field-error" aria-live="polite"></p>
       <button class="keycap primary" type="submit">Create account</button>
     </form>
+
+    {% if accounts %}
+    <button type="button" class="link-button back-to-accounts" data-auth-mode="accounts" data-auth-panel="login signup" hidden>
+      ← Back to accounts on this device
+    </button>
+    {% endif %}
   </section>
 </main>
 
 <div class="appearance-popover" id="appearance-popover" hidden></div>
+<noscript><style>.auth-card [data-auth-panel~="{{ initial_mode }}"][hidden]{display:grid !important}</style></noscript>
 <script type="module" src="{{ url_for('static', filename='js/login.js') }}"></script>
 {% endblock %}

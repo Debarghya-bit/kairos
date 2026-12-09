@@ -52,36 +52,44 @@ export function initCalculator() {
   let errorMsg = '';
 
   root.innerHTML = `
-    <div class="calc-display-wrap">
-      <div class="calc-display" id="calc-display">0</div>
-      <div class="calc-base-readout" id="calc-base-readout" hidden></div>
+    <div class="bento-grid calc-bento">
+      <div class="calc-tab-card" data-resize-tab="calc-display">
+        <div class="calc-display-wrap">
+          <div class="calc-display" id="calc-display">0</div>
+          <div class="calc-base-readout" id="calc-base-readout" hidden></div>
+        </div>
+      </div>
+      <div class="calc-tab-card" data-resize-tab="calc-pad">
+        <div class="calc-toolbar">
+          <select data-calc-mode aria-label="Calculator mode">
+            <option value="standard">Standard</option>
+            <option value="scientific">Scientific</option>
+            <option value="programmer">Programmer</option>
+          </select>
+          <select data-angle aria-label="Angle unit">
+            <option value="DEG">DEG</option>
+            <option value="RAD">RAD</option>
+            <option value="GRAD">GRAD</option>
+          </select>
+          <button type="button" class="keycap" data-calc-copy>Copy</button>
+        </div>
+        <div class="calc-memory">
+          <button type="button" class="keycap" data-calc="mc">MC</button>
+          <button type="button" class="keycap" data-calc="mr">MR</button>
+          <button type="button" class="keycap" data-calc="m+">M+</button>
+          <button type="button" class="keycap" data-calc="m-">M-</button>
+          <button type="button" class="keycap" data-calc="ans">Ans</button>
+          <button type="button" class="keycap" data-calc="(">(</button>
+          <button type="button" class="keycap" data-calc=")">)</button>
+        </div>
+        <div class="calc-scientific" id="calc-scientific"></div>
+        <div class="calc-programmer" id="calc-programmer"></div>
+        <div class="calc-keypad" id="calc-keypad"></div>
+      </div>
+      <div class="calc-tab-card" data-resize-tab="calc-history">
+        <div class="calc-history" id="calc-history"></div>
+      </div>
     </div>
-    <div class="calc-toolbar">
-      <select data-calc-mode aria-label="Calculator mode">
-        <option value="standard">Standard</option>
-        <option value="scientific">Scientific</option>
-        <option value="programmer">Programmer</option>
-      </select>
-      <select data-angle aria-label="Angle unit">
-        <option value="DEG">DEG</option>
-        <option value="RAD">RAD</option>
-        <option value="GRAD">GRAD</option>
-      </select>
-      <button type="button" class="keycap" data-calc-copy>Copy</button>
-    </div>
-    <div class="calc-memory">
-      <button type="button" class="keycap" data-calc="mc">MC</button>
-      <button type="button" class="keycap" data-calc="mr">MR</button>
-      <button type="button" class="keycap" data-calc="m+">M+</button>
-      <button type="button" class="keycap" data-calc="m-">M-</button>
-      <button type="button" class="keycap" data-calc="ans">Ans</button>
-      <button type="button" class="keycap" data-calc="(">(</button>
-      <button type="button" class="keycap" data-calc=")">)</button>
-    </div>
-    <div class="calc-scientific" id="calc-scientific"></div>
-    <div class="calc-programmer" id="calc-programmer"></div>
-    <div class="calc-keypad" id="calc-keypad"></div>
-    <div class="calc-history" id="calc-history"></div>
   `;
 
   const displayEl = root.querySelector('#calc-display');
@@ -208,7 +216,10 @@ export function initCalculator() {
     }
     if (value === 'm+' || value === 'm-') {
       try {
-        const val = evaluate(expression || '0', { angle, ans });
+        const val =
+          mode === 'programmer'
+            ? evaluateProgrammer(expression || '0', base)
+            : evaluate(expression || '0', { angle, ans });
         memory += value === 'm+' ? val : -val;
       } catch {
         // Ignore invalid expression on memory store
@@ -264,6 +275,9 @@ export function initCalculator() {
 
   document.addEventListener('keydown', event => {
     if (!modal?.open || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.target?.closest?.('select, input, textarea, [data-action="close-modal"], [data-resize-folder], [data-resize-reset]')) {
+      return;
+    }
     if (event.key === 'Enter') {
       event.preventDefault();
       handleInput('=');

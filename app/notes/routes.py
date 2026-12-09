@@ -1,0 +1,224 @@
+from datetime import datetime, timezone
+
+from flask import Blueprint, jsonify, make_response, request
+from flask_login import current_user, login_required
+
+from ..extensions import db
+from ..models import Note
+from .backlinks import get_backlinks_data, link_unlinked_mention
+from .extra_routes import register_extra_routes
+from .folders import register_folder_routes
+from .links import (
+    MAX_NOTE_BYTES,
+    parse_frontmatter,
+    refresh_incoming_targets,
+    rewrite_links_for_rename,
+    sync_note_metadata,
+    unique_title,
+)
+from .models import Folder, NoteTag, delete_note_fts, note_aliases_list
+from .search import search_notes
+
+bp = Blueprint("notes", __name__, url_prefix="/api")
+register_folder_routes(bp)
+
+
+def _owned_note(note_id):
+    return Note.query.filter_by(id=note_id, user_id=current_user.id).first()
+
+
+def _iso(dt):
+    if not dt:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.isoformat()
+
+
+def _norm_ts(val):
+    if not val:
+        return ""
+    s = str(val).strip().strip('"')
+    return s[:-1] + "+00:00" if s.endswith("Z") else s
+
+
+def _serialize_summary(note, tags=None, snippet=None):
+    return {
+        "id": note.id,
+        "title": note.title,
+        "folder_id": note.folder_id,
+        "pinned": bool(note.pinned),
+        "created_at": _iso(note.created_at),
+        "updated_at": _iso(note.updated_at),
+        "aliases": note_aliases_list(note),
+        "tags": tags if tags is not None else [t.name for t in NoteTag.query.filter_by(note_id=note.id).all()],
+        "snippet": snippet or [],
+    }
+
+
+def _serialize_detail(note):
+    props, _ = parse_frontmatter(note.content or "")
+    data = _serialize_summary(note)
+    data["content"] = note.content or ""
+    data["properties"] = props
+    return data
+
+
+register_extra_routes(bp, _serialize_summary, _serialize_detail, _owned_note)
+
+
+@bp.route("/notes", methods=["GET", "POST"])
+@login_required
+def notes_collection():
+    if request.method == "GET":
+        q = (request.args.get("q") or "").strip()
+        folder = request.args.get("folder")
+        tag = (request.args.get("tag") or "").strip()
+        sort = (request.args.get("sort") or ("relevance" if q else "modified")).strip().lower()
+        if sort == "relevance":
+            sort = ""
+        results = search_notes(current_user.id, raw_q=q, folder_id=folder or None, tag=tag or None, sort=sort)
+        note_ids = [r["note"].id for r in results]
+        tags_by_note = {}
+        if note_ids:
+            for nt in NoteTag.query.filter(NoteTag.note_id.in_(note_ids)).all():
+                tags_by_note.setdefault(nt.note_id, []).append(nt.name)
+        return jsonify([
+            _serialize_summary(r["note"], tags=sorted(tags_by_note.get(r["note"].id, [])), snippet=r["snippet"])
+            for r in results
+        ])
+
+    data = request.get_json(silent=True) or {}
+    content = str(data.get("content", ""))
+    if len(content.encode("utf-8")) > MAX_NOTE_BYTES:
+        return jsonify({"error": "Note exceeds 1 MB size limit."}), 400
+
+    folder_id = data.get("folder_id")
+    if folder_id is not None:
+        try:
+            folder_id = int(folder_id)
+        except (TypeError, ValueError):
+            return jsonify({"error": "Invalid folder."}), 400
+        if not Folder.query.filter_by(id=folder_id, user_id=current_user.id).first():
+            return jsonify({"error": "Folder not found."}), 404
+
+    title = unique_title(current_user.id, data.get("title") or "Untitled note")
+    now = datetime.now(timezone.utc)
+    note = Note(
+        title=title,
+        content=content,
+        folder_id=folder_id,
+        pinned=bool(data.get("pinned", False)),
+        created_at=now,
+        updated_at=now,
+        user_id=current_user.id,
+        migrated_md=True,
+    )
+    db.session.add(note)
+    db.session.flush()
+    sync_note_metadata(note)
+    db.session.commit()
+    return jsonify(_serialize_detail(note)), 201
+
+
+@bp.route("/notes/<int:note_id>", methods=["GET", "PUT", "PATCH", "DELETE"])
+@login_required
+def note_detail(note_id):
+    note = _owned_note(note_id)
+    if not note:
+        return jsonify({"error": "Note not found."}), 404
+
+    if request.method == "GET":
+        resp = make_response(jsonify(_serialize_detail(note)))
+        resp.headers["ETag"] = f'"{_iso(note.updated_at)}"'
+        return resp
+
+    if request.method == "DELETE":
+        delete_note_fts(note.id)
+        db.session.delete(note)
+        db.session.flush()
+        refresh_incoming_targets(current_user.id)
+        db.session.commit()
+        return "", 204
+
+    data = request.get_json(silent=True) or {}
+    expected = request.headers.get("If-Match") or data.get("expected_updated_at")
+    if expected is not None and _norm_ts(expected) != _norm_ts(_iso(note.updated_at)):
+        return jsonify({"error": "Note was updated elsewhere.", "server_note": _serialize_detail(note)}), 409
+
+    if "content" in data:
+        new_content = str(data.get("content", ""))
+        if len(new_content.encode("utf-8")) > MAX_NOTE_BYTES:
+            return jsonify({"error": "Note exceeds 1 MB size limit."}), 400
+        note.content = new_content
+
+    if "folder_id" in data:
+        fid = data.get("folder_id")
+        if fid is None:
+            note.folder_id = None
+        else:
+            try:
+                fid = int(fid)
+            except (TypeError, ValueError):
+                return jsonify({"error": "Invalid folder."}), 400
+            if not Folder.query.filter_by(id=fid, user_id=current_user.id).first():
+                return jsonify({"error": "Folder not found."}), 404
+            note.folder_id = fid
+
+    if "pinned" in data:
+        note.pinned = bool(data.get("pinned"))
+
+    updated_links_count = 0
+    old_title = note.title
+    try:
+        if "title" in data:
+            desired = str(data.get("title") or "").strip()[:100] or "Untitled note"
+            if desired.lower() != old_title.lower():
+                new_title = unique_title(current_user.id, desired, exclude_note_id=note.id)
+                note.title = new_title
+                updated_links_count = rewrite_links_for_rename(current_user.id, old_title, new_title)
+            elif desired != old_title:
+                note.title = desired
+
+        note.updated_at = datetime.now(timezone.utc)
+        sync_note_metadata(note)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+
+    payload = _serialize_detail(note)
+    payload["updated_links_count"] = updated_links_count
+    resp = make_response(jsonify(payload))
+    resp.headers["ETag"] = f'"{_iso(note.updated_at)}"'
+    return resp
+
+
+@bp.route("/notes/<int:note_id>/backlinks")
+@login_required
+def note_backlinks(note_id):
+    note = _owned_note(note_id)
+    if not note:
+        return jsonify({"error": "Note not found."}), 404
+    return jsonify(get_backlinks_data(note))
+
+
+@bp.route("/notes/<int:note_id>/link-mention", methods=["POST"])
+@login_required
+def note_link_mention(note_id):
+    target_note = _owned_note(note_id)
+    if not target_note:
+        return jsonify({"error": "Note not found."}), 404
+    data = request.get_json(silent=True) or {}
+    source_note = _owned_note(data.get("source_id"))
+    if not source_note:
+        return jsonify({"error": "Source note not found."}), 404
+    try:
+        occ_idx = int(data.get("occurrence_index") or 0)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid occurrence index."}), 400
+    ok = link_unlinked_mention(source_note, target_note, occ_idx)
+    if not ok:
+        return jsonify({"error": "Mention no longer exists."}), 404
+    db.session.commit()
+    return jsonify({"source_id": source_note.id, "updated_at": _iso(source_note.updated_at), "backlinks": get_backlinks_data(target_note)})

@@ -1,37 +1,117 @@
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
-from flask_login import current_user, login_required, login_user, logout_user
+from flask import Blueprint, flash, jsonify, make_response, redirect, render_template, request, url_for
+from flask_login import current_user, login_required
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from .extensions import db, limiter, login_manager
 from .models import Note, User
+from .security import (
+    MAX_PASSWORD_LENGTH,
+    attempts_before_lock,
+    clear_failures,
+    end_session,
+    forget_account,
+    known_accounts,
+    lock_remaining,
+    mark_session_closing,
+    record_failure,
+    remember_account,
+    start_session,
+    throttle_keys,
+)
 
 bp = Blueprint("auth", __name__)
+# Hash checked when the username does not exist, so a failed login takes the same
+# time either way and does not reveal which usernames are registered.
+_DUMMY_PASSWORD_HASH = generate_password_hash("routine-dummy-password", method="scrypt")
+_GENERIC_LOGIN_ERROR = "We could not sign you in with those details."
 
 
 @login_manager.user_loader
 def load_user(user_id):
-    return db.session.get(User, int(user_id))
+    try:
+        uid = int(user_id)
+    except (TypeError, ValueError):
+        return None
+    return db.session.get(User, uid)
 
 
 def _safe_next(value):
-    if not value:
+    """Only allow same-site relative paths (blocks //evil, /\\evil, schemes, CR/LF)."""
+    if not value or not isinstance(value, str) or len(value) > 512:
         return None
-    target = urlparse(urljoin(request.host_url, value))
-    return value if target.scheme in {"http", "https"} and target.netloc == request.host else None
+    if not value.startswith("/") or value.startswith("//") or "\\" in value:
+        return None
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        return None
+    parsed = urlparse(value)
+    if parsed.scheme or parsed.netloc:
+        return None
+    return value
 
 
 def _validate_signup(username, password, confirmation):
     if not username or not password or not confirmation:
         return "Enter a username, password and confirmation."
-    if not 3 <= len(username) <= 32 or not username.replace("_", "").isalnum():
+    if not 3 <= len(username) <= 32 or not username.isascii() or not username.replace("_", "").isalnum():
         return "Use 3–32 letters, numbers or underscores for your username."
     if len(password) < 8:
         return "Use a password with at least 8 characters."
+    if len(password) > MAX_PASSWORD_LENGTH:
+        return f"Use a password with at most {MAX_PASSWORD_LENGTH} characters."
     if password != confirmation:
         return "Passwords do not match."
     return None
+
+
+def _wants_json():
+    return request.accept_mimetypes.best == "application/json"
+
+
+def _lock_message(seconds):
+    if seconds >= 120:
+        minutes = (seconds + 59) // 60
+        return f"Too many incorrect attempts. Sign-in is paused for {minutes} minutes."
+    return f"Too many incorrect attempts. Sign-in is paused for {seconds} seconds."
+
+
+def _account_tiles():
+    tiles = []
+    for user in known_accounts():
+        tiles.append({"username": user.username, "lock": lock_remaining(throttle_keys(user.username))})
+    return tiles
+
+
+def _render_login(status=200, *, error=None, lock=0, selected=None):
+    accounts = _account_tiles()
+    device_lock = max(lock, lock_remaining(throttle_keys("")))
+    return (
+        render_template(
+            "login.html",
+            accounts=accounts,
+            device_lock=device_lock,
+            login_error=error,
+            selected_account=selected,
+        ),
+        status,
+    )
+
+
+def _login_failure(status, error, *, lock=0, attempts_left=None, username=""):
+    if _wants_json():
+        payload = {"ok": False, "error": error}
+        if lock:
+            payload.update(locked=True, retry_after=lock)
+        if attempts_left is not None:
+            payload["attempts_left"] = attempts_left
+        response = jsonify(payload)
+        response.status_code = status
+    else:
+        response = make_response(*_render_login(status, error=error, lock=lock, selected=username or None))
+    if lock:
+        response.headers["Retry-After"] = str(lock)
+    return response
 
 
 @bp.route("/")
@@ -41,20 +121,61 @@ def home():
 
 
 @bp.route("/login", methods=["GET", "POST"])
-@limiter.limit("8 per minute", methods=["POST"])
+@limiter.limit("12 per minute", methods=["POST"])
 def login():
+    if request.method == "GET":
+        if current_user.is_authenticated:
+            return redirect(url_for("auth.home"))
+        return _render_login()
+
+    # A POST always authenticates from scratch, even if a session already exists:
+    # choosing an account on the login screen must never skip the password.
+    username = (request.form.get("username") or "").strip()
+    password = request.form.get("password") or ""
+    if not username or not password:
+        return _login_failure(400, "Enter both your username and password.", username=username)
+    if len(username) > 64 or len(password) > MAX_PASSWORD_LENGTH:
+        return _login_failure(400, _GENERIC_LOGIN_ERROR, username=username)
+
+    keys = throttle_keys(username)
+    locked_for = lock_remaining(keys)
+    if locked_for:
+        # Do not even evaluate the password while locked.
+        return _login_failure(429, _lock_message(locked_for), lock=locked_for, username=username)
+
+    user = User.query.filter_by(username=username).first()
+    password_ok = check_password_hash(user.password if user else _DUMMY_PASSWORD_HASH, password)
+    if not user or not password_ok:
+        locked_for = record_failure(keys)
+        if locked_for:
+            return _login_failure(429, _lock_message(locked_for), lock=locked_for, username=username)
+        left = attempts_before_lock(keys)
+        hint = f" {left} attempt{'s' if left != 1 else ''} left before sign-in is paused."
+        return _login_failure(401, _GENERIC_LOGIN_ERROR + hint, attempts_left=left, username=username)
+
+    clear_failures(keys)
     if current_user.is_authenticated:
-        return redirect(url_for("auth.home"))
-    if request.method == "POST":
-        username = (request.form.get("username") or "").strip()
-        password = request.form.get("password") or ""
-        user = User.query.filter_by(username=username).first()
-        if not user or not check_password_hash(user.password, password):
-            flash("We could not sign you in with those details.", "error")
-        else:
-            login_user(user)
-            return redirect(_safe_next(request.args.get("next")) or url_for("auth.home"))
-    return render_template("login.html")
+        end_session()
+    start_session(user)
+    target = _safe_next(request.args.get("next")) or url_for("auth.home")
+    if _wants_json():
+        response = jsonify({"ok": True, "redirect": target})
+    else:
+        response = redirect(target)
+    remember_account(response, user)
+    return response
+
+
+@bp.route("/login/forget", methods=["POST"])
+@limiter.limit("30 per minute")
+def forget():
+    """Remove an account tile from this device's login screen (data is untouched)."""
+    username = (request.form.get("username") or "").strip()
+    user = User.query.filter_by(username=username).first() if username else None
+    response = jsonify({"ok": True}) if _wants_json() else redirect(url_for("auth.login"))
+    if user is not None:
+        forget_account(response, user.id)
+    return response
 
 
 @bp.route("/signup", methods=["POST"])
@@ -65,18 +186,37 @@ def signup():
     error = _validate_signup(username, password, request.form.get("confirm_password") or "")
     if error or User.query.filter_by(username=username).first():
         flash(error or "We could not create that account.", "error")
-        return redirect(url_for("auth.login"))
+        return redirect(url_for("auth.login", mode="signup"))
     user = User(username=username, password=generate_password_hash(password, method="scrypt"))
     db.session.add(user)
     db.session.flush()
-    db.session.add(Note(title="Welcome", content="<p>Start with one small task.</p>", user_id=user.id))
+    db.session.add(Note(title="Welcome", content="Start with one small task.", user_id=user.id, migrated_md=True))
     db.session.commit()
-    login_user(user)
-    return redirect(url_for("auth.home"))
+    if current_user.is_authenticated:
+        end_session()
+    start_session(user)
+    response = redirect(url_for("auth.home"))
+    remember_account(response, user)
+    return response
 
 
 @bp.route("/logout", methods=["POST"])
-@login_required
 def logout():
-    logout_user()
+    # Works even if the session already expired, so the button never errors.
+    end_session()
     return redirect(url_for("auth.login"))
+
+
+@bp.route("/api/auth/heartbeat", methods=["POST"])
+@login_required
+def heartbeat():
+    """Keeps the server-side session alive while a page is open."""
+    return ("", 204)
+
+
+@bp.route("/api/auth/closing", methods=["POST"])
+def closing():
+    """Sent with navigator.sendBeacon when the last open page is closed."""
+    if current_user.is_authenticated:
+        mark_session_closing()
+    return ("", 204)

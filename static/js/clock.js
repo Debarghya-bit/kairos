@@ -1,3 +1,6 @@
+import { accountKey } from './account-storage.js';
+import { openModal } from './modal.js';
+
 function playAlarmChime() {
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -18,6 +21,7 @@ function playAlarmChime() {
       osc.start(start);
       osc.stop(start + 0.44);
     });
+    setTimeout(() => ctx.close?.().catch(() => {}), 1500);
   } catch {
     // AudioContext may be blocked when autoplay policy is strict
   }
@@ -47,6 +51,7 @@ export function initClock() {
     timerEnd: 0,
     remaining: 300000,
     timerFrame: 0,
+    timerBgInterval: 0,
     swStart: 0,
     swElapsed: 0,
     swFrame: 0,
@@ -55,8 +60,16 @@ export function initClock() {
 
   const updateClock = () => {
     const date = new Date();
-    clockDisplay.textContent = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    largeClock.textContent = date.toLocaleTimeString([], { hour12: false });
+    const fmt = document.documentElement.dataset.clockFormat || 'auto';
+    const hour12Opt = fmt === '12h' ? true : fmt === '24h' ? false : undefined;
+    clockDisplay.textContent = date.toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      ...(hour12Opt !== undefined ? { hour12: hour12Opt } : {}),
+    });
+    largeClock.textContent = date.toLocaleTimeString([], {
+      hour12: hour12Opt !== undefined ? hour12Opt : false,
+    });
     clockDate.textContent = date.toLocaleDateString(undefined, {
       weekday: 'long',
       month: 'long',
@@ -64,7 +77,10 @@ export function initClock() {
     });
   };
   updateClock();
-  setInterval(updateClock, 1000);
+  // No point re-formatting three date strings every second while the window is hidden.
+  setInterval(() => { if (!document.hidden) updateClock(); }, 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) updateClock(); });
+  document.addEventListener('routine:clock-prefs-changed', updateClock);
 
   const timerHours = $('#timer-hours');
   const timerMinutes = $('#timer-minutes');
@@ -93,13 +109,22 @@ export function initClock() {
     }
   });
 
+  const stopTimerLoops = () => {
+    cancelAnimationFrame(state.timerFrame);
+    state.timerFrame = 0;
+    clearInterval(state.timerBgInterval);
+    state.timerBgInterval = 0;
+  };
+
   const timerTick = () => {
+    if (!state.timerEnd) return;
     state.remaining = Math.max(0, state.timerEnd - performance.now());
     renderTimer(state.remaining);
     if (state.remaining > 0) {
-      state.timerFrame = requestAnimationFrame(timerTick);
+      if (!document.hidden) state.timerFrame = requestAnimationFrame(timerTick);
     } else {
-      state.timerFrame = 0;
+      stopTimerLoops();
+      state.timerEnd = 0;
       timerToggle.textContent = 'Start';
       playAlarmChime();
       navigator.vibrate?.([180, 90, 180]);
@@ -110,9 +135,10 @@ export function initClock() {
   };
 
   timerToggle?.addEventListener('click', async () => {
-    if (state.timerFrame) {
-      cancelAnimationFrame(state.timerFrame);
-      state.timerFrame = 0;
+    if (state.timerFrame || state.timerBgInterval) {
+      state.remaining = Math.max(0, state.timerEnd - performance.now());
+      stopTimerLoops();
+      state.timerEnd = 0;
       timerToggle.textContent = 'Resume';
       return;
     }
@@ -123,12 +149,19 @@ export function initClock() {
     }
     state.timerEnd = performance.now() + state.remaining;
     timerToggle.textContent = 'Pause';
+    state.timerBgInterval = setInterval(() => {
+      if (state.timerEnd && !state.timerFrame) timerTick();
+    }, 500);
     timerTick();
   });
 
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state.timerEnd && !state.timerFrame) timerTick();
+  });
+
   timerReset?.addEventListener('click', () => {
-    cancelAnimationFrame(state.timerFrame);
-    state.timerFrame = 0;
+    stopTimerLoops();
+    state.timerEnd = 0;
     setTimerFromInputs();
     timerToggle.textContent = 'Start';
   });
@@ -209,7 +242,7 @@ export function initClock() {
 
   const loadPomoPrefs = () => {
     try {
-      const raw = JSON.parse(localStorage.getItem('routine.pomo') || '{}');
+      const raw = JSON.parse(localStorage.getItem(accountKey('routine.pomo')) || '{}');
       return {
         focus: Math.max(1, Math.min(120, Number(raw.focus) || 25)),
         short: Math.max(1, Math.min(60, Number(raw.short) || 5)),
@@ -231,11 +264,12 @@ export function initClock() {
     remainingMs: 25 * 60000,
     endAt: 0,
     frame: 0,
+    bgInterval: 0,
   };
 
   const savePomoPrefs = () => {
     localStorage.setItem(
-      'routine.pomo',
+      accountKey('routine.pomo'),
       JSON.stringify({
         focus: pomo.focus,
         short: pomo.short,
@@ -262,7 +296,26 @@ export function initClock() {
     return mins * 60000;
   };
 
-  const renderPomo = () => {
+  let lastDispatchedSec = -1;
+  const emitPomoState = (force = false) => {
+    const sec = Math.ceil(pomo.remainingMs / 1000);
+    const running = Boolean(pomo.frame || pomo.bgInterval);
+    if (!force && running && sec === lastDispatchedSec) return;
+    lastDispatchedSec = sec;
+    document.dispatchEvent(
+      new CustomEvent('routine:pomo-updated', {
+        detail: {
+          phase: pomo.phase,
+          cycle: pomo.cycle,
+          sessions: pomo.sessions,
+          running,
+          remainingMs: pomo.remainingMs,
+        },
+      })
+    );
+  };
+
+  const renderPomo = (forceEmit = false) => {
     if (!pomoDisplay) return;
     pomoDisplay.textContent = formatTime(pomo.remainingMs, false);
     const label = `${phaseLabel(pomo.phase)} · Cycle ${pomo.cycle}/4`;
@@ -276,12 +329,20 @@ export function initClock() {
     modal.querySelectorAll('[data-pomo-phase]').forEach(btn => {
       btn.classList.toggle('is-active', btn.dataset.pomoPhase === pomo.phase);
     });
+    emitPomoState(forceEmit);
+  };
+
+  const stopPomoLoops = () => {
+    cancelAnimationFrame(pomo.frame);
+    pomo.frame = 0;
+    clearInterval(pomo.bgInterval);
+    pomo.bgInterval = 0;
   };
 
   const setPomoPhase = (phase, stopRunning = true) => {
     if (stopRunning) {
-      cancelAnimationFrame(pomo.frame);
-      pomo.frame = 0;
+      stopPomoLoops();
+      pomo.endAt = 0;
       if (pomoToggle) pomoToggle.textContent = 'Start';
     }
     pomo.phase = phase;
@@ -305,13 +366,15 @@ export function initClock() {
   };
 
   const pomoTick = () => {
+    if (!pomo.endAt) return;
     pomo.remainingMs = Math.max(0, pomo.endAt - performance.now());
     renderPomo();
     if (pomo.remainingMs > 0) {
-      pomo.frame = requestAnimationFrame(pomoTick);
+      if (!document.hidden) pomo.frame = requestAnimationFrame(pomoTick);
       return;
     }
-    pomo.frame = 0;
+    stopPomoLoops();
+    pomo.endAt = 0;
     const finishedLabel = phaseLabel(pomo.phase);
     playAlarmChime();
     navigator.vibrate?.([180, 90, 180]);
@@ -322,15 +385,20 @@ export function initClock() {
     if (pomo.auto) {
       pomo.endAt = performance.now() + pomo.remainingMs;
       if (pomoToggle) pomoToggle.textContent = 'Pause';
+      pomo.bgInterval = setInterval(() => {
+        if (pomo.endAt && !pomo.frame) pomoTick();
+      }, 500);
       pomoTick();
     }
   };
 
   pomoToggle?.addEventListener('click', () => {
-    if (pomo.frame) {
-      cancelAnimationFrame(pomo.frame);
-      pomo.frame = 0;
+    if (pomo.frame || pomo.bgInterval) {
+      pomo.remainingMs = Math.max(0, pomo.endAt - performance.now());
+      stopPomoLoops();
+      pomo.endAt = 0;
       pomoToggle.textContent = 'Resume';
+      renderPomo(true);
       return;
     }
     if (pomo.remainingMs <= 0) {
@@ -342,7 +410,14 @@ export function initClock() {
     }
     pomo.endAt = performance.now() + pomo.remainingMs;
     pomoToggle.textContent = 'Pause';
+    pomo.bgInterval = setInterval(() => {
+      if (pomo.endAt && !pomo.frame) pomoTick();
+    }, 500);
     pomoTick();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && pomo.endAt && !pomo.frame) pomoTick();
   });
 
   pomoSkip?.addEventListener('click', () => {
@@ -363,7 +438,7 @@ export function initClock() {
     pomo.short = Math.max(1, Math.min(60, Number(pomoShortIn?.value) || 5));
     pomo.long = Math.max(1, Math.min(90, Number(pomoLongIn?.value) || 15));
     savePomoPrefs();
-    if (!pomo.frame) {
+    if (!pomo.frame && !pomo.bgInterval) {
       pomo.totalMs = phaseDurationMs(pomo.phase);
       pomo.remainingMs = pomo.totalMs;
       renderPomo();
@@ -371,6 +446,33 @@ export function initClock() {
   });
 
   setPomoPhase('focus', true);
+
+  document.addEventListener('routine:pomo-prefs-changed', () => {
+    const next = loadPomoPrefs();
+    pomo.focus = next.focus;
+    pomo.short = next.short;
+    pomo.long = next.long;
+    pomo.auto = next.auto;
+    if (pomoFocusIn) pomoFocusIn.value = String(pomo.focus);
+    if (pomoShortIn) pomoShortIn.value = String(pomo.short);
+    if (pomoLongIn) pomoLongIn.value = String(pomo.long);
+    if (pomoAutoEl) pomoAutoEl.checked = pomo.auto;
+    if (!pomo.frame && !pomo.bgInterval) {
+      pomo.totalMs = phaseDurationMs(pomo.phase);
+      pomo.remainingMs = pomo.totalMs;
+      renderPomo(true);
+    }
+  });
+
+  document.addEventListener('routine:open-pomo', () => {
+    modal.querySelectorAll('[data-clock-tab]').forEach(btn => {
+      btn.classList.toggle('is-active', btn.dataset.clockTab === 'pomodoro');
+    });
+    modal.querySelectorAll('[data-clock-pane]').forEach(pane => {
+      pane.classList.toggle('is-active', pane.dataset.clockPane === 'pomodoro');
+    });
+    openModal('clock-modal');
+  });
 
   modal.addEventListener('click', event => {
     const tab = event.target.closest('[data-clock-tab]');
@@ -399,8 +501,8 @@ export function initClock() {
 
     const preset = event.target.closest('[data-timer-preset]');
     if (preset) {
-      cancelAnimationFrame(state.timerFrame);
-      state.timerFrame = 0;
+      stopTimerLoops();
+      state.timerEnd = 0;
       timerToggle.textContent = 'Start';
       timerHours.value = '00';
       timerMinutes.value = String(preset.dataset.timerPreset).padStart(2, '0');

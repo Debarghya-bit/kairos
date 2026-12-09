@@ -1,3 +1,4 @@
+import { accountKey } from './account-storage.js';
 import { api } from './api.js';
 import { closeOpenModal, openModal } from './modal.js';
 
@@ -135,7 +136,7 @@ export function initTasks() {
   const eventForm = document.querySelector('#event-form');
   if (!shell || !grid || !title || !selectedEl || !listEl || !form || !eventForm) return;
 
-  const storedView = localStorage.getItem('routine.calView');
+  const storedView = localStorage.getItem(accountKey('routine.calView'));
   let viewMode = VALID_VIEWS.has(storedView) ? storedView : 'month';
   let selectedDate = localDateString(new Date());
   let anchorDate = parseLocalDate(selectedDate);
@@ -529,13 +530,19 @@ export function initTasks() {
     }
   };
 
+  let loadSeq = 0;
   const loadAndRender = async () => {
+    const seq = ++loadSeq;
     const { fetchStart, fetchEnd } = getVisibleRange();
+    let fetched;
     try {
-      tasksCache = await api(`/api/tasks?start=${fetchStart}&end=${fetchEnd}`);
+      fetched = await api(`/api/tasks?start=${fetchStart}&end=${fetchEnd}`);
     } catch {
       return;
     }
+    // Ignore responses that arrive after a newer navigation started (prevents stale weeks/months).
+    if (seq !== loadSeq) return;
+    tasksCache = fetched;
     renderMiniCalendar();
     renderMainCalendar();
     renderSidebarTasks();
@@ -658,22 +665,34 @@ export function initTasks() {
     const id = Number(idInput.value);
     const task = tasksCache.find(t => t.id === id);
     if (!task) return;
-    await api(`/api/tasks/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ completed: !task.completed }),
-    });
-    closeOpenModal();
-    await loadAndRender();
-    notifyTasksChanged();
+    errEl.hidden = true;
+    try {
+      await api(`/api/tasks/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ completed: !task.completed }),
+      });
+      closeOpenModal();
+      await loadAndRender();
+      notifyTasksChanged();
+    } catch (err) {
+      errEl.textContent = err.message || 'Could not update task.';
+      errEl.hidden = false;
+    }
   });
 
   deleteBtn?.addEventListener('click', async () => {
     const id = Number(idInput.value);
     if (!id) return;
-    await api(`/api/tasks/${id}`, { method: 'DELETE' });
-    closeOpenModal();
-    await loadAndRender();
-    notifyTasksChanged();
+    errEl.hidden = true;
+    try {
+      await api(`/api/tasks/${id}`, { method: 'DELETE' });
+      closeOpenModal();
+      await loadAndRender();
+      notifyTasksChanged();
+    } catch (err) {
+      errEl.textContent = err.message || 'Could not delete task.';
+      errEl.hidden = false;
+    }
   });
 
   // --- Quick Sidebar Form & List Actions ---
@@ -735,7 +754,7 @@ export function initTasks() {
       const next = viewBtn.dataset.calView;
       if (VALID_VIEWS.has(next) && next !== viewMode) {
         viewMode = next;
-        localStorage.setItem('routine.calView', viewMode);
+        localStorage.setItem(accountKey('routine.calView'), viewMode);
         if (viewMode === 'day' || viewMode === 'week') needsScrollWorkHours = true;
         await loadAndRender();
       }
@@ -801,7 +820,7 @@ export function initTasks() {
       selectedDate = moreBtn.dataset.moreDate;
       anchorDate = parseLocalDate(selectedDate);
       viewMode = 'day';
-      localStorage.setItem('routine.calView', viewMode);
+      localStorage.setItem(accountKey('routine.calView'), viewMode);
       needsScrollWorkHours = true;
       await loadAndRender();
       return;
@@ -832,7 +851,7 @@ export function initTasks() {
 
   grid.addEventListener('dblclick', event => {
     const monthCell = event.target.closest('.gcal-month-cell[data-date]');
-    if (monthCell && !event.target.closest('[data-task-id]')) {
+    if (monthCell && !event.target.closest('[data-task-id], [data-quick-add], [data-more-date], [data-select-date]')) {
       selectedDate = monthCell.dataset.date;
       openEventModal({ date: selectedDate, all_day: true });
     }
@@ -877,23 +896,38 @@ export function initTasks() {
         if (timeEl) timeEl.textContent = formatRangeTime(minutesToTime(startMin), minutesToTime(currentEnd));
       };
 
-      const onUp = async () => {
+      const cleanupResize = () => {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onCancel);
         evEl.classList.remove('is-resizing');
+      };
+
+      const onCancel = () => {
+        cleanupResize();
+        renderMainCalendar();
+      };
+
+      const onUp = async () => {
+        cleanupResize();
         const newEndStr = minutesToTime(currentEnd);
         if (newEndStr !== task.end_time) {
-          await api(`/api/tasks/${task.id}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ end_time: newEndStr, all_day: false }),
-          });
-          await loadAndRender();
-          notifyTasksChanged();
+          try {
+            await api(`/api/tasks/${task.id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ end_time: newEndStr, all_day: false }),
+            });
+            await loadAndRender();
+            notifyTasksChanged();
+          } catch {
+            renderMainCalendar();
+          }
         }
       };
 
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onCancel);
       return;
     }
 
@@ -987,12 +1021,22 @@ export function initTasks() {
         }
       };
 
-      const onUp = async () => {
+      const cleanupDrag = () => {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onCancel);
         itemEl.classList.remove('is-dragging');
         ghost?.remove();
         clearDropTargets();
+      };
+
+      const onCancel = () => {
+        cleanupDrag();
+        activeDrag = null;
+      };
+
+      const onUp = async () => {
+        cleanupDrag();
 
         if (!state.moved) {
           activeDrag = null;
@@ -1013,18 +1057,23 @@ export function initTasks() {
 
           if (changed) {
             selectedDate = dropResult.date;
-            await api(`/api/tasks/${task.id}`, {
-              method: 'PATCH',
-              body: JSON.stringify(dropResult),
-            });
-            await loadAndRender();
-            notifyTasksChanged();
+            try {
+              await api(`/api/tasks/${task.id}`, {
+                method: 'PATCH',
+                body: JSON.stringify(dropResult),
+              });
+              await loadAndRender();
+              notifyTasksChanged();
+            } catch {
+              renderMainCalendar();
+            }
           }
         }
       };
 
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onCancel);
       return;
     }
 
@@ -1060,10 +1109,15 @@ export function initTasks() {
         updatePreview(sMin, eMin);
       };
 
-      const onUp = () => {
+      const cleanupCreate = () => {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', cleanupCreate);
         preview?.remove();
+      };
+
+      const onUp = () => {
+        cleanupCreate();
 
         let sMin;
         let eMin;
@@ -1086,6 +1140,7 @@ export function initTasks() {
 
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', cleanupCreate);
     }
   });
 
@@ -1113,6 +1168,14 @@ export function initTasks() {
     loadAndRender();
   });
 
+  document.addEventListener('routine:open-task-modal', event => {
+    const detail = event.detail || {};
+    if (detail.task && !tasksCache.some(t => t.id === detail.task.id)) {
+      tasksCache.push(detail.task);
+    }
+    openEventModal(detail);
+  });
+
   document.addEventListener('routine:open-calendar-date', async event => {
     const target = event.detail?.date;
     if (!target) return;
@@ -1120,9 +1183,18 @@ export function initTasks() {
     anchorDate = parseLocalDate(target);
     miniMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1, 12);
     viewMode = 'day';
-    localStorage.setItem('routine.calView', viewMode);
+    localStorage.setItem(accountKey('routine.calView'), viewMode);
     needsScrollWorkHours = true;
     await loadAndRender();
+  });
+
+  document.addEventListener('routine:cal-view-changed', event => {
+    const nextView = event.detail?.view;
+    if (VALID_VIEWS.has(nextView) && nextView !== viewMode) {
+      viewMode = nextView;
+      needsScrollWorkHours = true;
+      loadAndRender();
+    }
   });
 
   loadAndRender();

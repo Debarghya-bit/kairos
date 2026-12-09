@@ -1,0 +1,588 @@
+/* Android-style Resizable Tabs, 90-degree Candybar Corner Brackets & Bento Auto-Reflow */
+
+.layout-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.layout-resize-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 11px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.layout-resize-btn.is-active {
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow:
+    0 var(--depth) 0 var(--accent-strong),
+    0 8px 16px rgba(0, 0, 0, 0.12);
+}
+
+.layout-reset-btn {
+  min-height: 32px;
+  padding: 5px 10px;
+  font-size: 0.78rem;
+}
+
+/* Overview folder bar */
+.overview-layout-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+/* Unified 12-column dense bento grids */
+.bento-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-auto-flow: dense;
+  gap: var(--space-3);
+  align-items: stretch;
+}
+
+.overview-bento-grid,
+.settings-bento {
+  grid-auto-rows: minmax(96px, auto);
+  gap: var(--space-4);
+}
+
+.analytics-bento-grid {
+  grid-auto-rows: minmax(92px, auto);
+  gap: var(--space-4);
+}
+
+.music-bento {
+  grid-auto-rows: minmax(112px, auto);
+  gap: var(--space-3);
+}
+
+.calc-bento {
+  grid-auto-rows: minmax(78px, auto);
+  gap: var(--space-3);
+}
+
+/* Resizable tab container */
+[data-resize-tab] {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+.bento-grid > [data-resize-tab] {
+  overflow: auto;
+  height: 100%;
+  transition: box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+/* Overview cards inside bento */
+.overview-bento-grid > .focus-card {
+  min-height: 0;
+}
+
+.overview-bento-grid > .overview-panel {
+  align-content: start;
+}
+
+.overview-bento-grid > .overview-panel .overview-task-list,
+.overview-bento-grid > .overview-panel .overview-note-list {
+  max-height: none;
+}
+
+/* Analytics cards inside bento */
+.analytics-bento-grid > .chart-panel,
+.analytics-bento-grid > .subchart-card,
+.analytics-bento-grid > .heatmap-card,
+.analytics-bento-grid > .drilldown-card {
+  margin-top: 0;
+}
+
+.analytics-bento-grid > .chart-panel .chart-canvas-wrap {
+  flex: 1 1 220px;
+  min-height: 180px;
+  height: auto;
+}
+
+.analytics-bento-grid > .subchart-card .hours-canvas-wrap {
+  flex: 1 1 150px;
+  min-height: 130px;
+  height: auto;
+}
+
+.analytics-bento-grid > .subchart-card .prio-chart-layout {
+  flex: 1;
+}
+
+.analytics-bento-grid > .drilldown-card .drilldown-list {
+  flex: 1;
+  max-height: none;
+}
+
+/* Settings cards inside bento */
+.settings-bento > .settings-preview-col {
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-bento > .settings-preview-col .settings-preview-sticky {
+  position: static;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-bento > .settings-preview-col .settings-preview-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-bento > .settings-preview-col .settings-preview-card {
+  flex: 1;
+}
+
+/* Music & Calculator card wrappers */
+.music-tab-card,
+.calc-tab-card {
+  border-radius: var(--radius);
+  padding: var(--space-3);
+  background: color-mix(in srgb, var(--well) 46%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.music-tab-card .gramophone {
+  flex: 1;
+  min-height: 220px;
+}
+
+.music-tab-card .music-details {
+  flex: 1;
+}
+
+.music-tab-card .queue {
+  flex: 1;
+  max-height: none;
+}
+
+.calc-tab-card .calc-display-wrap {
+  flex: 1;
+  align-content: center;
+}
+
+.calc-tab-card .calc-toolbar {
+  margin-top: 0;
+}
+
+.calc-tab-card .calc-keypad {
+  flex: 1;
+}
+
+.calc-tab-card .calc-history {
+  margin-top: 0;
+  flex: 1;
+  max-height: none;
+}
+
+/* Resizable Modals (Music & Calculator) */
+.modal-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.modal.is-custom-sized {
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+}
+
+.modal-outer-handle {
+  position: absolute;
+  z-index: 15;
+  touch-action: none;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.14s ease;
+}
+
+.modal[data-resize-active="true"] .modal-outer-handle {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.modal:hover .modal-outer-handle[data-resize-edge="modal-top-left"],
+.modal:hover .modal-outer-handle[data-resize-edge="modal-top-right"],
+.modal:hover .modal-outer-handle[data-resize-edge="modal-bottom-left"],
+.modal:hover .modal-outer-handle[data-resize-edge="modal-bottom-right"] {
+  opacity: 0.72;
+  pointer-events: auto;
+}
+
+.modal-outer-handle[data-resize-edge="modal-right"],
+.modal-outer-handle[data-resize-edge="modal-left"] {
+  top: 50%;
+  transform: translateY(-50%);
+  width: 7px;
+  height: 44px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 85%, var(--surface));
+  border: 1.5px solid var(--surface);
+  cursor: ew-resize;
+}
+
+.modal-outer-handle[data-resize-edge="modal-right"] { right: 3px; }
+.modal-outer-handle[data-resize-edge="modal-left"] { left: 3px; }
+
+.modal-outer-handle[data-resize-edge="modal-top"],
+.modal-outer-handle[data-resize-edge="modal-bottom"] {
+  left: 50%;
+  transform: translateX(-50%);
+  width: 44px;
+  height: 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 85%, var(--surface));
+  border: 1.5px solid var(--surface);
+  cursor: ns-resize;
+}
+
+.modal-outer-handle[data-resize-edge="modal-top"] { top: 3px; }
+.modal-outer-handle[data-resize-edge="modal-bottom"] { bottom: 3px; }
+
+/* 90-degree Candybar Corner Brackets on Modals */
+.modal-outer-handle[data-resize-edge="modal-top-left"],
+.modal-outer-handle[data-resize-edge="modal-top-right"],
+.modal-outer-handle[data-resize-edge="modal-bottom-left"],
+.modal-outer-handle[data-resize-edge="modal-bottom-right"] {
+  width: 20px;
+  height: 20px;
+  background: transparent;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
+}
+
+.modal-outer-handle[data-resize-edge="modal-top-left"] {
+  top: 3px;
+  left: 3px;
+  border-top: 4px solid var(--accent);
+  border-left: 4px solid var(--accent);
+  border-top-left-radius: 9px;
+  cursor: nwse-resize;
+}
+
+.modal-outer-handle[data-resize-edge="modal-top-right"] {
+  top: 3px;
+  right: 3px;
+  border-top: 4px solid var(--accent);
+  border-right: 4px solid var(--accent);
+  border-top-right-radius: 9px;
+  cursor: nesw-resize;
+}
+
+.modal-outer-handle[data-resize-edge="modal-bottom-left"] {
+  bottom: 3px;
+  left: 3px;
+  border-bottom: 4px solid var(--accent);
+  border-left: 4px solid var(--accent);
+  border-bottom-left-radius: 9px;
+  cursor: nesw-resize;
+}
+
+.modal-outer-handle[data-resize-edge="modal-bottom-right"] {
+  bottom: 3px;
+  right: 3px;
+  border-bottom: 4px solid var(--accent);
+  border-right: 4px solid var(--accent);
+  border-bottom-right-radius: 9px;
+  cursor: nwse-resize;
+}
+
+/* Android Resize Mode Frame & 90-degree Candybar Handles */
+[data-resize-folder-root][data-resize-active="true"] [data-resize-tab] {
+  outline: 2px solid color-mix(in srgb, var(--accent) 72%, transparent);
+  outline-offset: -2px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+[data-resize-tab].is-resizing-now {
+  z-index: 8;
+  outline: 2.5px solid var(--accent) !important;
+  box-shadow:
+    0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent),
+    0 16px 32px rgba(0, 0, 0, 0.16) !important;
+}
+
+.android-resize-handle {
+  position: absolute;
+  z-index: 12;
+  touch-action: none;
+  user-select: none;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, transform 0.14s ease, filter 0.14s ease;
+}
+
+/* All 4 90-degree Candybar corner brackets show on hover even before clicking Resize */
+[data-resize-tab]:hover > .android-resize-handle[data-resize-edge="top-left"],
+[data-resize-tab]:hover > .android-resize-handle[data-resize-edge="top-right"],
+[data-resize-tab]:hover > .android-resize-handle[data-resize-edge="bottom-left"],
+[data-resize-tab]:hover > .android-resize-handle[data-resize-edge="bottom-right"] {
+  opacity: 0.72;
+  pointer-events: auto;
+}
+
+/* Full Candybar edges + 90-degree corner brackets appear whenever Resize mode is active */
+[data-resize-folder-root][data-resize-active="true"] [data-resize-tab] > .android-resize-handle {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Edge candybar pills */
+.android-resize-handle[data-resize-edge="right"],
+.android-resize-handle[data-resize-edge="left"] {
+  top: 50%;
+  transform: translateY(-50%);
+  width: 7px;
+  height: 36px;
+  max-height: 50%;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 1.5px solid var(--surface);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+  cursor: ew-resize;
+}
+
+.android-resize-handle[data-resize-edge="right"] { right: 3px; }
+.android-resize-handle[data-resize-edge="left"] { left: 3px; }
+
+.android-resize-handle[data-resize-edge="top"],
+.android-resize-handle[data-resize-edge="bottom"] {
+  left: 50%;
+  transform: translateX(-50%);
+  width: 36px;
+  max-width: 50%;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 1.5px solid var(--surface);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+  cursor: ns-resize;
+}
+
+.android-resize-handle[data-resize-edge="top"] { top: 3px; }
+.android-resize-handle[data-resize-edge="bottom"] { bottom: 3px; }
+
+/* 90-degree Candybar Corner Bracket Elements (every corner!) */
+.android-resize-handle[data-resize-edge="top-left"],
+.android-resize-handle[data-resize-edge="top-right"],
+.android-resize-handle[data-resize-edge="bottom-left"],
+.android-resize-handle[data-resize-edge="bottom-right"] {
+  width: 19px;
+  height: 19px;
+  background: transparent;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.24));
+}
+
+.android-resize-handle[data-resize-edge="top-left"] {
+  top: 3px;
+  left: 3px;
+  border-top: 3.5px solid var(--accent);
+  border-left: 3.5px solid var(--accent);
+  border-top-left-radius: 8px;
+  cursor: nwse-resize;
+}
+
+.android-resize-handle[data-resize-edge="top-right"] {
+  top: 3px;
+  right: 3px;
+  border-top: 3.5px solid var(--accent);
+  border-right: 3.5px solid var(--accent);
+  border-top-right-radius: 8px;
+  cursor: nesw-resize;
+}
+
+.android-resize-handle[data-resize-edge="bottom-left"] {
+  bottom: 3px;
+  left: 3px;
+  border-bottom: 3.5px solid var(--accent);
+  border-left: 3.5px solid var(--accent);
+  border-bottom-left-radius: 8px;
+  cursor: nesw-resize;
+}
+
+.android-resize-handle[data-resize-edge="bottom-right"] {
+  bottom: 3px;
+  right: 3px;
+  border-bottom: 3.5px solid var(--accent);
+  border-right: 3.5px solid var(--accent);
+  border-bottom-right-radius: 8px;
+  cursor: nwse-resize;
+}
+
+.android-resize-handle[data-resize-edge="right"]:hover,
+.android-resize-handle[data-resize-edge="left"]:hover {
+  transform: translateY(-50%) scale(1.14);
+}
+
+.android-resize-handle[data-resize-edge="top"]:hover,
+.android-resize-handle[data-resize-edge="bottom"]:hover {
+  transform: translateX(-50%) scale(1.14);
+}
+
+.android-resize-handle[data-resize-edge="top-left"]:hover,
+.android-resize-handle[data-resize-edge="top-right"]:hover,
+.android-resize-handle[data-resize-edge="bottom-left"]:hover,
+.android-resize-handle[data-resize-edge="bottom-right"]:hover {
+  opacity: 1 !important;
+  transform: scale(1.16);
+}
+
+.android-size-badge {
+  position: absolute;
+  left: 50%;
+  top: 8px;
+  z-index: 12;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -2px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-resize-folder-root][data-resize-active="true"] [data-resize-tab]:hover > .android-size-badge,
+[data-resize-tab].is-resizing-now > .android-size-badge {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Notes workspace proportional tracks */
+.notes-workspace {
+  --notes-left-w: 245px;
+  --notes-right-w: 235px;
+  --notes-min-h: 600px;
+  --notes-split-left: 1fr;
+  --notes-split-right: 1fr;
+  grid-template-columns: var(--notes-left-w) minmax(0, 1fr) var(--notes-right-w);
+  min-height: var(--notes-min-h);
+}
+
+.notes-workspace.is-right-wrapped {
+  grid-template-columns: var(--notes-left-w) minmax(0, 1fr);
+}
+
+.notes-workspace.is-right-wrapped .notes-right-panel {
+  grid-column: 1 / -1;
+}
+
+.notes-workspace[data-editor-mode="split"] .notes-panes {
+  grid-template-columns: minmax(0, var(--notes-split-left)) minmax(0, var(--notes-split-right));
+}
+
+.notes-workspace:not([data-editor-mode="split"]) .notes-source-wrap > .android-resize-handle,
+.notes-workspace:not([data-editor-mode="split"]) .notes-source-wrap > .android-size-badge {
+  display: none;
+}
+
+/* Calendar workspace proportional tracks */
+.gcal-body {
+  --cal-sidebar-w: 268px;
+  --cal-min-h: 620px;
+  grid-template-columns: var(--cal-sidebar-w) minmax(0, 1fr);
+  min-height: var(--cal-min-h);
+}
+
+.gcal-shell.is-sidebar-collapsed .gcal-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.gcal-sidebar [data-resize-tab] {
+  overflow: auto;
+}
+
+.gcal-day-panel {
+  flex: 1 1 auto;
+}
+
+.gcal-day-panel .task-list {
+  flex: 1;
+  max-height: none;
+}
+
+.gcal-main {
+  min-height: var(--cal-min-h);
+}
+
+.gcal-time-scroll {
+  height: calc(var(--cal-min-h) - 80px);
+  min-height: 360px;
+}
+
+/* Responsive overrides to guarantee 0 horizontal overflow */
+@media (max-width: 1080px) {
+  .notes-workspace {
+    grid-template-columns: min(var(--notes-left-w, 220px), 34vw) minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 960px) {
+  .bento-grid.overview-bento-grid,
+  .bento-grid.analytics-bento-grid,
+  .bento-grid.settings-bento {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .bento-grid.overview-bento-grid > [data-resize-tab],
+  .bento-grid.analytics-bento-grid > [data-resize-tab],
+  .bento-grid.settings-bento > [data-resize-tab] {
+    grid-column: span var(--span-md, 6) !important;
+  }
+
+  .gcal-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 850px) {
+  .notes-workspace {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .notes-workspace[data-editor-mode="split"] .notes-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .bento-grid.music-bento {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bento-grid.music-bento > [data-resize-tab] {
+    grid-column: 1 / -1 !important;
+  }
+}
+
+@media (max-width: 520px) {
+  .bento-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .bento-grid > [data-resize-tab] {
+    grid-column: 1 / -1 !important;
+  }
+}

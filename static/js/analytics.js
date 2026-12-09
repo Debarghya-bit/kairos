@@ -1,3 +1,4 @@
+import { accountKey } from './account-storage.js';
 import { api } from './api.js';
 import { isMotionEnabled } from './prefs.js';
 import { localDateString } from './tasks.js';
@@ -7,13 +8,15 @@ let priorityChart = null;
 let hoursChart = null;
 let latest = null;
 let initialized = false;
+let statsRequestSeq = 0;
+const animFrames = new Map();
 
 const state = {
   range: '7',
   anchor: localDateString(new Date()),
   priority: 'All',
   chartMode: 'bars',
-  goal: Math.max(1, Math.min(15, Number(localStorage.getItem('routine.dailyGoal')) || 3)),
+  goal: Math.max(1, Math.min(15, Number(localStorage.getItem(accountKey('routine.dailyGoal'))) || 3)),
   drillDate: localDateString(new Date()),
 };
 
@@ -92,11 +95,23 @@ function bindControls() {
 
   slider?.addEventListener('input', () => {
     state.goal = Math.max(1, Math.min(15, Number(slider.value) || 3));
-    localStorage.setItem('routine.dailyGoal', String(state.goal));
+    localStorage.setItem(accountKey('routine.dailyGoal'), String(state.goal));
     if (goalVal) goalVal.textContent = String(state.goal);
     updateGoalSummary();
     if (mainChart && state.chartMode === 'bars') {
       mainChart.options.plugins.routineTargetLine.value = state.goal;
+      mainChart.update('none');
+    }
+  });
+
+  document.addEventListener('routine:goal-changed', event => {
+    const nextGoal = Math.max(1, Math.min(15, Number(event.detail?.goal) || 3));
+    state.goal = nextGoal;
+    if (slider) slider.value = String(nextGoal);
+    if (goalVal) goalVal.textContent = String(nextGoal);
+    updateGoalSummary();
+    if (mainChart && state.chartMode === 'bars') {
+      mainChart.options.plugins.routineTargetLine.value = nextGoal;
       mainChart.update('none');
     }
   });
@@ -202,6 +217,7 @@ function updateGoalSummary() {
 
 export async function showAnalytics(animate = true) {
   bindControls();
+  const seq = ++statsRequestSeq;
   const params = new URLSearchParams({
     date: state.anchor,
     range: state.range,
@@ -209,11 +225,14 @@ export async function showAnalytics(animate = true) {
   if (state.priority !== 'All') {
     params.set('priorities', state.priority);
   }
+  let nextData;
   try {
-    latest = await api(`/api/stats?${params.toString()}`);
+    nextData = await api(`/api/stats?${params.toString()}`);
   } catch {
     return;
   }
+  if (seq !== statsRequestSeq) return;
+  latest = nextData;
   requestAnimationFrame(() => render(latest, animate));
   loadDrilldown(state.drillDate);
 }
@@ -274,11 +293,6 @@ function render(data, animate) {
   if (hoursEl) hoursEl.textContent = `${data.summary?.scheduled_hours ?? 0}h`;
   if (paceEl) paceEl.textContent = `${data.summary?.avg_per_day ?? 0}`;
   updateGoalSummary();
-
-  const homeTotal = document.querySelector('#home-total');
-  const homeCompleted = document.querySelector('#home-completed');
-  if (homeTotal) homeTotal.textContent = data.cards.total;
-  if (homeCompleted) homeCompleted.textContent = data.cards.completed;
 
   renderHeatmap(data);
   renderPriorityLegend(data);
@@ -557,6 +571,11 @@ async function loadDrilldown(dateStr) {
 function count(selector, end, animated, suffix = '') {
   const el = document.querySelector(selector);
   if (!el) return;
+  const prevId = animFrames.get(selector);
+  if (prevId) {
+    cancelAnimationFrame(prevId);
+    animFrames.delete(selector);
+  }
   if (!animated) {
     el.textContent = `${end}${suffix}`;
     return;
@@ -567,14 +586,20 @@ function count(selector, end, animated, suffix = '') {
     const progress = Math.min(1, (now - started) / duration);
     const eased = 1 - (1 - progress) ** 3;
     el.textContent = `${Number(end * eased).toFixed(suffix ? 1 : 0)}${suffix}`;
-    if (progress < 1) requestAnimationFrame(step);
+    if (progress < 1) animFrames.set(selector, requestAnimationFrame(step));
+    else animFrames.delete(selector);
   };
-  requestAnimationFrame(step);
+  animFrames.set(selector, requestAnimationFrame(step));
 }
 
 function sweepEfficiency(pct, animated) {
   const fill = document.querySelector('#efficiency-fill');
   if (!fill) return;
+  const prevId = animFrames.get('#efficiency-fill');
+  if (prevId) {
+    cancelAnimationFrame(prevId);
+    animFrames.delete('#efficiency-fill');
+  }
   const target = Math.max(0, Math.min(1, pct / 100));
   if (!animated) {
     fill.style.transform = `scaleX(${target})`;
@@ -587,7 +612,8 @@ function sweepEfficiency(pct, animated) {
     const progress = Math.min(1, (now - started) / duration);
     const eased = 1 - (1 - progress) ** 3;
     fill.style.transform = `scaleX(${target * eased})`;
-    if (progress < 1) requestAnimationFrame(step);
+    if (progress < 1) animFrames.set('#efficiency-fill', requestAnimationFrame(step));
+    else animFrames.delete('#efficiency-fill');
   };
-  requestAnimationFrame(step);
+  animFrames.set('#efficiency-fill', requestAnimationFrame(step));
 }
