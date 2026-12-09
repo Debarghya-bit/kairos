@@ -12,3 +12,4 @@ instance/
 .venv-build/
 build/
 dist/
+release/
