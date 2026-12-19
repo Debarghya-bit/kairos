@@ -4,16 +4,16 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_sub
 datas = [
     ("templates", "templates"),
     ("static", "static"),
-    ("build_assets/routine.ico", "build_assets"),
+    ("build_assets/kairos.ico", "build_assets"),
 ]
 binaries = []
 hiddenimports = [
     "app",
     "app.auth",
+    "app.cycle",
     "app.db_crypto",
     "app.extensions",
     "app.models",
-    "app.music",
     "app.security",
     "app.stats",
     "app.tasks",
@@ -40,7 +40,6 @@ for pkg in ("webview", "pythonnet", "clr_loader", "sqlcipher3"):
     binaries += b
     hiddenimports += h
 
-datas += collect_data_files("ytmusicapi")
 datas += collect_data_files("certifi")
 hiddenimports += collect_submodules("limits")
 # flask_limiter.commands is the `flask limiter` CLI; it drags in rich + pygments
@@ -119,7 +118,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name="Routine",
+    name="Kairos",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -132,5 +131,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=["build_assets/routine.ico"],
+    icon=["build_assets/kairos.ico"],
 )

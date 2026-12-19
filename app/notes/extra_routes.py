@@ -5,7 +5,7 @@ from flask import jsonify, request, send_file
 from flask_login import current_user, login_required
 from sqlalchemy import func
 
-from ..extensions import db
+from ..extensions import db, json_body
 from ..models import Note
 from .export import build_export_zip, import_notes_upload
 from .graph import build_graph
@@ -40,8 +40,8 @@ def register_extra_routes(bp, serialize_summary, serialize_detail, owned_note):
     @bp.route("/notes/daily", methods=["POST"])
     @login_required
     def daily_note():
-        data = request.get_json(silent=True) or {}
-        raw_date = (data.get("date") or date.today().isoformat()).strip()
+        data = json_body()
+        raw_date = str(data.get("date") or date.today().isoformat()).strip()
         try:
             target_date = date.fromisoformat(raw_date).isoformat()
         except ValueError:
@@ -95,7 +95,7 @@ def register_extra_routes(bp, serialize_summary, serialize_detail, owned_note):
     @login_required
     def export_notes():
         buf = build_export_zip(current_user.id)
-        return send_file(buf, mimetype="application/zip", as_attachment=True, download_name="routine-notes.zip")
+        return send_file(buf, mimetype="application/zip", as_attachment=True, download_name="kairos-notes.zip")
 
     @bp.route("/notes/import", methods=["POST"])
     @login_required

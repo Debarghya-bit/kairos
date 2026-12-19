@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}Routine · Sign in{% endblock %}
+{% block title %}Kairos · Sign in{% endblock %}
 {% block body_class %}auth-page{% endblock %}
 {% block styles %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/components.css') }}">
@@ -18,15 +18,15 @@
   {%- set initial_mode = 'login' -%}
 {%- endif -%}
 <main class="auth-shell">
-  <section class="auth-intro">
-    <a class="wordmark" href="/">Routine</a>
-    <div>
-      <p class="eyebrow">PERSONAL PRODUCTIVITY</p>
-      <h1>A calmer place for your day.</h1>
-      <p>Notes, tasks and focus tools gathered into one tactile workspace.</p>
-    </div>
-    <button type="button" class="appearance-trigger keycap" data-action="toggle-appearance">Appearance</button>
-  </section>
+  <header class="auth-intro">
+    <a class="wordmark kx-intro" href="/" aria-label="Kairos" data-anim-logo="logo-hover" data-anim-name="name-kairos">
+      <span class="wordmark-mark">{% with size=44 %}{% include '_kairos_mark.html' %}{% endwith %}</span>
+      <span class="wordmark-text">Kairos</span>
+    </a>
+    <button type="button" class="appearance-trigger keycap mini-keycap" data-action="toggle-appearance"
+            aria-controls="appearance-popover" aria-expanded="false">Appearance</button>
+    <div class="appearance-popover" id="appearance-popover" role="dialog" aria-label="Appearance" hidden></div>
+  </header>
 
   <section class="auth-card" aria-labelledby="auth-title"
            data-initial-mode="{{ initial_mode }}"
@@ -34,8 +34,7 @@
            data-login-url="{{ url_for('auth.login', next=request.args.get('next')) }}"
            data-forget-url="{{ url_for('auth.forget') }}">
     <div class="auth-heading">
-      <p class="eyebrow">WELCOME</p>
-      <h2 id="auth-title">{% if accounts %}Who's working today?{% else %}Pick up where you left off.{% endif %}</h2>
+      <h2 id="auth-title">{{ {'accounts': 'Choose an account', 'unlock': 'Welcome back', 'signup': 'Create account'}.get(initial_mode, 'Sign in') }}</h2>
     </div>
 
     {% for category, message in flashed %}
@@ -144,6 +143,13 @@
         Confirm password
         <input name="confirm_password" type="password" autocomplete="new-password" required minlength="8" maxlength="256">
       </label>
+      <fieldset class="gender-field">
+        <legend>Gender <span aria-hidden="true">*</span></legend>
+        <div class="gender-options">
+          <label class="gender-option"><input type="radio" name="gender" value="female" required><span>Female</span></label>
+          <label class="gender-option"><input type="radio" name="gender" value="male"><span>Male</span></label>
+        </div>
+      </fieldset>
       <p class="field-error" aria-live="polite"></p>
       <button class="keycap primary" type="submit">Create account</button>
     </form>
@@ -156,7 +162,6 @@
   </section>
 </main>
 
-<div class="appearance-popover" id="appearance-popover" hidden></div>
 <noscript><style>.auth-card [data-auth-panel~="{{ initial_mode }}"][hidden]{display:grid !important}</style></noscript>
 <script type="module" src="{{ url_for('static', filename='js/login.js') }}"></script>
 {% endblock %}

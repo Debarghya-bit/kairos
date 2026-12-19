@@ -1,0 +1,407 @@
+/* Recurring tasks, subtasks, quick add, habits, cycle planning, backup, notes guide,
+   plus a few overrides that quiet the overall look. Loaded after the other sheets. */
+
+/* --- Quieter look -------------------------------------------------- */
+.page-top h1 {
+  font-size: clamp(1.45rem, 2.4vw, 2rem);
+}
+
+/* Small caps labels that only repeat the heading under them. */
+.overview-panel-head .eyebrow,
+.quick-capture-card > .eyebrow,
+.chart-panel-head .eyebrow,
+.subchart-head .eyebrow,
+.heatmap-head .eyebrow,
+.drilldown-head .eyebrow,
+.overview-tool-tile .eyebrow {
+  display: none;
+}
+
+.keycap,
+.keycap.primary {
+  box-shadow: 0 var(--depth) 0 color-mix(in srgb, var(--ink) 18%, var(--well));
+}
+
+.keycap.primary {
+  box-shadow: 0 var(--depth) 0 var(--accent-strong);
+}
+
+/* Sidebar tools read as navigation, not as big keys. */
+.sidebar .tool-launch:not(.primary) {
+  background: transparent;
+  box-shadow: none;
+}
+
+.sidebar .tool-launch:not(.primary):hover {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+
+.surface {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 4px 14px rgba(32, 24, 14, 0.06);
+}
+
+/* --- Quick add ----------------------------------------------------- */
+.quick-preview {
+  min-height: 1.2em;
+  margin: 6px 2px 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
+.task-list-hint {
+  margin: var(--space-2) 2px 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.task-item[data-task-id] {
+  cursor: grab;
+  touch-action: none;
+}
+
+.task-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  color: var(--muted);
+  font-size: 0.72em;
+  font-weight: 600;
+  line-height: 1.5;
+  vertical-align: 1px;
+}
+
+.gcal-chip .task-badge,
+.gcal-event .task-badge {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  color: inherit;
+}
+
+/* --- Task modal: repeat + subtasks -------------------------------- */
+.event-repeat-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.event-repeat select {
+  min-width: 170px;
+}
+
+.event-note-link {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.event-subtasks {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 2px;
+  padding: 0;
+  list-style: none;
+}
+
+.event-subtask {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.event-subtask input[type="text"] {
+  min-width: 0;
+}
+
+.event-subtask:has(input:checked) input[type="text"] {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+/* --- Habits -------------------------------------------------------- */
+.habits-layout {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.habits-card,
+.habits-chart-card {
+  padding: var(--space-5);
+}
+
+.habits-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.habits-head h2 {
+  margin: 0;
+  font: 600 1.5rem / 1.2 var(--display);
+}
+
+.habits-summary {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.habit-form {
+  display: flex;
+  gap: var(--space-2);
+  flex: 1 1 320px;
+  max-width: 460px;
+}
+
+.habit-form input {
+  flex: 1;
+  min-width: 0;
+}
+
+.habits-list {
+  display: grid;
+}
+
+.habit-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) auto 32px;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 10px 0;
+  border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+}
+
+.habit-row-head {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.habit-name {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.habit-name strong {
+  overflow-wrap: anywhere;
+}
+
+.habit-name small {
+  color: var(--muted);
+}
+
+.habit-days {
+  display: grid;
+  grid-template-columns: repeat(7, 34px);
+  gap: 6px;
+}
+
+.habit-day-head {
+  display: grid;
+  justify-items: center;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.habit-day-head small {
+  font-weight: 400;
+}
+
+.habit-day-head.is-today {
+  color: var(--accent-text);
+}
+
+.habit-cell {
+  width: 34px;
+  height: 34px;
+  border: 1.5px solid var(--line);
+  border-radius: 9px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.habit-cell:hover {
+  border-color: var(--accent);
+}
+
+.habit-cell.is-done {
+  border-color: var(--accent);
+  background: var(--accent)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 12.5 10 16.5 18 8'/%3E%3C/svg%3E")
+    center / 18px no-repeat;
+}
+
+.habit-empty {
+  margin: var(--space-4) 0;
+  color: var(--muted);
+}
+
+.habits-chart-card h3 {
+  margin: 0 0 var(--space-3);
+}
+
+.habits-chart-card .chart-canvas-wrap {
+  height: 240px;
+}
+
+@media (max-width: 720px) {
+  .habit-row {
+    grid-template-columns: 1fr 32px;
+  }
+
+  .habit-row .habit-days {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .habit-row-head {
+    display: none;
+  }
+}
+
+/* --- Cycle planning ------------------------------------------------ */
+.cycle-plan-phase {
+  margin: var(--space-2) 0 4px;
+  font-weight: 600;
+}
+
+.cycle-plan-tip,
+.chart-sub {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.chart-sub {
+  font-size: 0.85rem;
+}
+
+/* --- Backup -------------------------------------------------------- */
+.backup-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  align-content: start;
+}
+
+.backup-card h3,
+.backup-card .setting-copy {
+  margin: 0;
+}
+
+.backup-card .setting-copy,
+.backup-status {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.backup-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.backup-form input {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+
+.backup-status {
+  min-height: 1.2em;
+  margin: 0;
+}
+
+/* --- Notes guide --------------------------------------------------- */
+.notes-guide-modal {
+  width: min(720px, calc(100vw - 32px));
+}
+
+.notes-guide-body {
+  max-height: min(70vh, 720px);
+  overflow-y: auto;
+  padding-right: 6px;
+}
+
+.notes-guide-body section + section {
+  margin-top: var(--space-5);
+}
+
+.notes-guide-body h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+
+.notes-guide-body p,
+.notes-guide-body li {
+  line-height: 1.6;
+}
+
+.notes-guide-body p {
+  margin: 0 0 var(--space-2);
+}
+
+.notes-guide-body ul,
+.notes-guide-body ol {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.notes-guide-body pre {
+  margin: 0 0 var(--space-2);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--well);
+  overflow-x: auto;
+  font-size: 0.85rem;
+}
+
+.notes-guide-body code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--well);
+  font-size: 0.88em;
+}
+
+.notes-guide-body pre code {
+  padding: 0;
+  background: none;
+}
+
+.notes-guide-body kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 0.8em;
+}
+
+/* Inputs added by these features match the app's other fields. */
+.habit-form input,
+.backup-form input,
+.event-repeat select {
+  min-width: 0;
+  border: 0;
+  border-radius: 8px;
+  padding: 9px 10px;
+  background: var(--well);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.1);
+  color: var(--ink);
+  font: inherit;
+}
+
+.event-subtask input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  box-shadow: none;
+  accent-color: var(--accent);
+}

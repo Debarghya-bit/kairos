@@ -28,7 +28,9 @@ def make_app(db_uri="sqlite:///:memory:", **extra):
 
 
 def signup(client, username="alice", password="correct-horse"):
-    return client.post("/signup", data={"username": username, "password": password, "confirm_password": password})
+    return client.post(
+        "/signup", data={"username": username, "password": password, "confirm_password": password, "gender": "male"}
+    )
 
 
 def login(client, username="alice", password="correct-horse", json=True):
@@ -405,7 +407,9 @@ def test_no_secrets_reachable_from_frontend(tmp_path):
     pages = [client.get("/login").get_data(as_text=True)]
     signup(client)
     pages.append(client.get("/").get_data(as_text=True))
-    static_files = [p for p in (ROOT / "static").rglob("*") if p.is_file() and "vendor" not in p.parts]
+    text_types = {".js", ".css", ".json", ".svg", ".html", ".txt", ".md"}
+    static_files = [p for p in (ROOT / "static").rglob("*")
+                    if p.is_file() and "vendor" not in p.parts and p.suffix.lower() in text_types]
     served = [client.get("/static/" + p.relative_to(ROOT / "static").as_posix()).get_data(as_text=True) for p in static_files]
     blob = "\n".join(pages + served)
     assert secret not in blob

@@ -54,7 +54,7 @@ export function openModal(id) {
 
 export function closeOpenModal() {
   const modal = document.querySelector('dialog[open]');
-  if (!modal) return;
+  if (!modal || modal.hasAttribute('data-required')) return;
   modal.close();
   document.body.classList.remove('has-modal');
   previousFocus?.focus?.();

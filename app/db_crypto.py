@@ -13,6 +13,7 @@ import sqlcipher3.dbapi2 as sqlcipher_dbapi
 from sqlalchemy import event
 
 SQLITE_HEADER = b"SQLite format 3\x00"
+# Never change: existing databases are keyed with this (it predates the Kairos name).
 _DPAPI_ENTROPY = b"RoutineProductivityApp-SQLCipher-v1"
 _CRYPTPROTECT_UI_FORBIDDEN = 0x01
 _HEX_KEY_RE = re.compile(r"^[0-9a-fA-F]{64}$")

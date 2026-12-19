@@ -1,10 +1,23 @@
 import { accountKey } from './account-storage.js';
-import { accents, applyPrefs, getPrefs, themes } from './prefs.js';
+import { api } from './api.js';
+import { rafThrottle } from './frame.js';
+import { accents, applyPrefs, getPrefs, glassMaterial, GLASS_MAX, isDesktopShell, themes } from './prefs.js';
 
 const MOTION_OPTIONS = [
   ['on', 'On'],
   ['off', 'Off'],
   ['system', 'System'],
+];
+
+const GLASS_OPTIONS = [
+  ['off', 'Solid'],
+  ['frosted', 'Frosted glass'],
+  ['clear', 'Clear glass'],
+];
+
+const GLASS_BACKDROP_OPTIONS = [
+  ['ambient', 'Ambient colour'],
+  ['desktop', 'My desktop'],
 ];
 
 const CLOCK_FORMAT_OPTIONS = [
@@ -77,9 +90,14 @@ function motionLabel(id) {
   return MOTION_OPTIONS.find(([key]) => key === id)?.[1] || 'On';
 }
 
-function computeBlurPx(effectiveAlpha) {
-  return effectiveAlpha > 0 ? Math.round(4 + effectiveAlpha * 0.25) : 0;
+function glassLabel(id) {
+  return GLASS_OPTIONS.find(([key]) => key === id)?.[1] || 'Solid';
 }
+
+function glassSpecs(prefs) {
+  return glassMaterial(prefs.glass, prefs.transparency);
+}
+
 
 function themeButtons(selected, compact) {
   return themes
@@ -143,9 +161,7 @@ function depthStepButtons(selectedDepth) {
 }
 
 function previewCardMarkup(prefs) {
-  const effectiveAlpha = prefs.transparencyEnabled ? prefs.transparency : 0;
-  const opacityPct = 100 - effectiveAlpha;
-  const blurPx = computeBlurPx(effectiveAlpha);
+  const { alpha: opacityPct, blur: blurPx } = glassSpecs(prefs);
   const summary = `${themeLabel(prefs.theme)} · ${accentLabel(prefs.accent)}`;
 
   return `
@@ -191,11 +207,11 @@ function previewCardMarkup(prefs) {
                 <dd data-preview-spec="depth">${prefs.depth}px</dd>
               </div>
               <div>
-                <dt>Opacity</dt>
+                <dt>Surface opacity</dt>
                 <dd data-preview-spec="opacity">${opacityPct}%</dd>
               </div>
               <div>
-                <dt>Backdrop blur</dt>
+                <dt>Glass blur</dt>
                 <dd data-preview-spec="blur">${blurPx}px</dd>
               </div>
               <div>
@@ -210,8 +226,7 @@ function previewCardMarkup(prefs) {
 }
 
 export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
-  const effectiveAlpha = prefs.transparencyEnabled ? prefs.transparency : 0;
-  const blurPx = computeBlurPx(effectiveAlpha);
+  const { blur: blurPx } = glassSpecs(prefs);
 
   const appearanceCard = `
     <article class="surface setting-card" data-resize-tab="settings-appearance">
@@ -233,6 +248,14 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
           <div class="choice-grid">${accentButtons(prefs.accent)}</div>
         </div>
       </div>
+      ${compact ? `<div class="setting-row">
+        <div class="setting-field">
+          <span class="setting-field-label">Material</span>
+          <div class="analytics-segmented settings-segmented" role="group" aria-label="Glass material">
+            ${segmentedButtons('glass', GLASS_OPTIONS, prefs.glass)}
+          </div>
+        </div>
+      </div>` : ''}
     </article>`;
 
   const motionCard = `
@@ -274,24 +297,34 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
     <article class="surface setting-card" data-resize-tab="settings-transparency">
       <div class="setting-card-head">
         <div>
-          <p class="eyebrow">TRANSPARENCY</p>
-          <h3>Let the backdrop through</h3>
+          <p class="eyebrow">GLASS</p>
+          <h3>Glass material</h3>
         </div>
-        <output class="overview-badge" data-output="blur">${blurPx}px blur</output>
+        <output class="overview-badge" data-output="blur">${prefs.glass === 'off' ? 'Solid' : `${blurPx}px blur`}</output>
       </div>
       <div class="setting-row">
-        <label class="toggle-switch">
-          <input type="checkbox" ${prefs.transparencyEnabled ? 'checked' : ''} data-pref="transparency-toggle">
-          <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
-          <span class="toggle-label">Enable surface transparency</span>
-        </label>
+        <div class="setting-field">
+          <span class="setting-field-label">Material</span>
+          <div class="analytics-segmented settings-segmented" role="group" aria-label="Glass material">
+            ${segmentedButtons('glass', GLASS_OPTIONS, prefs.glass)}
+          </div>
+        </div>
       </div>
-      <div class="setting-row">
+      <div class="setting-row" data-glass-only ${prefs.glass === 'off' ? 'hidden' : ''}>
         <label>
-          <span class="setting-row-inline"><span>Transparency level</span><output data-output="transparency">${effectiveAlpha}%</output></span>
-          <input class="range-slider" type="range" min="0" max="60" step="1" value="${effectiveAlpha}" data-pref="transparency" ${prefs.transparencyEnabled ? '' : 'disabled'}>
+          <span class="setting-row-inline"><span>Glass intensity</span><output data-output="transparency">${prefs.transparency}%</output></span>
+          <input class="range-slider" type="range" min="0" max="${GLASS_MAX}" step="1" value="${prefs.transparency}" data-pref="transparency" aria-label="Glass intensity">
         </label>
       </div>
+      ${isDesktopShell() ? `<div class="setting-row" data-glass-only ${prefs.glass === 'off' ? 'hidden' : ''}>
+        <div class="setting-field">
+          <span class="setting-field-label">Behind the glass</span>
+          <div class="analytics-segmented settings-segmented" role="group" aria-label="Glass backdrop">
+            ${segmentedButtons('glassBackdrop', GLASS_BACKDROP_OPTIONS, prefs.glassBackdrop)}
+          </div>
+          <small class="setting-hint">My desktop uses the Windows 11 acrylic window backdrop.</small>
+        </div>
+      </div>` : ''}
     </article>`;
 
   const workspaceCard = `
@@ -354,6 +387,7 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
     </article>`;
 
   const initial = username ? escapeHtml(username.trim().charAt(0).toUpperCase() || 'U') : '';
+  const gender = document.querySelector('meta[name="user-gender"]')?.content || '';
   const accountCard = username
     ? `<article class="surface setting-card account-card" data-resize-tab="settings-account">
         <div class="account-identity">
@@ -371,7 +405,16 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
           <button type="button" class="keycap" data-action="trigger-logout" title="Sign out and choose another account">Switch account</button>
           <button type="button" class="keycap" data-action="trigger-logout">Log out</button>
         </div>
-        <p class="account-note">For your security, Routine signs you out when you close it and asks for your password every time you return.</p>
+        <label class="account-gender">
+          <span>Gender</span>
+          <select data-setting="gender" aria-label="Gender">
+            ${gender ? '' : '<option value="" selected disabled>Select…</option>'}
+            <option value="female" ${gender === 'female' ? 'selected' : ''}>Female</option>
+            <option value="male" ${gender === 'male' ? 'selected' : ''}>Male</option>
+          </select>
+          <small>Female accounts get the cycle tracker. Cycle data is kept if you switch.</small>
+        </label>
+        <p class="account-note">For your security, Kairos signs you out when you close it and asks for your password every time you return.</p>
       </article>`
     : '';
 
@@ -383,13 +426,27 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
       ${transparencyCard}
       ${workspaceCard}
       ${accountCard}
+      <article class="surface setting-card backup-card" data-resize-tab="settings-backup">
+        <h3>Backup</h3>
+        <p class="setting-copy">Saves your tasks, notes, habits and cycle log to one file locked with a password you choose. Keep the password safe: without it the file can't be opened.</p>
+        <form class="backup-form" data-backup="export">
+          <input type="password" name="password" minlength="8" maxlength="256" required autocomplete="new-password" placeholder="Backup password (8+ characters)" aria-label="Backup password">
+          <input type="password" name="confirm" minlength="8" maxlength="256" required autocomplete="new-password" placeholder="Repeat password" aria-label="Repeat backup password">
+          <button type="submit" class="keycap primary">Download backup</button>
+        </form>
+        <form class="backup-form" data-backup="restore">
+          <input type="file" name="file" accept=".kairos-backup,.routine-backup" required aria-label="Backup file">
+          <input type="password" name="password" minlength="8" maxlength="256" required autocomplete="off" placeholder="Password of that backup" aria-label="Password of the backup">
+          <button type="submit" class="keycap">Restore…</button>
+        </form>
+        <p class="backup-status" data-backup-status aria-live="polite"></p>
+      </article>
     </div>`;
 }
 
 export function syncSettingsUI(root, prefs) {
   if (!root) return;
-  const effectiveAlpha = prefs.transparencyEnabled ? prefs.transparency : 0;
-  const blurPx = computeBlurPx(effectiveAlpha);
+  const { alpha: opacityPct, blur: blurPx } = glassSpecs(prefs);
   const summary = `${themeLabel(prefs.theme)} · ${accentLabel(prefs.accent)}`;
 
   root.querySelectorAll('[data-pref="theme"]').forEach(btn => {
@@ -422,6 +479,22 @@ export function syncSettingsUI(root, prefs) {
     btn.setAttribute('aria-pressed', String(active));
   });
 
+  root.querySelectorAll('[data-pref="glass"]').forEach(btn => {
+    const active = btn.dataset.value === prefs.glass;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  root.querySelectorAll('[data-pref="glassBackdrop"]').forEach(btn => {
+    const active = btn.dataset.value === prefs.glassBackdrop;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  root.querySelectorAll('[data-glass-only]').forEach(row => {
+    row.hidden = prefs.glass === 'off';
+  });
+
   root.querySelectorAll('[data-pref="clockFormat"]').forEach(btn => {
     const active = btn.dataset.value === (prefs.clockFormat || 'auto');
     btn.classList.toggle('is-active', active);
@@ -439,21 +512,16 @@ export function syncSettingsUI(root, prefs) {
   const depthOut = root.querySelector('[data-output="depth"]');
   if (depthOut) depthOut.textContent = `${prefs.depth}px`;
 
-  const transpToggle = root.querySelector('[data-pref="transparency-toggle"]');
-  if (transpToggle) transpToggle.checked = Boolean(prefs.transparencyEnabled);
-
   const transpSlider = root.querySelector('[data-pref="transparency"]');
-  if (transpSlider) {
-    transpSlider.disabled = !prefs.transparencyEnabled;
-    transpSlider.value = String(effectiveAlpha);
-  }
+  if (transpSlider && transpSlider.value !== String(prefs.transparency)) transpSlider.value = String(prefs.transparency);
   const transpOut = root.querySelector('[data-output="transparency"]');
-  if (transpOut) transpOut.textContent = `${effectiveAlpha}%`;
+  if (transpOut) transpOut.textContent = `${prefs.transparency}%`;
   const blurOut = root.querySelector('[data-output="blur"]');
-  if (blurOut) blurOut.textContent = `${blurPx}px blur`;
+  if (blurOut) blurOut.textContent = prefs.glass === 'off' ? 'Solid' : `${blurPx}px blur`;
 
+  const glassSummary = prefs.glass === 'off' ? '' : ` · ${glassLabel(prefs.glass)}`;
   const badge = root.querySelector('[data-preview-badge]');
-  if (badge) badge.textContent = summary;
+  if (badge) badge.textContent = summary + glassSummary;
 
   const summaryEl = document.querySelector('#settings-active-summary');
   if (summaryEl) summaryEl.textContent = summary;
@@ -461,7 +529,7 @@ export function syncSettingsUI(root, prefs) {
   const depthSpec = root.querySelector('[data-preview-spec="depth"]');
   if (depthSpec) depthSpec.textContent = `${prefs.depth}px`;
   const opacitySpec = root.querySelector('[data-preview-spec="opacity"]');
-  if (opacitySpec) opacitySpec.textContent = `${100 - effectiveAlpha}%`;
+  if (opacitySpec) opacitySpec.textContent = `${opacityPct}%`;
   const blurSpec = root.querySelector('[data-preview-spec="blur"]');
   if (blurSpec) blurSpec.textContent = `${blurPx}px`;
   const motionSpec = root.querySelector('[data-preview-spec="motion"]');
@@ -530,31 +598,32 @@ export function bindPrefs(root, onChange = () => {}, _options = {}) {
 
   root.addEventListener('change', event => {
     const target = event.target;
-    if (target.dataset.pref === 'transparency-toggle') {
-      const current = getPrefs();
-      applyAndSync({
-        transparencyEnabled: target.checked,
-        transparency: current.transparency > 0 ? current.transparency : 24,
-      });
-      return;
-    }
-
     if (target.dataset.wsPref === 'pomo-auto') {
       savePomoWorkspacePrefs({ auto: target.checked });
     }
+
+    if (target.dataset.setting === 'gender' && target.value) {
+      // The cycle tracker is rendered server-side, so reload to show or hide it.
+      api('/profile/gender', { method: 'POST', body: JSON.stringify({ gender: target.value }) })
+        .then(() => window.location.reload())
+        .catch(err => window.alert(err.message || 'Could not save gender.'));
+    }
   });
+
+  // Sliders and the colour picker fire input events far faster than the display
+  // refreshes; apply at most one restyle per frame, with the latest value.
+  const applyThrottled = rafThrottle(applyAndSync);
 
   root.addEventListener('input', event => {
     const target = event.target;
     const key = target.dataset.pref;
-    if (key && key !== 'transparency-toggle') {
+    if (key) {
       if (key === 'accent-custom') {
-        applyAndSync({ accent: target.value });
+        applyThrottled({ accent: target.value });
       } else if (key === 'transparency') {
-        const val = Number(target.value);
-        applyAndSync({ transparencyEnabled: val > 0, transparency: val });
+        applyThrottled({ transparency: Number(target.value) });
       } else if (key === 'depth') {
-        applyAndSync({ depth: Number(target.value) });
+        applyThrottled({ depth: Number(target.value) });
       }
       return;
     }

@@ -21,6 +21,8 @@ export function createGraphView({ root, canvas, tooltipEl, filterEl, orphansEl, 
   let lastFpsSample = performance.now();
   let fps = 60;
   let visible = false;
+  let lastFrameAt = 0;
+  let drawFrame = 0;
 
   const updateDebug = running => {
     window.__notesGraphStats = { frames: frameCount, running, nodeCount: simNodes.length, edgeCount: simLinks.length, fps };
@@ -31,12 +33,23 @@ export function createGraphView({ root, canvas, tooltipEl, filterEl, orphansEl, 
       cancelAnimationFrame(rafId);
       rafId = 0;
     }
+    lastFrameAt = 0;
     updateDebug(false);
   };
 
   const renderFrame = () => drawGraphCanvas({
     canvas, ctx, simNodes, simLinks, adj, hoveredNode, activeId: getActiveNoteId(), edgeAlpha, transform,
   });
+
+  // Input (pan, zoom, hover) can fire many times per frame: draw once, on the next frame.
+  // While the simulation loop runs it already redraws every frame.
+  const scheduleRender = () => {
+    if (rafId || drawFrame || !visible) return;
+    drawFrame = requestAnimationFrame(() => {
+      drawFrame = 0;
+      renderFrame();
+    });
+  };
 
   const stepFrame = now => {
     if (!visible) return stopLoop();
@@ -52,9 +65,12 @@ export function createGraphView({ root, canvas, tooltipEl, filterEl, orphansEl, 
       needsMore = true;
     }
     if (edgeAlpha < 1) {
-      edgeAlpha = Math.min(1, edgeAlpha + 0.05);
+      // Time-based fade (~330 ms) so it looks the same at 60, 120 or 144 Hz.
+      const dt = lastFrameAt ? Math.min(50, now - lastFrameAt) : 16.7;
+      edgeAlpha = Math.min(1, edgeAlpha + dt / 330);
       needsMore = true;
     }
+    lastFrameAt = now;
     renderFrame();
     if (needsMore || dragNode) {
       updateDebug(true);
@@ -173,7 +189,7 @@ export function createGraphView({ root, canvas, tooltipEl, filterEl, orphansEl, 
       transform.x += e.clientX - dragStart.x;
       transform.y += e.clientY - dragStart.y;
       dragStart = { x: e.clientX, y: e.clientY };
-      renderFrame();
+      scheduleRender();
       return;
     }
     if (e.target !== canvas) return;
@@ -191,7 +207,7 @@ export function createGraphView({ root, canvas, tooltipEl, filterEl, orphansEl, 
       } else {
         tooltipEl.hidden = true;
       }
-      renderFrame();
+      scheduleRender();
     }
   });
 
@@ -208,8 +224,12 @@ export function createGraphView({ root, canvas, tooltipEl, filterEl, orphansEl, 
 
   canvas.addEventListener('wheel', e => {
     e.preventDefault();
-    transform.k = Math.max(0.18, Math.min(4, transform.k * (e.deltaY < 0 ? 1.12 : 0.89)));
-    renderFrame();
+    // Proportional to the wheel delta, so trackpads (many small deltas) zoom smoothly
+    // instead of jumping 12% per event.
+    const delta = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+    const factor = Math.exp(-Math.max(-120, Math.min(120, delta)) * 0.0011);
+    transform.k = Math.max(0.18, Math.min(4, transform.k * factor));
+    scheduleRender();
   }, { passive: false });
 
   const load = async () => {
@@ -226,13 +246,20 @@ export function createGraphView({ root, canvas, tooltipEl, filterEl, orphansEl, 
 
   if (typeof ResizeObserver === 'function' && canvas.parentElement) {
     new ResizeObserver(() => {
-      if (visible) renderFrame();
+      if (visible) scheduleRender();
     }).observe(canvas.parentElement);
   }
 
   return {
     show: async () => { visible = true; root.hidden = false; await load(); },
-    hide: () => { visible = false; root.hidden = true; tooltipEl.hidden = true; stopLoop(); },
+    hide: () => {
+      visible = false;
+      root.hidden = true;
+      tooltipEl.hidden = true;
+      stopLoop();
+      if (drawFrame) cancelAnimationFrame(drawFrame);
+      drawFrame = 0;
+    },
     refresh: async () => { if (visible) await load(); },
     zoomBy: f => { transform.k = Math.max(0.18, Math.min(4, transform.k * f)); renderFrame(); },
     resetView: () => { transform = { x: 0, y: 0, k: 1 }; renderFrame(); },

@@ -1,3 +1,4 @@
+import { setText } from './frame.js';
 import { accountKey } from './account-storage.js';
 import { api } from './api.js';
 import { isMotionEnabled } from './prefs.js';
@@ -52,7 +53,8 @@ const targetLinePlugin = {
 function escapeHtml(value) {
   const span = document.createElement('span');
   span.textContent = value == null ? '' : String(value);
-  return span.innerHTML;
+  // Also escape quotes: callers put the result inside attribute values.
+  return span.innerHTML.replace(/"/g, '&quot;');
 }
 
 function shiftDate(iso, deltaDays) {
@@ -67,7 +69,7 @@ function shiftMonth(iso, deltaMonths) {
   return localDateString(d);
 }
 
-function cssVars() {
+export function cssVars() {
   const style = getComputedStyle(document.documentElement);
   return {
     ink: style.getPropertyValue('--ink').trim(),
@@ -583,9 +585,9 @@ function count(selector, end, animated, suffix = '') {
   const started = performance.now();
   const duration = 900;
   const step = now => {
-    const progress = Math.min(1, (now - started) / duration);
+    const progress = Math.max(0, Math.min(1, (now - started) / duration));
     const eased = 1 - (1 - progress) ** 3;
-    el.textContent = `${Number(end * eased).toFixed(suffix ? 1 : 0)}${suffix}`;
+    setText(el, `${Number(end * eased).toFixed(suffix ? 1 : 0)}${suffix}`);
     if (progress < 1) animFrames.set(selector, requestAnimationFrame(step));
     else animFrames.delete(selector);
   };
@@ -609,7 +611,7 @@ function sweepEfficiency(pct, animated) {
   const started = performance.now();
   const duration = 900;
   const step = now => {
-    const progress = Math.min(1, (now - started) / duration);
+    const progress = Math.max(0, Math.min(1, (now - started) / duration));
     const eased = 1 - (1 - progress) ** 3;
     fill.style.transform = `scaleX(${target * eased})`;
     if (progress < 1) animFrames.set('#efficiency-fill', requestAnimationFrame(step));

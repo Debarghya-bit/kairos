@@ -59,11 +59,6 @@
   gap: var(--space-4);
 }
 
-.music-bento {
-  grid-auto-rows: minmax(112px, auto);
-  gap: var(--space-3);
-}
-
 .calc-bento {
   grid-auto-rows: minmax(78px, auto);
   gap: var(--space-3);
@@ -148,8 +143,7 @@
   flex: 1;
 }
 
-/* Music & Calculator card wrappers */
-.music-tab-card,
+/* Calculator card wrapper */
 .calc-tab-card {
   border-radius: var(--radius);
   padding: var(--space-3);
@@ -159,20 +153,6 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-}
-
-.music-tab-card .gramophone {
-  flex: 1;
-  min-height: 220px;
-}
-
-.music-tab-card .music-details {
-  flex: 1;
-}
-
-.music-tab-card .queue {
-  flex: 1;
-  max-height: none;
 }
 
 .calc-tab-card .calc-display-wrap {
@@ -194,7 +174,7 @@
   max-height: none;
 }
 
-/* Resizable Modals (Music & Calculator) */
+/* Resizable Modals (Calculator) */
 .modal-head-actions {
   display: inline-flex;
   align-items: center;
@@ -564,16 +544,6 @@
 
   .notes-workspace[data-editor-mode="split"] .notes-panes {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 640px) {
-  .bento-grid.music-bento {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .bento-grid.music-bento > [data-resize-tab] {
-    grid-column: 1 / -1 !important;
   }
 }
 

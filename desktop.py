@@ -1,4 +1,4 @@
-"""Desktop entrypoint for Routine (Waitress + Edge WebView2 / browser fallback)."""
+"""Desktop entrypoint for Kairos (Waitress + Edge WebView2 / browser fallback)."""
 
 import argparse
 import ctypes
@@ -14,11 +14,23 @@ from waitress import create_server
 
 from app import create_app, default_data_dir
 from app.extensions import db
+from desktop_backdrop import BackdropController, DesktopApi
 
 PREFERRED_PORT = 52140
 PORT_SCAN_LIMIT = 20
+# Kept from before the rename so an old Routine.exe and Kairos.exe never run on the same data at once.
 MUTEX_NAME = "Local\\RoutineProductivityAppSingleInstance"
-APP_TITLE = "Routine"
+APP_TITLE = "Kairos"
+WINDOW_BACKGROUND = "#f5efe6"
+# Keep timers (Pomodoro, countdown, reminders) on time while the window is minimised
+# or covered: Chromium otherwise throttles background timers to once a minute.
+# This env var replaces pywebview's own arguments, so it repeats its overscroll flag.
+WEBVIEW2_ARGS = (
+    "--disable-features=ElasticOverscroll "
+    "--disable-background-timer-throttling "
+    "--disable-renderer-backgrounding "
+    "--disable-backgrounding-occluded-windows"
+)
 
 
 def _ensure_stdio() -> None:
@@ -36,7 +48,7 @@ def _configure_logging(log_file: Path) -> logging.Logger:
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         handlers=[logging.FileHandler(log_file, encoding="utf-8")],
     )
-    return logging.getLogger("routine.desktop")
+    return logging.getLogger("kairos.desktop")
 
 
 def _show_error_box(title: str, message: str) -> None:
@@ -50,11 +62,12 @@ def _acquire_single_instance_mutex():
     """Return mutex handle if this is the primary instance, or None if already running."""
     if os.name != "nt":
         return object()
-    kernel32 = ctypes.windll.kernel32
+    # use_last_error: ctypes can overwrite GetLastError() between calls, hiding ERROR_ALREADY_EXISTS.
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     handle = kernel32.CreateMutexW(None, False, MUTEX_NAME)
     if not handle:
         return object()
-    if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
         kernel32.CloseHandle(handle)
         return None
     return handle
@@ -104,12 +117,12 @@ def _run_browser_fallback(url: str, logger: logging.Logger) -> None:
 
         tk.Label(
             frame,
-            text="Routine is running in your web browser.",
+            text="Kairos is running in your web browser.",
             font=("Segoe UI", 10, "bold"),
         ).pack(anchor="w")
         tk.Label(
             frame,
-            text="Keep this window open while using Routine.",
+            text="Keep this window open while using Kairos.",
             font=("Segoe UI", 9),
             pady=6,
         ).pack(anchor="w")
@@ -117,7 +130,7 @@ def _run_browser_fallback(url: str, logger: logging.Logger) -> None:
         btns = tk.Frame(frame)
         btns.pack(fill="x", pady=(8, 0))
         tk.Button(btns, text="Open Browser", command=lambda: webbrowser.open(url), width=14).pack(side="left")
-        tk.Button(btns, text="Quit Routine", command=root.destroy, width=14).pack(side="right")
+        tk.Button(btns, text="Quit Kairos", command=root.destroy, width=14).pack(side="right")
 
         root.mainloop()
     except Exception:
@@ -136,8 +149,10 @@ def _run_webview(url: str, storage_dir: Path, icon_path: Path, logger: logging.L
     storage_dir.mkdir(parents=True, exist_ok=True)
     webview.settings["ALLOW_DOWNLOADS"] = True
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
+    os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", WEBVIEW2_ARGS)
 
-    webview.create_window(
+    backdrop = BackdropController(storage_dir.parent / "window.json", WINDOW_BACKGROUND)
+    window = webview.create_window(
         APP_TITLE,
         url,
         width=1280,
@@ -145,8 +160,11 @@ def _run_webview(url: str, storage_dir: Path, icon_path: Path, logger: logging.L
         min_size=(900, 620),
         text_select=True,
         zoomable=True,
-        background_color="#f5efe6",
+        background_color=WINDOW_BACKGROUND,
+        js_api=DesktopApi(backdrop),
     )
+    backdrop.attach(window)
+    window.events.shown += backdrop.apply_saved
 
     try:
         webview.start(
@@ -164,24 +182,24 @@ def _run_webview(url: str, storage_dir: Path, icon_path: Path, logger: logging.L
 def _run_smoke_test(url: str) -> int:
     with urllib.request.urlopen(f"{url}/login", timeout=5) as resp:
         body = resp.read().decode("utf-8", errors="replace")
-        if resp.status != 200 or "Routine" not in body:
+        if resp.status != 200 or "Kairos" not in body:
             return 1
     return 0
 
 
 def main(argv=None) -> int:
     _ensure_stdio()
-    parser = argparse.ArgumentParser(description="Launch the Routine desktop application.")
+    parser = argparse.ArgumentParser(description="Launch the Kairos desktop application.")
     parser.add_argument("--browser", action="store_true", help="Open in default web browser instead of app window.")
     parser.add_argument("--smoke-test", action="store_true", help="Start server, verify /login returns 200, and exit.")
     args = parser.parse_args(argv)
 
-    os.environ["ROUTINE_DESKTOP"] = "1"
+    os.environ["KAIROS_DESKTOP"] = "1"
     os.environ.setdefault("FLASK_ENV", "production")
     os.environ.setdefault("FLASK_DEBUG", "0")
 
     data_dir = default_data_dir()
-    log_file = data_dir / "routine.log"
+    log_file = data_dir / "kairos.log"
     logger = _configure_logging(log_file)
 
     mutex = None
@@ -204,9 +222,9 @@ def main(argv=None) -> int:
         actual_port = int(server.effective_port)
         url = f"http://127.0.0.1:{actual_port}"
 
-        server_thread = threading.Thread(target=server.run, name="routine-wsgi", daemon=True)
+        server_thread = threading.Thread(target=server.run, name="kairos-wsgi", daemon=True)
         server_thread.start()
-        logger.info("Started Routine server at %s (data dir: %s)", url, data_dir)
+        logger.info("Started Kairos server at %s (data dir: %s)", url, data_dir)
 
         if args.smoke_test:
             return _run_smoke_test(url)
@@ -214,15 +232,15 @@ def main(argv=None) -> int:
         if args.browser:
             _run_browser_fallback(url, logger)
         else:
-            icon_path = _resource_path("build_assets/routine.ico")
+            icon_path = _resource_path("build_assets/kairos.ico")
             if not _run_webview(url, data_dir / "webview", icon_path, logger):
                 _run_browser_fallback(url, logger)
         return 0
     except Exception as exc:
-        logger.exception("Fatal error starting Routine")
+        logger.exception("Fatal error starting Kairos")
         if not args.smoke_test:
             _show_error_box(
-                "Routine failed to start",
+                "Kairos failed to start",
                 f"{exc}\n\nDetails have been written to:\n{log_file}",
             )
         return 1

@@ -1,0 +1,250 @@
+/* Notification bell (sidebar, just above Settings), panel and pop-out toasts */
+.sidebar-notify-btn .nav-icon {
+  position: relative;
+}
+
+.notify-badge {
+  position: absolute;
+  top: -7px;
+  right: -9px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+}
+
+.header-pill .notify-badge {
+  position: static;
+  margin-left: 6px;
+}
+
+.notify-badge[hidden] {
+  display: none;
+}
+
+.sidebar-notify-btn.is-ringing .nav-icon svg {
+  animation: notify-ring 0.9s ease;
+  transform-origin: 50% 10%;
+}
+
+@keyframes notify-ring {
+  0%, 100% { transform: rotate(0); }
+  15% { transform: rotate(16deg); }
+  30% { transform: rotate(-14deg); }
+  45% { transform: rotate(10deg); }
+  60% { transform: rotate(-6deg); }
+  75% { transform: rotate(3deg); }
+}
+
+.notify-panel {
+  position: fixed;
+  z-index: 60;
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(520px, calc(100dvh - 24px));
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-4);
+  border-radius: var(--radius);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.22);
+}
+
+.notify-panel[hidden] {
+  display: none;
+}
+
+.notify-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.notify-panel-head h3 {
+  margin: 2px 0 0;
+  font-size: 1.05rem;
+}
+
+.notify-panel-actions {
+  display: flex;
+  gap: var(--space-2);
+  font-size: 0.8rem;
+}
+
+.notify-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.notify-item,
+.notify-toast {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: start;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--well);
+  color: var(--ink);
+}
+
+.notify-item.is-unread {
+  outline: 1.5px solid color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.notify-text {
+  min-width: 0;
+}
+
+.notify-text strong {
+  display: block;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.notify-text p {
+  margin: 2px 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.notify-text small {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.notify-dot {
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.kind-urgent .notify-dot { background: var(--danger); }
+.kind-timer .notify-dot,
+.kind-stopwatch .notify-dot { background: #0f8b8d; }
+.kind-digest .notify-dot { background: var(--success); }
+.kind-cycle .notify-dot { background: #c0392b; }
+
+.notify-dismiss {
+  padding: 0 6px;
+  font-size: 1.1rem;
+  line-height: 1.2;
+}
+
+.notify-empty {
+  padding: var(--space-4) var(--space-2);
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.notify-toasts {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: var(--space-2);
+  width: min(340px, calc(100vw - 24px));
+  pointer-events: none;
+}
+
+.notify-toast {
+  pointer-events: auto;
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.24);
+  transform-origin: left bottom;
+  animation: notify-pop 0.32s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.notify-toasts[data-from="top"] .notify-toast {
+  transform-origin: right top;
+  animation-name: notify-drop;
+}
+
+.notify-toast.is-leaving {
+  opacity: 0;
+  transform: translateX(-12px) scale(0.96);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+/* "Pops out" of the bell in the sidebar */
+@keyframes notify-pop {
+  from { opacity: 0; transform: translateX(-36px) scale(0.6); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes notify-drop {
+  from { opacity: 0; transform: translateY(-16px) scale(0.9); }
+  to { opacity: 1; transform: none; }
+}
+
+html[data-motion="off"] .notify-toast,
+html[data-motion="off"] .sidebar-notify-btn.is-ringing .nav-icon svg {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion="on"]) .notify-toast {
+    animation: none;
+  }
+}
+
+/* Event modal: Google-style list of notifications */
+.event-reminders {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.event-reminder {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.event-add-reminder {
+  justify-self: start;
+  font-size: 0.85rem;
+}
+
+.event-add-reminder[hidden] {
+  display: none;
+}
+
+/* Settings: gender selector inside the account card */
+.account-gender {
+  display: grid;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+
+.account-gender select {
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--well);
+  color: var(--ink);
+  font: inherit;
+}
+
+.account-gender small {
+  color: var(--muted);
+}

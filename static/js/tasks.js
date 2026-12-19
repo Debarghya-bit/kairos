@@ -1,6 +1,9 @@
 import { accountKey } from './account-storage.js';
 import { api } from './api.js';
+import { rafThrottle } from './frame.js';
 import { closeOpenModal, openModal } from './modal.js';
+import { ALL_DAY_PRESETS, MAX_REMINDERS, TIMED_PRESETS, reminderLabel } from './notifications.js';
+import { bindQuickPreview, quickAdd } from './quickadd.js';
 
 const HOUR_HEIGHT = 56;
 const SNAP_MINS = 15;
@@ -71,12 +74,21 @@ function formatRangeTime(start, end) {
 function escapeHtml(value) {
   const span = document.createElement('span');
   span.textContent = value == null ? '' : String(value);
-  return span.innerHTML;
+  // Also escape quotes: callers put the result inside attribute values.
+  return span.innerHTML.replace(/"/g, '&quot;');
 }
 
 function colorTokenClass(task) {
   if (task.color) return `gcal-color-${task.color}`;
   return `gcal-prio-${(task.priority || 'Medium').toLowerCase()}`;
+}
+
+/** Small "↻" and "2/5" markers for repeating tasks and subtask progress. */
+function taskBadges(task) {
+  const subs = task.subtasks || [];
+  const done = subs.filter(s => s.done).length;
+  return `${task.recurrence ? '<span class="task-badge" title="Repeats">↻</span>' : ''}${
+    subs.length ? `<span class="task-badge" title="Subtasks done">${done}/${subs.length}</span>` : ''}`;
 }
 
 function layoutTimedEvents(tasks) {
@@ -215,8 +227,8 @@ export function initTasks() {
             ? `<span class="task-time">${escapeHtml(formatShortTime(task.start_time))}</span>`
             : '';
           return `
-            <li class="task-item ${task.completed ? 'is-complete' : ''}">
-              <button type="button" class="task-content" data-toggle-task="${task.id}">${timeBadge}${escapeHtml(task.content)}</button>
+            <li class="task-item ${task.completed ? 'is-complete' : ''}" data-task-id="${task.id}" title="Drag onto the Day or Week grid to schedule">
+              <button type="button" class="task-content" data-toggle-task="${task.id}">${timeBadge}${escapeHtml(task.content)}${taskBadges(task)}</button>
               <span class="priority priority-${task.priority.toLowerCase()}">${task.priority}</span>
               <button type="button" class="icon-button" data-edit-task="${task.id}" aria-label="Edit ${escapeHtml(task.content)}">Edit</button>
               <button type="button" class="icon-button" data-delete-task="${task.id}" aria-label="Delete ${escapeHtml(task.content)}">Delete</button>
@@ -295,7 +307,7 @@ export function initTasks() {
       }" data-task-id="${task.id}" data-task-date="${task.date}">
         <button type="button" class="gcal-chip-check" data-toggle-task="${task.id}" aria-label="Toggle ${escapeHtml(task.content)}"></button>
         ${compact ? '' : timeText}
-        <span class="gcal-chip-title">${escapeHtml(task.content)}</span>
+        <span class="gcal-chip-title">${escapeHtml(task.content)}</span>${compact ? '' : taskBadges(task)}
       </div>`;
   };
 
@@ -412,7 +424,7 @@ export function initTasks() {
                    style="top:${top}px;height:${height}px;left:calc(${left}% + 2px);width:calc(${width}% - 4px);">
                 <div class="gcal-event-head">
                   <button type="button" class="gcal-chip-check" data-toggle-task="${task.id}" aria-label="Toggle ${escapeHtml(task.content)}"></button>
-                  <span class="gcal-event-title">${escapeHtml(task.content)}</span>
+                  <span class="gcal-event-title">${escapeHtml(task.content)}</span>${taskBadges(task)}
                 </div>
                 <div class="gcal-event-time">${escapeHtml(formatRangeTime(task.start_time, task.end_time || minutesToTime(end)))}</div>
                 ${showDesc ? `<div class="gcal-event-desc">${escapeHtml(task.description)}</div>` : ''}
@@ -563,7 +575,60 @@ export function initTasks() {
   const errEl = document.querySelector('#event-form-error');
   const completeBtn = document.querySelector('#event-toggle-complete');
   const deleteBtn = document.querySelector('#event-delete-btn');
+  const recurrenceInput = document.querySelector('#event-recurrence');
+  const noteLinkEl = document.querySelector('#event-note-link');
+  const subtasksEl = document.querySelector('#event-subtasks');
+  const subtaskCountEl = document.querySelector('#event-subtask-count');
   let selectedColor = '';
+  let subtasks = [];
+  let openNoteId = null;
+
+  const renderSubtasks = () => {
+    if (!subtasksEl) return;
+    subtasksEl.innerHTML = subtasks
+      .map((item, idx) => `<li class="event-subtask">
+          <input type="checkbox" data-subtask-done="${idx}" ${item.done ? 'checked' : ''} aria-label="Done">
+          <input type="text" data-subtask-text="${idx}" value="${escapeHtml(item.text)}" maxlength="200" placeholder="Subtask" aria-label="Subtask ${idx + 1}">
+          <button type="button" class="icon-button" data-remove-subtask="${idx}" aria-label="Remove subtask ${idx + 1}">×</button>
+        </li>`)
+      .join('');
+    const done = subtasks.filter(s => s.done).length;
+    if (subtaskCountEl) subtaskCountEl.textContent = subtasks.length ? `${done}/${subtasks.length}` : '';
+  };
+
+  subtasksEl?.addEventListener('input', event => {
+    const text = event.target.closest('[data-subtask-text]');
+    if (text) subtasks[Number(text.dataset.subtaskText)].text = text.value;
+  });
+  subtasksEl?.addEventListener('change', event => {
+    const box = event.target.closest('[data-subtask-done]');
+    if (!box) return;
+    subtasks[Number(box.dataset.subtaskDone)].done = box.checked;
+    renderSubtasks();
+  });
+  subtasksEl?.addEventListener('keydown', event => {
+    // Enter in a subtask adds the next one instead of submitting the form.
+    if (event.key !== 'Enter' || !event.target.closest('[data-subtask-text]')) return;
+    event.preventDefault();
+    document.querySelector('#event-add-subtask')?.click();
+  });
+  subtasksEl?.addEventListener('click', event => {
+    const btn = event.target.closest('[data-remove-subtask]');
+    if (!btn) return;
+    subtasks.splice(Number(btn.dataset.removeSubtask), 1);
+    renderSubtasks();
+  });
+  document.querySelector('#event-add-subtask')?.addEventListener('click', () => {
+    if (subtasks.length >= 30) return;
+    subtasks.push({ text: '', done: false });
+    renderSubtasks();
+    subtasksEl?.querySelector(`[data-subtask-text="${subtasks.length - 1}"]`)?.focus();
+  });
+  document.querySelector('#event-open-note')?.addEventListener('click', () => {
+    if (!openNoteId) return;
+    closeOpenModal();
+    document.dispatchEvent(new CustomEvent('routine:open-note', { detail: { id: openNoteId } }));
+  });
 
   const setColorSelection = color => {
     selectedColor = color || '';
@@ -572,10 +637,50 @@ export function initTasks() {
     });
   };
 
+  const remindersEl = document.querySelector('#event-reminders');
+  const addReminderBtn = document.querySelector('#event-add-reminder');
+  let reminders = [];
+
+  const renderReminders = () => {
+    if (!remindersEl) return;
+    const allDay = allDayInput?.checked;
+    const presets = allDay ? ALL_DAY_PRESETS : TIMED_PRESETS;
+    remindersEl.innerHTML = reminders
+      .map((minutes, idx) => {
+        const options = [...new Set([...presets, minutes])].sort((a, b) => a - b);
+        return `<li class="event-reminder">
+          <select data-reminder-index="${idx}" aria-label="Notification ${idx + 1}">
+            ${options.map(m => `<option value="${m}" ${m === minutes ? 'selected' : ''}>${escapeHtml(reminderLabel(m, allDay))}</option>`).join('')}
+          </select>
+          <button type="button" class="icon-button" data-remove-reminder="${idx}" aria-label="Remove notification ${idx + 1}">×</button>
+        </li>`;
+      })
+      .join('');
+    if (addReminderBtn) addReminderBtn.hidden = reminders.length >= MAX_REMINDERS;
+  };
+
+  remindersEl?.addEventListener('change', event => {
+    const select = event.target.closest('[data-reminder-index]');
+    if (select) reminders[Number(select.dataset.reminderIndex)] = Number(select.value);
+  });
+  remindersEl?.addEventListener('click', event => {
+    const btn = event.target.closest('[data-remove-reminder]');
+    if (!btn) return;
+    reminders.splice(Number(btn.dataset.removeReminder), 1);
+    renderReminders();
+  });
+  addReminderBtn?.addEventListener('click', () => {
+    const presets = allDayInput?.checked ? ALL_DAY_PRESETS : TIMED_PRESETS;
+    const next = presets.find(m => !reminders.includes(m)) ?? presets[presets.length - 1];
+    if (reminders.length < MAX_REMINDERS) reminders.push(next);
+    renderReminders();
+  });
+
   const syncTimeVisibility = () => {
     if (timeRowEl && allDayInput) {
       timeRowEl.hidden = allDayInput.checked;
     }
+    renderReminders();
   };
 
   allDayInput?.addEventListener('change', syncTimeVisibility);
@@ -602,6 +707,10 @@ export function initTasks() {
       endInput.value = task.end_time || '10:00';
       descInput.value = task.description || '';
       setColorSelection(task.color || '');
+      reminders = Array.isArray(task.reminders) ? [...task.reminders] : [];
+      subtasks = (task.subtasks || []).map(item => ({ ...item }));
+      if (recurrenceInput) recurrenceInput.value = task.recurrence || '';
+      openNoteId = task.note_id || null;
       completeBtn.hidden = false;
       completeBtn.textContent = task.completed ? 'Mark incomplete' : 'Mark complete';
       deleteBtn.hidden = false;
@@ -617,9 +726,16 @@ export function initTasks() {
       endInput.value = opts.end_time || '10:00';
       descInput.value = '';
       setColorSelection('');
+      // Like Google Calendar: one default notification that can be changed or removed.
+      reminders = [isAllDay ? 0 : 10];
+      subtasks = [];
+      if (recurrenceInput) recurrenceInput.value = '';
+      openNoteId = null;
       completeBtn.hidden = true;
       deleteBtn.hidden = true;
     }
+    if (noteLinkEl) noteLinkEl.hidden = !openNoteId;
+    renderSubtasks();
     syncTimeVisibility();
     openModal('event-modal');
     setTimeout(() => contentInput?.focus(), 20);
@@ -635,6 +751,9 @@ export function initTasks() {
       all_day: allDayInput.checked,
       description: descInput.value,
       color: selectedColor,
+      reminders: [...new Set(reminders)],
+      recurrence: recurrenceInput?.value || '',
+      subtasks: subtasks.filter(item => item.text.trim()),
     };
     if (!payload.all_day) {
       payload.start_time = startInput.value;
@@ -696,17 +815,23 @@ export function initTasks() {
   });
 
   // --- Quick Sidebar Form & List Actions ---
+  bindQuickPreview(form.querySelector('#task-input'), document.querySelector('#task-quick-preview'));
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const input = form.querySelector('#task-input');
     const prioritySelect = form.querySelector('#task-priority');
     const content = input.value.trim();
-    const priority = prioritySelect.value;
     if (!content) return;
-    await api('/api/tasks', {
-      method: 'POST',
-      body: JSON.stringify({ content, priority, date: selectedDate, all_day: true }),
-    });
+    try {
+      const task = await quickAdd(content, { date: selectedDate, priority: prioritySelect.value });
+      selectedDate = task.date;
+      anchorDate = parseLocalDate(selectedDate);
+      miniMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1, 12);
+    } catch (err) {
+      const preview = document.querySelector('#task-quick-preview');
+      if (preview) preview.textContent = err.message;
+      return;
+    }
     form.reset();
     await loadAndRender();
     notifyTasksChanged();
@@ -870,9 +995,11 @@ export function initTasks() {
     grid.querySelectorAll('.gcal-drag-preview, .gcal-create-preview').forEach(el => el.remove());
   };
 
-  grid.addEventListener('pointerdown', event => {
+  shell.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
-    if (event.target.closest('[data-toggle-task], [data-quick-add], [data-more-date], [data-select-date]')) return;
+    if (event.target.closest('[data-quick-add], [data-more-date], [data-select-date], [data-edit-task], [data-delete-task]')) return;
+    // The day list's title is a toggle button; let it start a drag but keep chip checkboxes clickable.
+    if (event.target.closest('[data-toggle-task]') && !event.target.closest('.task-item')) return;
 
     // 1. Resize timed event bottom edge
     const resizeHandle = event.target.closest('[data-resize-task]');
@@ -887,16 +1014,19 @@ export function initTasks() {
       let currentEnd = Number(evEl.dataset.endMin);
       evEl.classList.add('is-resizing');
 
-      const onMove = moveEv => {
+      const timeEl = evEl.querySelector('.gcal-event-time');
+      const onMove = rafThrottle(moveEv => {
         const rect = dayCol.getBoundingClientRect();
         const mins = snapMinutes(((moveEv.clientY - rect.top) / HOUR_HEIGHT) * 60);
-        currentEnd = Math.max(startMin + SNAP_MINS, Math.min(24 * 60 - 1, mins));
+        const nextEnd = Math.max(startMin + SNAP_MINS, Math.min(24 * 60 - 1, mins));
+        if (nextEnd === currentEnd && evEl.style.height) return;
+        currentEnd = nextEnd;
         evEl.style.height = `${Math.max(22, ((currentEnd - startMin) / 60) * HOUR_HEIGHT - 1)}px`;
-        const timeEl = evEl.querySelector('.gcal-event-time');
         if (timeEl) timeEl.textContent = formatRangeTime(minutesToTime(startMin), minutesToTime(currentEnd));
-      };
+      });
 
       const cleanupResize = () => {
+        onMove.flush();
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onCancel);
@@ -932,7 +1062,7 @@ export function initTasks() {
     }
 
     // 2. Drag timed event OR chip (month / all-day)
-    const itemEl = event.target.closest('.gcal-event[data-task-id], .gcal-chip[data-task-id]');
+    const itemEl = event.target.closest('.gcal-event[data-task-id], .gcal-chip[data-task-id], .task-item[data-task-id]');
     if (itemEl) {
       const taskId = Number(itemEl.dataset.taskId);
       const task = tasksCache.find(t => t.id === taskId);
@@ -949,10 +1079,98 @@ export function initTasks() {
 
       let ghost = null;
       let dropResult = null;
+      let preview = null;
+      let dropTarget = null;
+      let lastPoint = null;
+      let scrollFrame = 0;
       const state = { moved: false };
       activeDrag = state;
+      const scroller = grid.querySelector('.gcal-time-scroll');
 
-      const onMove = moveEv => {
+      const setDropTarget = el => {
+        if (dropTarget === el) return;
+        dropTarget?.classList.remove('is-drop-target');
+        dropTarget = el;
+        dropTarget?.classList.add('is-drop-target');
+      };
+
+      const hidePreview = () => {
+        preview?.remove();
+      };
+
+      const updateDrop = (clientX, clientY) => {
+        dropResult = null;
+        const hits = document.elementsFromPoint(clientX, clientY);
+        const dayCol = hits.find(el => el.classList?.contains('gcal-day-col'));
+        const allDayCell = hits.find(el => el.classList?.contains('gcal-allday-cell'));
+        const monthCell = hits.find(el => el.classList?.contains('gcal-month-cell'));
+
+        if (dayCol) {
+          setDropTarget(null);
+          const cRect = dayCol.getBoundingClientRect();
+          const relY = clientY - cRect.top - (isTimed ? offsetY : 12);
+          let newStart = snapMinutes((relY / HOUR_HEIGHT) * 60);
+          newStart = Math.max(0, Math.min(24 * 60 - duration, newStart));
+          const newEnd = Math.min(24 * 60 - 1, newStart + duration);
+          if (!preview) {
+            preview = document.createElement('div');
+            preview.className = `gcal-drag-preview ${colorTokenClass(task)}`;
+          }
+          if (preview.parentElement !== dayCol) dayCol.appendChild(preview);
+          const label = `${newStart}-${newEnd}`;
+          if (preview.dataset.range !== label) {
+            preview.dataset.range = label;
+            preview.style.top = `${(newStart / 60) * HOUR_HEIGHT}px`;
+            preview.style.height = `${Math.max(22, ((newEnd - newStart) / 60) * HOUR_HEIGHT - 1)}px`;
+            preview.innerHTML = `<strong>${escapeHtml(task.content)}</strong><span>${formatRangeTime(
+              minutesToTime(newStart),
+              minutesToTime(newEnd)
+            )}</span>`;
+          }
+          dropResult = {
+            date: dayCol.dataset.date,
+            all_day: false,
+            start_time: minutesToTime(newStart),
+            end_time: minutesToTime(newEnd),
+          };
+        } else if (allDayCell) {
+          hidePreview();
+          setDropTarget(allDayCell);
+          dropResult = {
+            date: allDayCell.dataset.date,
+            all_day: true,
+            start_time: null,
+            end_time: null,
+          };
+        } else if (monthCell) {
+          hidePreview();
+          setDropTarget(monthCell);
+          dropResult = { date: monthCell.dataset.date };
+        } else {
+          hidePreview();
+          setDropTarget(null);
+        }
+      };
+
+      // Keep scrolling the time grid while the pointer rests near its top/bottom edge.
+      const autoScroll = () => {
+        scrollFrame = 0;
+        if (!state.moved || !lastPoint || !scroller?.isConnected) return;
+        const sRect = scroller.getBoundingClientRect();
+        const edge = 48;
+        let delta = 0;
+        if (lastPoint.y < sRect.top + edge) delta = -Math.ceil((sRect.top + edge - lastPoint.y) / 4);
+        else if (lastPoint.y > sRect.bottom - edge) delta = Math.ceil((lastPoint.y - (sRect.bottom - edge)) / 4);
+        if (!delta) return;
+        const before = scroller.scrollTop;
+        scroller.scrollTop += Math.max(-18, Math.min(18, delta));
+        if (scroller.scrollTop !== before) {
+          updateDrop(lastPoint.x, lastPoint.y);
+          scrollFrame = requestAnimationFrame(autoScroll);
+        }
+      };
+
+      const onMove = rafThrottle(moveEv => {
         const dx = moveEv.clientX - startX;
         const dy = moveEv.clientY - startY;
         if (!state.moved && Math.hypot(dx, dy) < 5) return;
@@ -964,64 +1182,25 @@ export function initTasks() {
           ghost.className = `gcal-drag-ghost ${colorTokenClass(task)}`;
           ghost.textContent = task.content;
           ghost.style.width = `${Math.min(220, Math.max(120, rect.width))}px`;
+          ghost.style.left = '0px';
+          ghost.style.top = '0px';
+          ghost.style.willChange = 'transform';
           document.body.appendChild(ghost);
         }
 
-        ghost.style.left = `${moveEv.clientX + 10}px`;
-        ghost.style.top = `${moveEv.clientY + 10}px`;
-
-        clearDropTargets();
-        dropResult = null;
-
-        // Auto-scroll time grid near top/bottom edge
-        const scroller = grid.querySelector('.gcal-time-scroll');
-        if (scroller) {
-          const sRect = scroller.getBoundingClientRect();
-          if (moveEv.clientY < sRect.top + 36) scroller.scrollTop -= 16;
-          else if (moveEv.clientY > sRect.bottom - 36) scroller.scrollTop += 16;
-        }
-
-        const hits = document.elementsFromPoint(moveEv.clientX, moveEv.clientY);
-        const dayCol = hits.find(el => el.classList?.contains('gcal-day-col'));
-        const allDayCell = hits.find(el => el.classList?.contains('gcal-allday-cell'));
-        const monthCell = hits.find(el => el.classList?.contains('gcal-month-cell'));
-
-        if (dayCol) {
-          const cRect = dayCol.getBoundingClientRect();
-          const relY = moveEv.clientY - cRect.top - (isTimed ? offsetY : 12);
-          let newStart = snapMinutes((relY / HOUR_HEIGHT) * 60);
-          newStart = Math.max(0, Math.min(24 * 60 - duration, newStart));
-          const newEnd = Math.min(24 * 60 - 1, newStart + duration);
-          const preview = document.createElement('div');
-          preview.className = `gcal-drag-preview ${colorTokenClass(task)}`;
-          preview.style.top = `${(newStart / 60) * HOUR_HEIGHT}px`;
-          preview.style.height = `${Math.max(22, ((newEnd - newStart) / 60) * HOUR_HEIGHT - 1)}px`;
-          preview.innerHTML = `<strong>${escapeHtml(task.content)}</strong><span>${formatRangeTime(
-            minutesToTime(newStart),
-            minutesToTime(newEnd)
-          )}</span>`;
-          dayCol.appendChild(preview);
-          dropResult = {
-            date: dayCol.dataset.date,
-            all_day: false,
-            start_time: minutesToTime(newStart),
-            end_time: minutesToTime(newEnd),
-          };
-        } else if (allDayCell) {
-          allDayCell.classList.add('is-drop-target');
-          dropResult = {
-            date: allDayCell.dataset.date,
-            all_day: true,
-            start_time: null,
-            end_time: null,
-          };
-        } else if (monthCell) {
-          monthCell.classList.add('is-drop-target');
-          dropResult = { date: monthCell.dataset.date };
-        }
-      };
+        // Compositor-only move: no layout for the ghost on each frame.
+        ghost.style.transform = `translate3d(${moveEv.clientX + 10}px, ${moveEv.clientY + 10}px, 0)`;
+        lastPoint = { x: moveEv.clientX, y: moveEv.clientY };
+        updateDrop(moveEv.clientX, moveEv.clientY);
+        if (!scrollFrame) scrollFrame = requestAnimationFrame(autoScroll);
+      });
 
       const cleanupDrag = () => {
+        onMove.flush();
+        if (scrollFrame) cancelAnimationFrame(scrollFrame);
+        scrollFrame = 0;
+        setDropTarget(null);
+        hidePreview();
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onCancel);
@@ -1040,7 +1219,8 @@ export function initTasks() {
 
         if (!state.moved) {
           activeDrag = null;
-          openEventModal({ task });
+          // A plain click on the day list ticks the task (its own click handler); chips open the editor.
+          if (!itemEl.classList.contains('task-item')) openEventModal({ task });
           return;
         }
 
@@ -1099,7 +1279,7 @@ export function initTasks() {
         preview.textContent = formatRangeTime(minutesToTime(sMin), minutesToTime(eMin));
       };
 
-      const onMove = moveEv => {
+      const onMove = rafThrottle(moveEv => {
         if (!dragged && Math.hypot(moveEv.clientX - startX, moveEv.clientY - startY) < 6) return;
         dragged = true;
         const r = dayCol.getBoundingClientRect();
@@ -1107,9 +1287,10 @@ export function initTasks() {
         const sMin = Math.min(anchorMin, currentMin);
         const eMin = Math.max(sMin + SNAP_MINS, Math.max(anchorMin, currentMin));
         updatePreview(sMin, eMin);
-      };
+      });
 
       const cleanupCreate = () => {
+        onMove.flush();
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', cleanupCreate);
@@ -1156,6 +1337,8 @@ export function initTasks() {
   // Scroll to work hours when Calendar tab becomes visible
   document.addEventListener('routine:view-changed', event => {
     if (event.detail?.view === 'tasks') {
+      // Notes can add or tick tasks while the calendar is hidden.
+      loadAndRender();
       const scroller = grid.querySelector('.gcal-time-scroll');
       if (scroller && needsScrollWorkHours) {
         scroller.scrollTop = 7.5 * HOUR_HEIGHT;

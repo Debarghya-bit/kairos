@@ -1,5 +1,3 @@
-from unittest.mock import patch
-
 from app import create_app
 from tests.auth_helpers import login_as
 
@@ -18,7 +16,7 @@ def make_app(csrf_enabled=False):
 def signup(client, username="tester", password="long-enough", confirm="long-enough"):
     return client.post(
         "/signup",
-        data={"username": username, "password": password, "confirm_password": confirm},
+        data={"username": username, "password": password, "confirm_password": confirm, "gender": "male"},
         follow_redirects=False,
     )
 
@@ -64,8 +62,6 @@ def test_login_required_across_all_api_routes():
         ("PATCH", "/api/tasks/1"),
         ("DELETE", "/api/tasks/1"),
         ("GET", "/api/stats?date=2026-12-02"),
-        ("GET", "/api/music/search?q=lofi"),
-        ("GET", "/api/music/suggest?q=lofi"),
     ]:
         resp = client.open(path, method=method)
         assert resp.status_code == 302, f"Expected auth redirect on {method} {path}"
@@ -252,39 +248,12 @@ def test_notes_sanitization_and_stats_date():
     assert stats["cards"] == {"total": 2, "completed": 1, "pending": 1, "efficiency": 50.0}
 
 
-def test_music_search_mocked_and_errors():
+def test_music_feature_removed():
     app = make_app()
     client = app.test_client()
     signup(client)
-
-    assert client.get("/api/music/search?q=").status_code == 400
-
-    fake_items = [
-        {
-            "videoId": "abc123",
-            "title": "Tum Hi Ho",
-            "artists": [{"name": "Arijit Singh"}],
-            "album": {"name": "Aashiqui 2"},
-            "duration": "4:22",
-            "duration_seconds": 262,
-            "thumbnails": [{"url": "https://lh3.googleusercontent.com/art=w60-h60-l90-rj"}],
-        },
-        {"title": "Missing videoId"},
-    ]
-
-    with patch("app.music._ytmusic") as mock_ytm:
-        mock_ytm.return_value.search.return_value = fake_items
-        resp = client.get("/api/music/search?q=arijit")
-        assert resp.status_code == 200
-        results = resp.get_json()["results"]
-        assert len(results) == 1
-        assert results[0]["id"] == "abc123"
-        assert results[0]["thumb"].endswith("=w544-h544-l90-rj")
-
-        mock_ytm.return_value.search.side_effect = RuntimeError("Network down")
-        err = client.get("/api/music/search?q=uncached-query")
-        assert err.status_code == 503
-        assert "error" in err.get_json()
+    assert client.get("/api/music/search?q=lofi").status_code == 404
+    assert b'data-modal="music"' not in client.get("/").data
 
 
 def test_api_not_throttled_by_global_rate_limit():
@@ -301,3 +270,44 @@ def test_api_not_throttled_by_global_rate_limit():
     signup(client)
     statuses = {client.get("/api/tasks?date=2026-12-02").status_code for _ in range(300)}
     assert statuses == {200}
+
+
+def test_malformed_json_bodies_are_rejected_not_crashing():
+    app = make_app()
+    client = app.test_client()
+    signup(client)
+
+    # Non-object JSON bodies are treated as empty instead of raising a 500.
+    assert client.post("/api/tasks", json=["x"]).status_code == 400
+    assert client.post("/api/folders", json=[1]).status_code == 201
+    assert client.post("/api/notes/daily", json="2026-01-01").status_code == 201
+    # Wrong-typed fields get a validation error or are coerced.
+    base = {"content": "Task", "date": "2026-12-02"}
+    assert client.post("/api/tasks", json={**base, "priority": ["High"]}).status_code == 400
+    assert client.post("/api/tasks", json={**base, "color": {"a": 1}}).status_code == 400
+    assert client.post("/api/notes", json={"title": 42}).get_json()["title"] == "42"
+    assert client.post("/api/folders", json={"name": 7}).get_json()["name"] == "7"
+    assert client.post("/api/notes/daily", json={"date": 5}).status_code == 400
+
+
+def test_null_fields_never_stored_as_text_or_clear_task_date():
+    app = make_app()
+    client = app.test_client()
+    signup(client)
+
+    task = client.post("/api/tasks", json={"content": "Keep me", "date": "2026-12-02"}).get_json()
+    # A PATCH must not move the task off every calendar or rename it to "None".
+    assert client.patch(f"/api/tasks/{task['id']}", json={"date": None}).status_code == 400
+    assert client.patch(f"/api/tasks/{task['id']}", json={"date": ""}).status_code == 400
+    assert client.patch(f"/api/tasks/{task['id']}", json={"content": None}).status_code == 400
+    assert client.patch(f"/api/tasks/{task['id']}", json={"content": 5}).status_code == 400
+    assert client.patch(f"/api/tasks/{task['id']}", json={"description": {"x": 1}}).status_code == 400
+    kept = client.get("/api/tasks?date=2026-12-02").get_json()[0]
+    assert kept["content"] == "Keep me" and kept["date"] == "2026-12-02"
+    assert client.patch(f"/api/tasks/{task['id']}", json={"description": None}).get_json()["description"] == ""
+
+    note = client.post("/api/notes", json={"title": None, "content": None}).get_json()
+    assert note["title"] == "Untitled note" and note["content"] == ""
+    patched = client.patch(f"/api/notes/{note['id']}", json={"content": None}).get_json()
+    assert patched["content"] == ""
+    assert client.post(f"/api/notes/{note['id']}/link-mention", json={"source_id": {"a": 1}}).status_code == 404

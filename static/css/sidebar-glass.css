@@ -1,0 +1,116 @@
+/*
+ * Sidebar options on hover: the option lifts a little and turns into a small
+ * pane of glass, after Apple's hover treatment (visionOS / macOS). That means
+ * a translucent fill, a bright top rim, a soft drop shadow, and a specular
+ * highlight that follows the pointer (static/js/sprite-anim.js sets
+ * --glass-x/--glass-y). The lift uses a slight spring overshoot.
+ */
+
+.sidebar {
+  --opt-glass-fill: color-mix(in srgb, color-mix(in srgb, var(--surface) 68%, #fff) 62%, transparent);
+  --opt-glass-rim: rgba(255, 255, 255, 0.75);
+  --opt-glass-edge: rgba(255, 255, 255, 0.4);
+  --opt-glass-sheen: rgba(255, 255, 255, 0.55);
+  --opt-glass-shadow:
+    0 12px 26px -12px rgba(40, 28, 14, 0.32),
+    0 3px 8px -2px rgba(40, 28, 14, 0.14);
+}
+
+html[data-theme="graphite"] .sidebar {
+  --opt-glass-fill: color-mix(in srgb, color-mix(in srgb, var(--surface) 80%, #fff) 46%, transparent);
+  --opt-glass-rim: rgba(255, 255, 255, 0.3);
+  --opt-glass-edge: rgba(255, 255, 255, 0.1);
+  --opt-glass-sheen: rgba(255, 255, 255, 0.16);
+  --opt-glass-shadow:
+    0 14px 28px -12px rgba(0, 0, 0, 0.7),
+    0 3px 8px -2px rgba(0, 0, 0, 0.4);
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] .sidebar {
+    --opt-glass-fill: color-mix(in srgb, color-mix(in srgb, var(--surface) 80%, #fff) 46%, transparent);
+    --opt-glass-rim: rgba(255, 255, 255, 0.3);
+    --opt-glass-edge: rgba(255, 255, 255, 0.1);
+    --opt-glass-sheen: rgba(255, 255, 255, 0.16);
+    --opt-glass-shadow:
+      0 14px 28px -12px rgba(0, 0, 0, 0.7),
+      0 3px 8px -2px rgba(0, 0, 0, 0.4);
+  }
+}
+
+.sidebar .nav-item,
+.sidebar .tool-launch:not(.primary) {
+  position: relative;
+  isolation: isolate;
+  transform: scale(1);
+  transition:
+    transform 0.45s cubic-bezier(0.3, 1.45, 0.45, 1),
+    background-color 0.25s ease,
+    box-shadow 0.3s ease,
+    color 0.2s ease;
+}
+
+/* Specular highlight: a soft light under the pointer plus a faint top sheen. */
+.sidebar .nav-item::before,
+.sidebar .tool-launch:not(.primary)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(150px circle at var(--glass-x, 30%) var(--glass-y, 0%), var(--opt-glass-sheen), transparent 62%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 55%);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+@media (hover: hover) {
+  .sidebar .nav-item:hover,
+  .sidebar .tool-launch:not(.primary):hover {
+    z-index: 1;
+    transform: scale(1.045);
+    background: var(--opt-glass-fill);
+    color: var(--ink);
+    -webkit-backdrop-filter: blur(16px) saturate(180%);
+    backdrop-filter: blur(16px) saturate(180%);
+    box-shadow:
+      inset 0 1px 0 var(--opt-glass-rim),
+      inset 0 -1px 0 color-mix(in srgb, var(--opt-glass-rim) 35%, transparent),
+      inset 0 0 0 1px var(--opt-glass-edge),
+      var(--opt-glass-shadow);
+  }
+
+  .sidebar .nav-item:hover::before,
+  .sidebar .tool-launch:not(.primary):hover::before {
+    opacity: 1;
+  }
+
+  /* Icon-only sidebar: the small square tiles lift a touch more, like a dock. */
+  html[data-sidebar-expanded="false"] .sidebar .nav-item:hover,
+  html[data-sidebar-expanded="false"] .sidebar .tool-launch:not(.primary):hover {
+    transform: scale(1.1);
+  }
+}
+
+/* Pressing settles the glass back down. */
+.sidebar .nav-item:active,
+.sidebar .tool-launch:not(.primary):active {
+  transform: scale(1.01);
+  transition-duration: 0.12s;
+}
+
+html[data-motion="off"] .sidebar .nav-item,
+html[data-motion="off"] .sidebar .tool-launch:not(.primary) {
+  transform: none !important;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion="on"]) .sidebar .nav-item,
+  html:not([data-motion="on"]) .sidebar .tool-launch:not(.primary) {
+    transform: none !important;
+    transition: background-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
+  }
+}

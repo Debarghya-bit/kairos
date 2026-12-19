@@ -59,9 +59,13 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
 
   const performSave = async (snap, { keepalive = false } = {}) => {
     if (!snap || !snap.id) return;
+    // Let an earlier save finish first and send the version it produced; otherwise typing
+    // during a save raises a false conflict. An unload save cannot wait.
+    if (!keepalive && inFlightPromise) await inFlightPromise;
+    const expected = activeNote && activeNote.id === snap.id ? expectedUpdatedAt : snap.expectedUpdatedAt;
     setStatus('Saving…');
     try {
-      const saved = await updateNote(snap.id, { title: snap.title, content: snap.content }, snap.expectedUpdatedAt, { keepalive });
+      const saved = await updateNote(snap.id, { title: snap.title, content: snap.content }, expected, { keepalive });
       if (activeNote && activeNote.id === saved.id) {
         activeNote = saved;
         expectedUpdatedAt = saved.updated_at;
@@ -82,10 +86,18 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
         conflictBar.hidden = false;
         setStatus('Save conflict detected', true);
       } else {
-        pendingSnapshot = snap;
+        // A snapshot taken while this save was in flight is newer: keep it, not this one.
+        if (!pendingSnapshot) pendingSnapshot = snap;
         setStatus('Save failed — retry', true);
       }
     }
+  };
+
+  // Only the latest save may clear the marker, so an older one finishing does not hide it.
+  const trackSave = promise => {
+    inFlightPromise = promise;
+    promise.finally(() => { if (inFlightPromise === promise) inFlightPromise = null; });
+    return promise;
   };
 
   const flush = async ({ keepalive = false } = {}) => {
@@ -96,8 +108,7 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
     if (pendingSnapshot) {
       const snap = pendingSnapshot;
       pendingSnapshot = null;
-      inFlightPromise = performSave(snap, { keepalive }).finally(() => { inFlightPromise = null; });
-      await inFlightPromise;
+      await trackSave(performSave(snap, { keepalive }));
     } else if (inFlightPromise) {
       await inFlightPromise;
     }
@@ -130,7 +141,7 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
       timer = null;
       const currentSnap = pendingSnapshot;
       pendingSnapshot = null;
-      inFlightPromise = performSave(currentSnap).finally(() => { inFlightPromise = null; });
+      trackSave(performSave(currentSnap));
     }, 450);
   };
 
@@ -217,6 +228,20 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
 
   titleEl.addEventListener('input', scheduleSave);
   textarea.addEventListener('input', scheduleSave);
+  // "@today " / "@tomorrow " become a fixed date so a note task never moves by itself.
+  textarea.addEventListener('input', e => {
+    if (!e.inputType?.startsWith('insert')) return;
+    const caret = textarea.selectionStart;
+    const before = textarea.value.slice(0, caret);
+    const m = before.match(/@(today|tomorrow|tmr) $/i);
+    if (!m) return;
+    const d = new Date();
+    if (m[1].toLowerCase() !== 'today') d.setDate(d.getDate() + 1);
+    const iso = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const start = caret - m[0].length;
+    textarea.setRangeText(`@${iso} `, start, caret, 'end');
+    scheduleSave();
+  });
   textarea.addEventListener('keydown', e => {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
       const k = e.key.toLowerCase();

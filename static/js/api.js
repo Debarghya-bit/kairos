@@ -40,7 +40,7 @@ export function withAuthHeaders(headers, method) {
 export async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
   const method = (options.method || 'GET').toUpperCase();
-  if (options.body && !headers.has('Content-Type')) {
+  if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
   withAuthHeaders(headers, method);

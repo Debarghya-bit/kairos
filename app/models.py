@@ -9,6 +9,11 @@ class User(UserMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(32), unique=True, nullable=False, index=True)
     password = db.Column(db.String(255), nullable=False)
+    # "female" / "male"; NULL for accounts created before gender was required.
+    gender = db.Column(db.String(10), nullable=True)
+    # Typical lengths the user entered for the cycle tracker (used until history exists).
+    cycle_len = db.Column(db.Integer, nullable=True)
+    period_len = db.Column(db.Integer, nullable=True)
 
 
 class Note(db.Model):
@@ -36,10 +41,49 @@ class Task(db.Model):
     color = db.Column(db.String(20), default="", nullable=False)
     priority = db.Column(db.String(10), default="Medium", nullable=False)
     completed = db.Column(db.Boolean, default=False, nullable=False)
+    # JSON list of minutes before the task (all-day tasks count from 09:00 on the day).
+    reminders = db.Column(db.Text, default="[]", nullable=False)
+    # "", daily, weekdays, weekly, monthly, yearly: completing it creates the next copy.
+    recurrence = db.Column(db.String(10), default="", nullable=False)
+    # JSON list of {"text": str, "done": bool}.
+    subtasks = db.Column(db.Text, default="[]", nullable=False)
+    # Set for tasks written as "- [ ] text @YYYY-MM-DD" in a note; the note is the source.
+    note_id = db.Column(db.Integer, db.ForeignKey("note.id", ondelete="SET NULL"), nullable=True, index=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
 
     # Calendar, stats and overview all filter by (user_id, date range).
     __table_args__ = (db.Index("ix_task_user_date", "user_id", "date"),)
+
+
+class CycleDay(db.Model):
+    """One logged day of the menstrual cycle tracker (flow, symptoms, mood, note)."""
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True)
+    day = db.Column(db.Date, nullable=False)
+    flow = db.Column(db.String(10), default="", nullable=False)
+    symptoms = db.Column(db.Text, default="[]", nullable=False)
+    mood = db.Column(db.String(12), default="", nullable=False)
+    note = db.Column(db.String(500), default="", nullable=False)
+
+    __table_args__ = (db.UniqueConstraint("user_id", "day", name="uq_cycle_day_user_day"),)
+
+
+class Habit(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = db.Column(db.String(60), nullable=False)
+    created_at = db.Column(db.Date, nullable=False)
+
+
+class HabitLog(db.Model):
+    """One day a habit was done."""
+
+    id = db.Column(db.Integer, primary_key=True)
+    habit_id = db.Column(db.Integer, db.ForeignKey("habit.id", ondelete="CASCADE"), nullable=False, index=True)
+    day = db.Column(db.Date, nullable=False)
+
+    __table_args__ = (db.UniqueConstraint("habit_id", "day", name="uq_habit_log_day"),)
 
 
 class AuthSession(db.Model):

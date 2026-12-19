@@ -35,7 +35,7 @@ def build_title_lookup(user_id):
 
 
 def unique_title(user_id, desired, exclude_note_id=None):
-    base = (desired or "").strip()[:100] or "Untitled note"
+    base = str(desired or "").strip()[:100] or "Untitled note"
     q = Note.query.filter(Note.user_id == user_id)
     if exclude_note_id is not None:
         q = q.filter(Note.id != exclude_note_id)
@@ -89,6 +89,9 @@ def sync_note_metadata(note, lookup=None):
     ).update({"target_id": note.id}, synchronize_session=False)
 
     sync_note_fts(note)
+    from ..note_tasks import sync_note_tasks
+
+    sync_note_tasks(note)
 
 
 def refresh_incoming_targets(user_id):

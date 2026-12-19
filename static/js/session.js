@@ -3,7 +3,7 @@
  *
  * - A heartbeat every 30 s keeps the server-side session alive while a page is
  *   open; the server revokes sessions that stop hearing from any page.
- * - When the last open Routine page is closed, a beacon asks the server to end
+ * - When the last open Kairos page is closed, a beacon asks the server to end
  *   the session (after a short grace period, so a reload does not sign you out).
  * - Pages in other tabs learn about logout / account switches immediately.
  *

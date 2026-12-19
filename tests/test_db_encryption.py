@@ -13,7 +13,7 @@ from tests.auth_helpers import login_as
 def _signup(client, username="encuser", password="strong-password"):
     resp = client.post(
         "/signup",
-        data={"username": username, "password": password, "confirm_password": password},
+        data={"username": username, "password": password, "confirm_password": password, "gender": "male"},
         follow_redirects=False,
     )
     assert resp.status_code == 302

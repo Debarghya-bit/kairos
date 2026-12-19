@@ -1,7 +1,9 @@
 import { applyPrefs, getPrefs } from './prefs.js';
 import { bindPrefs, settingsMarkup } from './settings.js';
+import { initLoginAnimation } from './sprite-anim.js';
 
 applyPrefs(getPrefs(), false);
+initLoginAnimation(document.querySelector('.auth-intro .wordmark'));
 
 const card = document.querySelector('.auth-card');
 const popover = document.querySelector('#appearance-popover');
@@ -24,9 +26,20 @@ try {
 
 let mode = card?.dataset.initialMode || 'login';
 
+const MODE_TITLES = {
+  accounts: 'Choose an account',
+  unlock: 'Welcome back',
+  login: 'Sign in',
+  signup: 'Create account',
+};
+
 function setMode(next, { focus = true } = {}) {
   if (next === 'accounts' && !document.querySelector('#account-picker')) next = 'login';
+  // A flash message belongs to the screen it was shown on.
+  if (next !== mode) document.querySelectorAll('.auth-card > .flash').forEach(el => el.remove());
   mode = next;
+  const title = document.querySelector('#auth-title');
+  if (title) title.textContent = MODE_TITLES[mode] || 'Sign in';
   document.querySelectorAll('[data-auth-panel]').forEach(el => {
     el.hidden = !el.dataset.authPanel.split(' ').includes(mode);
   });
@@ -157,7 +170,7 @@ async function submitSignIn(form) {
     });
     if (response.headers.get('content-type')?.includes('application/json')) data = await response.json();
   } catch {
-    errEl.textContent = 'Could not reach Routine. Check that the app is running and try again.';
+    errEl.textContent = 'Could not reach Kairos. Check that the app is running and try again.';
     submitBtn.disabled = false;
     return;
   }
@@ -209,7 +222,6 @@ async function forgetAccount(username) {
   if (!document.querySelector('.account-row')) {
     document.querySelector('#account-picker')?.remove();
     document.querySelector('.back-to-accounts')?.remove();
-    document.querySelector('#auth-title').textContent = 'Pick up where you left off.';
     setMode('login');
   } else {
     document.querySelector('.account-tile')?.focus();
@@ -218,9 +230,15 @@ async function forgetAccount(username) {
 
 /* --------------------------------------------------------------- events */
 
+function setAppearanceOpen(open) {
+  if (!popover) return;
+  popover.hidden = !open;
+  document.querySelector('[data-action="toggle-appearance"]')?.setAttribute('aria-expanded', String(open));
+}
+
 function toggleAppearance() {
   if (!popover) return;
-  popover.hidden = !popover.hidden;
+  setAppearanceOpen(popover.hidden);
   if (!popover.hidden) {
     popover.innerHTML = settingsMarkup(getPrefs(), { compact: true });
     bindPrefs(popover);
@@ -234,7 +252,7 @@ document.addEventListener('click', event => {
   }
 
   if (popover && !popover.hidden && !event.target.closest('#appearance-popover')) {
-    popover.hidden = true;
+    setAppearanceOpen(false);
   }
 
   const forget = event.target.closest('[data-forget]');
@@ -274,7 +292,8 @@ document.addEventListener('click', event => {
 
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && popover && !popover.hidden) {
-    popover.hidden = true;
+    setAppearanceOpen(false);
+    document.querySelector('[data-action="toggle-appearance"]')?.focus();
   } else if (event.key === 'Escape' && mode === 'unlock') {
     setMode('accounts');
   }
@@ -297,9 +316,12 @@ signupForm?.addEventListener('submit', event => {
   const username = signupForm.elements.username.value.trim();
   const password = signupForm.elements.password.value;
   const confirm = signupForm.elements.confirm_password.value;
+  const gender = signupForm.elements.gender?.value;
   let message = '';
   if (!username || !password || !confirm) {
     message = 'Enter a username, password and confirmation.';
+  } else if (!gender) {
+    message = 'Select your gender.';
   } else if (!/^[a-zA-Z0-9_]{3,32}$/.test(username)) {
     message = 'Use 3–32 letters, numbers or underscores for your username.';
   } else if (password.length < 8) {

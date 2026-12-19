@@ -2,11 +2,13 @@ import { accountKey } from './account-storage.js';
 import { api } from './api.js';
 import { formatTime } from './clock.js';
 import { localDateString } from './tasks.js';
+import { bindQuickPreview, quickAdd } from './quickadd.js';
 
 function escapeHtml(value) {
   const span = document.createElement('span');
   span.textContent = value == null ? '' : String(value);
-  return span.innerHTML;
+  // Also escape quotes: callers put the result inside attribute values.
+  return span.innerHTML.replace(/"/g, '&quot;');
 }
 
 function addDays(isoDate, delta) {
@@ -96,7 +98,6 @@ export function initOverview() {
     notes: [],
     tags: [],
     pomo: readStoredPomo(),
-    music: { playing: false, track: null, status: 'Ready' },
     requestSeq: 0,
   };
 
@@ -196,14 +197,13 @@ export function initOverview() {
 
     if (!next) {
       const todayCount = state.tasks.filter(t => t.date === today).length;
-      badgeEl.textContent = todayCount ? 'ALL CLEAR' : 'READY';
+      badgeEl.textContent = 'DONE';
       badgeEl.className = 'overview-badge is-success';
-      titleEl.textContent = todayCount
-        ? 'Everything on today’s list is complete.'
-        : 'Make one task easier to start.';
+      badgeEl.hidden = !todayCount;
+      titleEl.textContent = todayCount ? 'Today’s list is done.' : 'Nothing planned for today.';
       metaEl.textContent = todayCount
-        ? 'Review tomorrow’s plan or capture reflections in your daily note.'
-        : 'Add a task on the right, open your calendar, or jot down today’s daily note.';
+        ? 'Plan tomorrow, or write a few lines in your daily note.'
+        : 'Add a task below or open the calendar.';
       actionsEl.innerHTML = `
         <button type="button" class="keycap primary" data-view="tasks">Open calendar</button>
         <button type="button" class="keycap" data-home-action="daily-note">Daily note</button>
@@ -214,6 +214,7 @@ export function initOverview() {
 
     const { task, kind } = next;
     const isOverdue = kind === 'overdue';
+    badgeEl.hidden = false;
     badgeEl.textContent = isOverdue
       ? `OVERDUE · ${formatDayLabel(task.date, today).toUpperCase()}`
       : `${task.priority.toUpperCase()} · ${formatTimeRange(task).toUpperCase()}`;
@@ -474,18 +475,6 @@ export function initOverview() {
     }
     if (pomoTimeEl) pomoTimeEl.textContent = formatTime(state.pomo.remainingMs, false);
     if (pomoSessionsEl) pomoSessionsEl.textContent = `${state.pomo.sessions} completed today`;
-
-    const musicTitleEl = $('#home-music-title');
-    const musicArtistEl = $('#home-music-artist');
-    if (musicTitleEl && musicArtistEl) {
-      if (state.music.track) {
-        musicTitleEl.textContent = state.music.track.title || 'Selected track';
-        musicArtistEl.textContent = `${state.music.playing ? 'Playing' : 'Paused'} · ${state.music.track.artist || ''}`;
-      } else {
-        musicTitleEl.textContent = 'No track playing';
-        musicArtistEl.textContent = 'Search YouTube Music';
-      }
-    }
   };
 
   const renderAll = today => {
@@ -546,6 +535,7 @@ export function initOverview() {
   };
 
   const quickForm = $('#home-task-form');
+  bindQuickPreview($('#home-task-input'), $('#home-quick-preview'));
   quickForm?.addEventListener('submit', async event => {
     event.preventDefault();
     const input = $('#home-task-input');
@@ -553,13 +543,9 @@ export function initOverview() {
     const content = input?.value.trim();
     if (!content) return;
     const priority = priorityEl?.value || 'Medium';
-    const today = localDateString(new Date());
     try {
-      await api('/api/tasks', {
-        method: 'POST',
-        body: JSON.stringify({ content, priority, date: today, all_day: true }),
-      });
-      if (input) input.value = '';
+      await quickAdd(content, { date: localDateString(new Date()), priority });
+      quickForm.reset();
       if (priorityEl) priorityEl.value = 'Medium';
       await refresh();
       emitTaskSync();
@@ -659,12 +645,6 @@ export function initOverview() {
   document.addEventListener('routine:pomo-updated', event => {
     if (event.detail) {
       state.pomo = event.detail;
-      renderTools();
-    }
-  });
-  document.addEventListener('routine:music-updated', event => {
-    if (event.detail) {
-      state.music = event.detail;
       renderTools();
     }
   });

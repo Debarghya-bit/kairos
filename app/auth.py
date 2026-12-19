@@ -51,9 +51,14 @@ def _safe_next(value):
     return value
 
 
-def _validate_signup(username, password, confirmation):
+GENDERS = {"female", "male"}
+
+
+def _validate_signup(username, password, confirmation, gender):
     if not username or not password or not confirmation:
         return "Enter a username, password and confirmation."
+    if gender not in GENDERS:
+        return "Select your gender."
     if not 3 <= len(username) <= 32 or not username.isascii() or not username.replace("_", "").isalnum():
         return "Use 3–32 letters, numbers or underscores for your username."
     if len(password) < 8:
@@ -117,7 +122,7 @@ def _login_failure(status, error, *, lock=0, attempts_left=None, username=""):
 @bp.route("/")
 @login_required
 def home():
-    return render_template("index.html", name=current_user.username)
+    return render_template("index.html", name=current_user.username, gender=current_user.gender or "")
 
 
 @bp.route("/login", methods=["GET", "POST"])
@@ -183,11 +188,12 @@ def forget():
 def signup():
     username = (request.form.get("username") or "").strip()
     password = request.form.get("password") or ""
-    error = _validate_signup(username, password, request.form.get("confirm_password") or "")
+    gender = request.form.get("gender") or ""
+    error = _validate_signup(username, password, request.form.get("confirm_password") or "", gender)
     if error or User.query.filter_by(username=username).first():
         flash(error or "We could not create that account.", "error")
         return redirect(url_for("auth.login", mode="signup"))
-    user = User(username=username, password=generate_password_hash(password, method="scrypt"))
+    user = User(username=username, password=generate_password_hash(password, method="scrypt"), gender=gender)
     db.session.add(user)
     db.session.flush()
     db.session.add(Note(title="Welcome", content="Start with one small task.", user_id=user.id, migrated_md=True))
@@ -198,6 +204,22 @@ def signup():
     response = redirect(url_for("auth.home"))
     remember_account(response, user)
     return response
+
+
+@bp.route("/profile/gender", methods=["POST"])
+@login_required
+def set_gender():
+    """Set or change the signed-in user's gender (first-run prompt and Settings)."""
+    gender = request.form.get("gender") or (request.get_json(silent=True) or {}).get("gender")
+    if gender not in GENDERS:
+        if _wants_json() or request.is_json:
+            return jsonify({"error": "Select female or male."}), 400
+        return redirect(url_for("auth.home"))
+    current_user.gender = gender
+    db.session.commit()
+    if _wants_json() or request.is_json:
+        return jsonify({"ok": True, "gender": gender})
+    return redirect(url_for("auth.home"))
 
 
 @bp.route("/logout", methods=["POST"])

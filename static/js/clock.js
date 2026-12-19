@@ -1,7 +1,9 @@
 import { accountKey } from './account-storage.js';
+import { setText } from './frame.js';
 import { openModal } from './modal.js';
+import { notify } from './notifications.js';
 
-function playAlarmChime() {
+export function playAlarmChime() {
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
@@ -50,6 +52,7 @@ export function initClock() {
   const state = {
     timerEnd: 0,
     remaining: 300000,
+    timerTotal: 300000,
     timerFrame: 0,
     timerBgInterval: 0,
     swStart: 0,
@@ -62,24 +65,37 @@ export function initClock() {
     const date = new Date();
     const fmt = document.documentElement.dataset.clockFormat || 'auto';
     const hour12Opt = fmt === '12h' ? true : fmt === '24h' ? false : undefined;
-    clockDisplay.textContent = date.toLocaleTimeString([], {
+    setText(clockDisplay, date.toLocaleTimeString([], {
       hour: '2-digit',
       minute: '2-digit',
       ...(hour12Opt !== undefined ? { hour12: hour12Opt } : {}),
-    });
-    largeClock.textContent = date.toLocaleTimeString([], {
+    }));
+    setText(largeClock, date.toLocaleTimeString([], {
       hour12: hour12Opt !== undefined ? hour12Opt : false,
-    });
-    clockDate.textContent = date.toLocaleDateString(undefined, {
+    }));
+    setText(clockDate, date.toLocaleDateString(undefined, {
       weekday: 'long',
       month: 'long',
       day: 'numeric',
-    });
+    }));
   };
   updateClock();
-  // No point re-formatting three date strings every second while the window is hidden.
-  setInterval(() => { if (!document.hidden) updateClock(); }, 1000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) updateClock(); });
+  // Tick just after each wall-clock second instead of a drifting 1 s interval, so the
+  // seconds digit changes on time and never skips or doubles. Paused while hidden.
+  let clockTimer = 0;
+  const scheduleClock = () => {
+    clearTimeout(clockTimer);
+    if (document.hidden) return;
+    clockTimer = setTimeout(() => {
+      updateClock();
+      scheduleClock();
+    }, 1000 - (Date.now() % 1000) + 5);
+  };
+  scheduleClock();
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) updateClock();
+    scheduleClock();
+  });
   document.addEventListener('routine:clock-prefs-changed', updateClock);
 
   const timerHours = $('#timer-hours');
@@ -90,7 +106,7 @@ export function initClock() {
   const timerReset = $('#timer-reset');
 
   const renderTimer = ms => {
-    timerDisplay.textContent = formatTime(ms, false);
+    setText(timerDisplay, formatTime(ms, false));
   };
 
   const setTimerFromInputs = () => {
@@ -117,6 +133,7 @@ export function initClock() {
   };
 
   const timerTick = () => {
+    state.timerFrame = 0;
     if (!state.timerEnd) return;
     state.remaining = Math.max(0, state.timerEnd - performance.now());
     renderTimer(state.remaining);
@@ -127,9 +144,10 @@ export function initClock() {
       state.timerEnd = 0;
       timerToggle.textContent = 'Start';
       playAlarmChime();
+      notify({ title: 'Timer finished', body: `Your ${formatTime(state.timerTotal, false)} countdown is done.`, kind: 'timer', sound: false });
       navigator.vibrate?.([180, 90, 180]);
       if (window.Notification?.permission === 'granted') {
-        new Notification('Routine timer finished');
+        new Notification('Kairos timer finished');
       }
     }
   };
@@ -144,6 +162,7 @@ export function initClock() {
     }
     if (state.remaining <= 0) setTimerFromInputs();
     if (state.remaining <= 0) return;
+    if (timerToggle.textContent === 'Start') state.timerTotal = state.remaining;
     if (window.Notification?.permission === 'default') {
       Notification.requestPermission().catch(() => {});
     }
@@ -155,8 +174,18 @@ export function initClock() {
     timerTick();
   });
 
+  // A hidden page gets no animation frames. Drop the pending one so the 500 ms
+  // background interval (which only runs when no frame is pending) keeps the countdown
+  // going and fires the alarm on time while the window is minimised.
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && state.timerEnd && !state.timerFrame) timerTick();
+    if (document.hidden) {
+      cancelAnimationFrame(state.timerFrame);
+      state.timerFrame = 0;
+      cancelAnimationFrame(pomo.frame);
+      pomo.frame = 0;
+    } else if (state.timerEnd && !state.timerFrame) {
+      timerTick();
+    }
   });
 
   timerReset?.addEventListener('click', () => {
@@ -173,7 +202,7 @@ export function initClock() {
   const lapList = $('#lap-list');
 
   const renderStopwatch = ms => {
-    swDisplay.textContent = formatTime(ms, true);
+    setText(swDisplay, formatTime(ms, true));
   };
 
   const swTick = () => {
@@ -188,6 +217,12 @@ export function initClock() {
       state.swFrame = 0;
       swToggle.textContent = 'Resume';
     } else {
+      notify({
+        title: state.swElapsed ? 'Stopwatch resumed' : 'Stopwatch started',
+        body: state.swElapsed ? `Continuing from ${formatTime(state.swElapsed, true)}` : 'Counting up from 00:00.00',
+        kind: 'stopwatch',
+        sound: false,
+      });
       state.swStart = performance.now();
       state.swFrame = requestAnimationFrame(swTick);
       swToggle.textContent = 'Pause';
@@ -315,20 +350,32 @@ export function initClock() {
     );
   };
 
+  let renderedPhase = '';
+  let ringOffset = '';
   const renderPomo = (forceEmit = false) => {
     if (!pomoDisplay) return;
-    pomoDisplay.textContent = formatTime(pomo.remainingMs, false);
-    const label = `${phaseLabel(pomo.phase)} · Cycle ${pomo.cycle}/4`;
-    if (pomoStatus) pomoStatus.textContent = label;
-    if (pomoSessionsEl) pomoSessionsEl.textContent = `Completed today: ${pomo.sessions}`;
+    setText(pomoDisplay, formatTime(pomo.remainingMs, false));
+    setText(pomoStatus, `${phaseLabel(pomo.phase)} · Cycle ${pomo.cycle}/4`);
+    setText(pomoSessionsEl, `Completed today: ${pomo.sessions}`);
     if (pomoRing) {
+      // Sub-pixel steps are invisible; skip style writes that would not move the ring.
       const ratio = pomo.totalMs > 0 ? Math.max(0, Math.min(1, pomo.remainingMs / pomo.totalMs)) : 0;
-      pomoRing.style.strokeDashoffset = String(RING_CIRCUMFERENCE * (1 - ratio));
+      const offset = (RING_CIRCUMFERENCE * (1 - ratio)).toFixed(1);
+      if (offset !== ringOffset) {
+        ringOffset = offset;
+        pomoRing.style.strokeDashoffset = offset;
+      }
     }
-    pomoPane?.setAttribute('data-phase', pomo.phase);
-    modal.querySelectorAll('[data-pomo-phase]').forEach(btn => {
-      btn.classList.toggle('is-active', btn.dataset.pomoPhase === pomo.phase);
-    });
+    // While counting down the ring is updated every frame; its CSS easing would only
+    // make it lag a quarter-second behind and restart on every frame.
+    pomoPane?.classList.toggle('is-running', Boolean(pomo.endAt));
+    if (renderedPhase !== pomo.phase) {
+      renderedPhase = pomo.phase;
+      pomoPane?.setAttribute('data-phase', pomo.phase);
+      modal.querySelectorAll('[data-pomo-phase]').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.pomoPhase === pomo.phase);
+      });
+    }
     emitPomoState(forceEmit);
   };
 
@@ -366,6 +413,7 @@ export function initClock() {
   };
 
   const pomoTick = () => {
+    pomo.frame = 0;
     if (!pomo.endAt) return;
     pomo.remainingMs = Math.max(0, pomo.endAt - performance.now());
     renderPomo();
@@ -377,6 +425,12 @@ export function initClock() {
     pomo.endAt = 0;
     const finishedLabel = phaseLabel(pomo.phase);
     playAlarmChime();
+    notify({
+      title: `Pomodoro: ${finishedLabel} finished`,
+      body: pomo.phase === 'focus' ? 'Time for a break.' : 'Time to focus again.',
+      kind: 'timer',
+      sound: false,
+    });
     navigator.vibrate?.([180, 90, 180]);
     if (window.Notification?.permission === 'granted') {
       new Notification(`Pomodoro ${finishedLabel} finished`);

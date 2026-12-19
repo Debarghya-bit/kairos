@@ -85,6 +85,7 @@ def main():
           f.elements.username.value = 'notes_e2e';
           f.elements.password.value = 'secure-pass-123';
           f.elements.confirm_password.value = 'secure-pass-123';
+          f.querySelector('input[name="gender"][value="male"]').checked = true;
           f.submit();
         })()""")
         time.sleep(0.9)
@@ -388,7 +389,7 @@ def main():
         print("7. Themes, transparency, responsive (360/768/1280 x 5 views): 0 overflows")
 
         # 9. Non-notes modal regression check + screenshots
-        for modal in ("clock", "calculator", "music"):
+        for modal in ("clock", "calculator"):
             cdp.eval(f"document.querySelector('[data-modal=\"{modal}\"]').click()")
             time.sleep(0.25)
             shot = cdp.call("Page.captureScreenshot", {"format": "png"})["data"]

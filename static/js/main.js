@@ -6,12 +6,17 @@ import { initTasks } from './tasks.js';
 import { recolorChart, showAnalytics } from './analytics.js';
 import { initClock } from './clock.js';
 import { initCalculator } from './calculator.js';
-import { initMusic } from './music.js';
 import { initOverview } from './overview.js';
 import { initResizableWorkspaces, reapplyFolderResize } from './resizable.js';
 import { initSession } from './session.js';
+import { initNotifications } from './notifications.js';
+import { initCycle } from './cycle.js';
+import { initHabits } from './habits.js';
+import { initCycleInsights } from './cycle-insights.js';
+import { initBackup } from './backup.js';
+import { initSidebarAnimations, initSidebarGlass } from './sprite-anim.js';
 
-const VIEWS = new Set(['home', 'notes', 'tasks', 'analytics', 'settings']);
+const VIEWS = new Set(['home', 'notes', 'tasks', 'habits', 'analytics', 'cycle', 'settings']);
 
 applyPrefs(getPrefs(), false);
 initModals();
@@ -19,7 +24,13 @@ initNotes();
 initTasks();
 initClock();
 initCalculator();
-initMusic();
+initNotifications();
+initCycle();
+initHabits();
+initCycleInsights();
+initBackup();
+initSidebarAnimations(document.getElementById('app-sidebar'));
+initSidebarGlass(document.getElementById('app-sidebar'));
 
 const username = document.querySelector('.user-name')?.textContent?.trim()
   || document.querySelector('.user-menu span')?.textContent?.trim()
@@ -270,6 +281,30 @@ showAnalytics(false);
 document.addEventListener('routine:tasks-changed', () => {
   if (document.querySelector('#view-analytics')?.classList.contains('is-active')) showAnalytics(false);
 });
+// The app can stay open across midnight (or the PC can sleep through it): when the
+// local date changes, refresh everything that shows "today".
+let currentDay = new Date().toDateString();
+let dayTimer = 0;
+function checkDayRollover() {
+  const day = new Date().toDateString();
+  if (day !== currentDay) {
+    currentDay = day;
+    if (document.querySelector('#view-home')?.classList.contains('is-active')) {
+      const [kicker, title] = homeHeaderCopy();
+      const kickerEl = document.querySelector('#view-kicker');
+      const titleEl = document.querySelector('#view-title');
+      if (kickerEl) kickerEl.textContent = kicker;
+      if (titleEl) titleEl.textContent = title;
+    }
+    document.dispatchEvent(new CustomEvent('routine:tasks-changed'));
+  }
+  clearTimeout(dayTimer);
+  const now = new Date();
+  const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 2);
+  dayTimer = setTimeout(checkDayRollover, Math.min(nextMidnight - now, 60 * 60 * 1000));
+}
+checkDayRollover();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDayRollover(); });
 document.addEventListener('routine:open-calendar-date', () => showView('tasks'));
 document.addEventListener('routine:open-note', () => showView('notes'));
 document.addEventListener('routine:open-daily-note', () => showView('notes'));

@@ -1,10 +1,10 @@
 from html.parser import HTMLParser
-from pathlib import Path
 import re
 import shutil
 
 from sqlalchemy import text
 
+from ..db_crypto import resolve_sqlite_path
 from ..extensions import db
 from ..models import Note
 from .links import build_title_lookup, sync_note_metadata, unique_title
@@ -112,16 +112,8 @@ def html_to_markdown(raw_html):
 
 
 def _backup_sqlite_db(app):
-    uri = str(app.config.get("SQLALCHEMY_DATABASE_URI") or "")
-    if not uri.startswith("sqlite:///"):
-        return
-    raw_path = uri[len("sqlite:///") :]
-    if not raw_path or raw_path == ":memory:":
-        return
-    db_file = Path(raw_path)
-    if not db_file.is_absolute():
-        db_file = Path(app.instance_path) / raw_path
-    if not db_file.exists():
+    db_file = resolve_sqlite_path(app)
+    if db_file is None or not db_file.exists():
         return
     bak_file = db_file.with_name(f"{db_file.name}.pre_notes.bak")
     if not bak_file.exists():

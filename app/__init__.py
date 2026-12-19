@@ -12,9 +12,14 @@ from .extensions import csrf, db, limiter, login_manager
 _PLACEHOLDER_SECRETS = {"", "replace-with-a-long-random-value", "development-only-change-me", "change-me"}
 
 
+def _env(name: str):
+    """Read KAIROS_<name>, falling back to the pre-rename ROUTINE_<name>."""
+    return os.environ.get(f"KAIROS_{name}") or os.environ.get(f"ROUTINE_{name}")
+
+
 def default_data_dir() -> Path:
     """Return the persistent user data directory for desktop/frozen runs."""
-    override = os.environ.get("ROUTINE_DATA_DIR")
+    override = _env("DATA_DIR")
     if override:
         return Path(override).expanduser().resolve()
     if getattr(sys, "frozen", False):
@@ -24,7 +29,14 @@ def default_data_dir() -> Path:
             return exe_dir
     local_app_data = os.environ.get("LOCALAPPDATA")
     base = Path(local_app_data) if local_app_data else (Path.home() / "AppData" / "Local")
-    return base / "Routine"
+    data_dir = base / "Kairos"
+    legacy = base / "Routine"  # the app's name before it became Kairos
+    if not data_dir.exists() and legacy.exists():
+        try:
+            legacy.rename(data_dir)
+        except OSError:
+            return legacy  # still in use or locked: keep working from the old folder
+    return data_dir
 
 
 def _resolve_desktop_secret_key(instance_path: str) -> str:
@@ -68,8 +80,8 @@ def create_app(test_config=None):
         "template_folder": template_folder,
         "static_folder": static_folder,
     }
-    is_desktop = is_frozen or os.environ.get("ROUTINE_DESKTOP") == "1"
-    if is_desktop or os.environ.get("ROUTINE_DATA_DIR"):
+    is_desktop = is_frozen or _env("DESKTOP") == "1"
+    if is_desktop or _env("DATA_DIR"):
         flask_kwargs["instance_path"] = str(default_data_dir() / "instance")
 
     app = Flask(__name__, **flask_kwargs)
@@ -124,7 +136,9 @@ def create_app(test_config=None):
     limiter.init_app(app)
     login_manager.init_app(app)
     login_manager.login_view = "auth.login"
-    login_manager.login_message_category = "error"
+    # The sign-in screen explains itself; a red "please log in" banner on every
+    # launch read like an error.
+    login_manager.login_message = None
     login_manager.session_protection = "basic"
 
     from .security import (
@@ -143,7 +157,9 @@ def create_app(test_config=None):
     app.jinja_env.globals["account_scope"] = account_scope
 
     from .auth import bp as auth_bp
-    from .music import bp as music_bp
+    from .backup import bp as backup_bp
+    from .cycle import bp as cycle_bp
+    from .habits import bp as habits_bp
     from .notes import bp as notes_bp, migrate_notes_schema
     from .stats import bp as stats_bp
     from .tasks import bp as tasks_bp
@@ -152,7 +168,9 @@ def create_app(test_config=None):
     app.register_blueprint(notes_bp)
     app.register_blueprint(tasks_bp)
     app.register_blueprint(stats_bp)
-    app.register_blueprint(music_bp)
+    app.register_blueprint(cycle_bp)
+    app.register_blueprint(habits_bp)
+    app.register_blueprint(backup_bp)
 
     with app.app_context():
         if db_key is not None:
@@ -189,9 +207,22 @@ def _migrate_task_columns():
         ("all_day", "ALTER TABLE task ADD COLUMN all_day BOOLEAN NOT NULL DEFAULT 1"),
         ("description", "ALTER TABLE task ADD COLUMN description TEXT NOT NULL DEFAULT ''"),
         ("color", "ALTER TABLE task ADD COLUMN color VARCHAR(20) NOT NULL DEFAULT ''"),
+        ("reminders", "ALTER TABLE task ADD COLUMN reminders TEXT NOT NULL DEFAULT '[]'"),
+        ("recurrence", "ALTER TABLE task ADD COLUMN recurrence VARCHAR(10) NOT NULL DEFAULT ''"),
+        ("subtasks", "ALTER TABLE task ADD COLUMN subtasks TEXT NOT NULL DEFAULT '[]'"),
+        ("note_id", "ALTER TABLE task ADD COLUMN note_id INTEGER REFERENCES note(id) ON DELETE SET NULL"),
     ]
     for col_name, ddl in migrations:
         if col_name not in columns:
             db.session.execute(text(ddl))
     db.session.execute(text("CREATE INDEX IF NOT EXISTS ix_task_user_date ON task (user_id, date)"))
+    db.session.execute(text("CREATE INDEX IF NOT EXISTS ix_task_note_id ON task (note_id)"))
+    user_columns = {row[1] for row in db.session.execute(text('PRAGMA table_info("user")'))}
+    for col_name, ddl in [
+        ("gender", 'ALTER TABLE "user" ADD COLUMN gender VARCHAR(10)'),
+        ("cycle_len", 'ALTER TABLE "user" ADD COLUMN cycle_len INTEGER'),
+        ("period_len", 'ALTER TABLE "user" ADD COLUMN period_len INTEGER'),
+    ]:
+        if user_columns and col_name not in user_columns:
+            db.session.execute(text(ddl))
     db.session.commit()

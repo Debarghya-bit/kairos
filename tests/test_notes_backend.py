@@ -30,7 +30,7 @@ def make_app(db_uri="sqlite:///:memory:"):
 def signup(client, username="alice", password="password123"):
     resp = client.post(
         "/signup",
-        data={"username": username, "password": password, "confirm_password": password},
+        data={"username": username, "password": password, "confirm_password": password, "gender": "male"},
         follow_redirects=False,
     )
     assert resp.status_code == 302

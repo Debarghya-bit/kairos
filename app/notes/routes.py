@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from flask import Blueprint, jsonify, make_response, request
 from flask_login import current_user, login_required
 
-from ..extensions import db
+from ..extensions import db, json_body
 from ..models import Note
 from .backlinks import get_backlinks_data, link_unlinked_mention
 from .extra_routes import register_extra_routes
@@ -40,6 +40,15 @@ def _norm_ts(val):
         return ""
     s = str(val).strip().strip('"')
     return s[:-1] + "+00:00" if s.endswith("Z") else s
+
+
+def _text(value):
+    """Request text field: JSON null means empty (never the string "None")."""
+    return "" if value is None else str(value)
+
+
+def _clean_title(value):
+    return _text(value).strip()[:100] or "Untitled note"
 
 
 def _serialize_summary(note, tags=None, snippet=None):
@@ -88,8 +97,8 @@ def notes_collection():
             for r in results
         ])
 
-    data = request.get_json(silent=True) or {}
-    content = str(data.get("content", ""))
+    data = json_body()
+    content = _text(data.get("content"))
     if len(content.encode("utf-8")) > MAX_NOTE_BYTES:
         return jsonify({"error": "Note exceeds 1 MB size limit."}), 400
 
@@ -102,7 +111,8 @@ def notes_collection():
         if not Folder.query.filter_by(id=folder_id, user_id=current_user.id).first():
             return jsonify({"error": "Folder not found."}), 404
 
-    title = unique_title(current_user.id, data.get("title") or "Untitled note")
+    # Same rules as a rename: trimmed, at most 100 characters.
+    title = unique_title(current_user.id, _clean_title(data.get("title")))
     now = datetime.now(timezone.utc)
     note = Note(
         title=title,
@@ -141,13 +151,13 @@ def note_detail(note_id):
         db.session.commit()
         return "", 204
 
-    data = request.get_json(silent=True) or {}
+    data = json_body()
     expected = request.headers.get("If-Match") or data.get("expected_updated_at")
     if expected is not None and _norm_ts(expected) != _norm_ts(_iso(note.updated_at)):
         return jsonify({"error": "Note was updated elsewhere.", "server_note": _serialize_detail(note)}), 409
 
     if "content" in data:
-        new_content = str(data.get("content", ""))
+        new_content = _text(data.get("content"))
         if len(new_content.encode("utf-8")) > MAX_NOTE_BYTES:
             return jsonify({"error": "Note exceeds 1 MB size limit."}), 400
         note.content = new_content
@@ -172,7 +182,7 @@ def note_detail(note_id):
     old_title = note.title
     try:
         if "title" in data:
-            desired = str(data.get("title") or "").strip()[:100] or "Untitled note"
+            desired = _clean_title(data.get("title"))
             if desired.lower() != old_title.lower():
                 new_title = unique_title(current_user.id, desired, exclude_note_id=note.id)
                 note.title = new_title
@@ -209,8 +219,12 @@ def note_link_mention(note_id):
     target_note = _owned_note(note_id)
     if not target_note:
         return jsonify({"error": "Note not found."}), 404
-    data = request.get_json(silent=True) or {}
-    source_note = _owned_note(data.get("source_id"))
+    data = json_body()
+    try:
+        source_id = int(data.get("source_id"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Source note not found."}), 404
+    source_note = _owned_note(source_id)
     if not source_note:
         return jsonify({"error": "Source note not found."}), 404
     try:

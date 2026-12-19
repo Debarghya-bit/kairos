@@ -4,7 +4,7 @@ from flask import jsonify, request
 from flask_login import current_user, login_required
 from sqlalchemy import func
 
-from ..extensions import db
+from ..extensions import db, json_body
 from ..models import Note
 from .links import refresh_incoming_targets
 from .models import Folder, delete_note_fts
@@ -38,7 +38,7 @@ def _creates_cycle(folder_id, new_parent_id):
 
 
 def _unique_folder_name(user_id, parent_id, desired, exclude_id=None):
-    base = (desired or "").strip()[:100] or "New Folder"
+    base = str(desired or "").strip()[:100] or "New Folder"
     q = Folder.query.filter(Folder.user_id == user_id, Folder.parent_id == parent_id)
     if exclude_id is not None:
         q = q.filter(Folder.id != exclude_id)
@@ -66,7 +66,7 @@ def register_folder_routes(bp):
             )
             return jsonify([_serialize_folder(f) for f in folders])
 
-        data = request.get_json(silent=True) or {}
+        data = json_body()
         parent_id = data.get("parent_id")
         if parent_id is not None:
             try:
@@ -89,7 +89,7 @@ def register_folder_routes(bp):
             return jsonify({"error": "Folder not found."}), 404
 
         if request.method == "PATCH":
-            data = request.get_json(silent=True) or {}
+            data = json_body()
             new_parent_id = folder.parent_id
             if "parent_id" in data:
                 raw_parent = data.get("parent_id")
@@ -111,7 +111,7 @@ def register_folder_routes(bp):
             db.session.commit()
             return jsonify(_serialize_folder(folder))
 
-        mode = (request.args.get("mode") or (request.get_json(silent=True) or {}).get("mode") or "move").lower()
+        mode = (request.args.get("mode") or json_body().get("mode") or "move").lower()
         if mode not in {"move", "delete"}:
             return jsonify({"error": "Delete mode must be 'move' or 'delete'."}), 400
 

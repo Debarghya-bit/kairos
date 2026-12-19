@@ -14,7 +14,8 @@
   --transparency: 0%;
   --surface-alpha: 100%;
   --blur: 0px;
-  --depth: 4px;
+  --glass-saturate: 100%;
+  --depth: 2px;
 
   /* Default theme: Clay (warm light neutral) */
   --ink: #24201b;
@@ -133,7 +134,5 @@ html[data-theme="graphite"][data-accent="teal"] { --accent-text: #74c9b7; }
   }
 }
 
-html[data-transparency]:not([data-transparency="0"]) {
-  --surface-alpha: calc(100% - var(--transparency));
-  --blur: calc(4px + var(--transparency-num) * 0.25px);
-}
+/* Glass (Settings > Glass): prefs.js sets --surface-alpha, --blur and
+   --glass-saturate inline from the chosen style and intensity; see glass.css. */

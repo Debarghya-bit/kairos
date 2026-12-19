@@ -5,20 +5,20 @@ Set-Location $Root
 
 $PyInstaller = Join-Path $Root ".venv-build\Scripts\pyinstaller.exe"
 if (-not (Test-Path $PyInstaller)) {
-    throw "Build environment not found at .venv-build. Create it and install requirements.txt + pyinstaller + waitress + pywebview."
+    throw "Build environment not found at .venv-build. Create it and run: pip install -r requirements-dev.txt"
 }
 
 # The finished executable goes to release\; PyInstaller's intermediate files go
-# to the system temp folder so release\ only ever contains Routine.exe.
+# to the system temp folder so release\ only ever contains Kairos.exe.
 $DistDir = Join-Path $Root "release"
-$WorkDir = Join-Path $env:TEMP "routine-pyinstaller-work"
+$WorkDir = Join-Path $env:TEMP "kairos-pyinstaller-work"
 
-& $PyInstaller --clean --noconfirm --distpath $DistDir --workpath $WorkDir Routine.spec
+& $PyInstaller --clean --noconfirm --distpath $DistDir --workpath $WorkDir Kairos.spec
 if ($LASTEXITCODE -ne 0) {
     throw "PyInstaller build failed with exit code $LASTEXITCODE."
 }
 
-$ExePath = Join-Path $DistDir "Routine.exe"
+$ExePath = Join-Path $DistDir "Kairos.exe"
 if (-not (Test-Path $ExePath)) {
     throw "Expected executable not found at $ExePath"
 }

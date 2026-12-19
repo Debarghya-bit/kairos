@@ -3064,3 +3064,62 @@
     height: 230px;
   }
 }
+
+/* Mandatory gender choice (sign-up form and first-run prompt) */
+.gender-field {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 0.9rem;
+}
+
+.gender-field legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.gender-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.gender-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--well);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.gender-option input {
+  accent-color: var(--accent);
+}
+
+.gender-option:has(input:checked) {
+  outline: 2px solid var(--accent);
+}
+
+.gender-modal {
+  width: min(440px, calc(100vw - 24px));
+}
+
+.gender-form {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-2);
+}
+
+.gender-form h2 {
+  margin: 0;
+}
+
+.gender-sub {
+  margin: 0;
+  color: var(--muted);
+}

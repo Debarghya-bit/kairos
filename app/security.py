@@ -360,12 +360,12 @@ def apply_security_headers(response):
         headers.setdefault(
             "Content-Security-Policy",
             "default-src 'self'; "
-            f"script-src 'self' 'nonce-{csp_nonce()}' https://www.youtube.com https://s.ytimg.com; "
+            f"script-src 'self' 'nonce-{csp_nonce()}'; "
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
             "font-src 'self' data: https://fonts.gstatic.com; "
             "img-src 'self' data: blob: https:; "
             "media-src 'self' blob: https:; "
-            "frame-src https://www.youtube.com https://www.youtube-nocookie.com; "
+            "frame-src 'none'; "
             "connect-src 'self'; "
             "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
         )

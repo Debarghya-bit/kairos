@@ -18,8 +18,8 @@ export async function notesApi(path, options = {}) {
   }
   withAuthHeaders(headers, method);
   const fetchOptions = { ...options, headers, credentials: 'same-origin' };
-  // keepalive lets a save survive page unload, but browsers cap keepalive bodies at 64 KB.
-  if (fetchOptions.keepalive && typeof fetchOptions.body === 'string' && fetchOptions.body.length > 60000) {
+  // keepalive lets a save survive page unload, but browsers cap keepalive bodies at 64 KB (bytes, not characters).
+  if (fetchOptions.keepalive && typeof fetchOptions.body === 'string' && new Blob([fetchOptions.body]).size > 60000) {
     delete fetchOptions.keepalive;
   }
   const resp = await fetch(path, fetchOptions);

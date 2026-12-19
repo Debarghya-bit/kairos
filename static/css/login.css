@@ -6,53 +6,47 @@
 }
 
 .auth-shell {
-  width: min(980px, 100%);
-  min-height: 580px;
+  width: min(440px, 100%);
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  border-radius: var(--radius);
-  overflow: hidden;
-  background: color-mix(in srgb, var(--surface) var(--surface-alpha), transparent);
-  backdrop-filter: blur(var(--blur));
-  box-shadow: 0 22px 54px rgba(38, 30, 20, 0.14);
-}
-
-.auth-intro,
-.auth-card {
-  padding: clamp(28px, 5vw, 56px);
-  display: flex;
-  flex-direction: column;
+  gap: var(--space-4);
 }
 
 .auth-intro {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--space-5);
-  background: color-mix(in srgb, var(--well) 70%, transparent);
+  gap: var(--space-3);
+  padding: 0 4px;
 }
 
-.auth-intro h1 {
-  max-width: 390px;
-  margin: 8px 0 12px;
-  font: 600 clamp(2.1rem, 4.5vw, 3.4rem) / 1.04 var(--display);
+.auth-intro .wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font: 700 1.6rem / 1 var(--font);
   letter-spacing: -0.04em;
 }
 
-.auth-intro p:not(.eyebrow) {
-  max-width: 330px;
-  margin: 0;
-  color: var(--muted);
-  line-height: 1.65;
+.auth-intro .wordmark-mark {
+  display: inline-flex;
 }
 
-.appearance-trigger {
-  align-self: flex-start;
+.auth-intro .kairos-mark {
+  display: block;
+  width: 44px;
+  height: 44px;
 }
 
 .auth-card {
-  justify-content: center;
-  max-width: 460px;
-  width: 100%;
-  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(24px, 5vw, 40px);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface) var(--surface-alpha), transparent);
+  backdrop-filter: blur(var(--blur));
+  box-shadow: 0 22px 54px rgba(38, 30, 20, 0.14);
 }
 
 .auth-heading h2 {
@@ -115,13 +109,14 @@
   transform: translateY(-50%);
 }
 
+/* Drops down from the Appearance button instead of a far-off corner. */
 .appearance-popover {
-  position: fixed;
-  left: 24px;
-  bottom: 24px;
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
   z-index: 8;
   width: min(340px, calc(100vw - 32px));
-  max-height: 80dvh;
+  max-height: min(70dvh, 560px);
   overflow-y: auto;
   padding: var(--space-4);
   border-radius: var(--radius);
@@ -142,27 +137,13 @@
 
 @media (max-width: 760px) {
   .auth-page {
-    padding: 0;
-  }
-
-  .auth-shell {
-    min-height: 100dvh;
-    grid-template-columns: 1fr;
-    border-radius: 0;
-  }
-
-  .auth-intro {
-    min-height: 220px;
+    padding: var(--space-3);
   }
 
   .auth-card {
     padding: var(--space-5) var(--space-4);
   }
 
-  .appearance-popover {
-    left: 16px;
-    bottom: 16px;
-  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -273,6 +254,8 @@
   color: var(--muted);
 }
 
+/* The remove button takes the chevron's place on hover/focus, so the two
+   never sit side by side. Touch screens have no hover: show it always. */
 .account-forget {
   position: absolute;
   right: 6px;
@@ -282,17 +265,33 @@
   height: 30px;
   display: grid;
   place-items: center;
-  opacity: 0.55;
+  opacity: 0;
+  transition: opacity 120ms ease;
 }
 
-.account-forget:hover,
-.account-forget:focus-visible {
+.account-row:hover .account-forget,
+.account-row:focus-within .account-forget {
+  opacity: 0.6;
+}
+
+.account-row .account-forget:hover,
+.account-row .account-forget:focus-visible {
   opacity: 1;
 }
 
 .account-row:hover .account-chevron,
 .account-row:focus-within .account-chevron {
   visibility: hidden;
+}
+
+@media (hover: none) {
+  .account-forget {
+    opacity: 0.6;
+  }
+
+  .account-chevron {
+    visibility: hidden;
+  }
 }
 
 .account-links {
@@ -323,6 +322,7 @@
 }
 
 .back-to-accounts {
+  align-self: flex-start;
   margin-top: var(--space-3);
 }
 
@@ -381,5 +381,16 @@
   padding: 0;
   margin: -1px;
   border: 0;
+  box-shadow: none;
+}
+
+/* Gender radios: undo the full-width text-input styling above. */
+.auth-card .gender-option {
+  display: flex;
+}
+
+.auth-card .gender-option input {
+  width: auto;
+  padding: 0;
   box-shadow: none;
 }

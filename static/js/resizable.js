@@ -1,3 +1,4 @@
+import { rafThrottle } from './frame.js';
 import { isMotionEnabled } from './prefs.js';
 
 const STORAGE_KEY = 'routine.layout.v1';
@@ -15,6 +16,7 @@ const BENTO_DEFAULTS = {
     'panel-radar': { cols: 7, rows: 3, minCols: 4, maxCols: 12, minRows: 2, maxRows: 6 },
     'panel-notes': { cols: 5, rows: 2, minCols: 3, maxCols: 12, minRows: 2, maxRows: 5 },
     'panel-tools': { cols: 5, rows: 2, minCols: 3, maxCols: 12, minRows: 1, maxRows: 4 },
+    'panel-cycle': { cols: 7, rows: 2, minCols: 4, maxCols: 12, minRows: 1, maxRows: 4 },
   },
   analytics: {
     'stat-total': { cols: 3, rows: 1, minCols: 2, maxCols: 12, minRows: 1, maxRows: 3 },
@@ -30,6 +32,7 @@ const BENTO_DEFAULTS = {
     'chart-hours': { cols: 6, rows: 2, minCols: 4, maxCols: 12, minRows: 2, maxRows: 5 },
     'card-heatmap': { cols: 6, rows: 3, minCols: 4, maxCols: 12, minRows: 2, maxRows: 6 },
     'card-drilldown': { cols: 6, rows: 3, minCols: 4, maxCols: 12, minRows: 2, maxRows: 6 },
+    'chart-cycle': { cols: 12, rows: 3, minCols: 4, maxCols: 12, minRows: 2, maxRows: 6 },
   },
   settings: {
     'settings-appearance': { cols: 7, rows: 3, minCols: 4, maxCols: 12, minRows: 2, maxRows: 6 },
@@ -38,11 +41,7 @@ const BENTO_DEFAULTS = {
     'settings-transparency': { cols: 7, rows: 2, minCols: 4, maxCols: 12, minRows: 1, maxRows: 4 },
     'settings-workspace': { cols: 7, rows: 3, minCols: 4, maxCols: 12, minRows: 2, maxRows: 6 },
     'settings-account': { cols: 5, rows: 1, minCols: 4, maxCols: 12, minRows: 1, maxRows: 3 },
-  },
-  music: {
-    'music-gramophone': { cols: 4, rows: 2, minCols: 3, maxCols: 12, minRows: 1, maxRows: 4 },
-    'music-details': { cols: 8, rows: 2, minCols: 4, maxCols: 12, minRows: 2, maxRows: 5 },
-    'music-queue': { cols: 12, rows: 1, minCols: 4, maxCols: 12, minRows: 1, maxRows: 4 },
+    'settings-backup': { cols: 7, rows: 2, minCols: 4, maxCols: 12, minRows: 1, maxRows: 4 },
   },
   calculator: {
     'calc-display': { cols: 12, rows: 1, minCols: 4, maxCols: 12, minRows: 1, maxRows: 3 },
@@ -55,7 +54,6 @@ const WORKSPACE_DEFAULTS = {
   notes: { leftW: 245, rightW: 235, minH: 600, splitRatio: 0.5 },
   calendar: { sidebarW: 268, minH: 620, miniH: 0, filtersH: 0, dayH: 0 },
   modals: {
-    music: { width: 0, height: 0 },
     calculator: { width: 0, height: 0 },
   },
 };
@@ -163,11 +161,16 @@ function flipReflow(items, mutateFn) {
     requestAnimationFrame(() => {
       item.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)';
       item.style.transform = '';
-      const cleanup = () => {
+      // transitioncancel too: a second reflow mid-animation never sends transitionend,
+      // which used to leave the inline transition (and a listener) behind.
+      const cleanup = event => {
+        if (event && event.propertyName !== 'transform') return;
         item.style.transition = '';
         item.removeEventListener('transitionend', cleanup);
+        item.removeEventListener('transitioncancel', cleanup);
       };
       item.addEventListener('transitionend', cleanup);
+      item.addEventListener('transitioncancel', cleanup);
     });
   });
 }
@@ -256,9 +259,7 @@ function bindBentoGrid(folder, gridEl, getStore, persistStore) {
         ? 96
         : folder === 'analytics'
           ? 92
-          : folder === 'music'
-            ? 112
-            : 78;
+          : 78;
     const rowStep = baseRow + gap;
 
     const startX = event.clientX;
@@ -274,7 +275,7 @@ function bindBentoGrid(folder, gridEl, getStore, persistStore) {
       // Ignore synthetic events without active pointerId
     }
 
-    const onMove = moveEvent => {
+    const onMove = rafThrottle(moveEvent => {
       const dx = (moveEvent.clientX - startX) * horiz;
       const dy = (moveEvent.clientY - startY) * vert;
 
@@ -300,9 +301,10 @@ function bindBentoGrid(folder, gridEl, getStore, persistStore) {
         if (badge) badge.textContent = `${activeCols} × ${activeRows}`;
         window.dispatchEvent(new Event('resize'));
       }
-    };
+    });
 
     const onEnd = () => {
+      onMove.flush();
       tab.classList.remove('is-resizing-now');
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onEnd);
@@ -408,7 +410,7 @@ function setupNotesResizable(getStore, persistStore) {
         // Ignore synthetic events
       }
 
-      const onMove = moveEvent => {
+      const onMove = rafThrottle(moveEvent => {
         const dx = (moveEvent.clientX - startX) * horiz;
         const dy = (moveEvent.clientY - startY) * vert;
         const next = { ...cfg };
@@ -431,13 +433,14 @@ function setupNotesResizable(getStore, persistStore) {
           if (vert !== 0) next.minH = clamp(startH + dy, 420, 1100);
         }
 
-        const latest = getStore();
-        latest.notes = next;
-        persistStore(latest);
+        // In memory only while dragging; written to storage once on release.
+        getStore().notes = next;
         applyNotes();
-      };
+      });
 
       const onEnd = () => {
+        onMove.flush();
+        persistStore(getStore());
         tab.classList.remove('is-resizing-now');
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onEnd);
@@ -547,7 +550,7 @@ function setupCalendarResizable(getStore, persistStore) {
         // Ignore synthetic events
       }
 
-      const onMove = moveEvent => {
+      const onMove = rafThrottle(moveEvent => {
         const dx = (moveEvent.clientX - startX) * horiz;
         const dy = (moveEvent.clientY - startY) * vert;
         const next = { ...cfg };
@@ -569,13 +572,13 @@ function setupCalendarResizable(getStore, persistStore) {
           if (horiz !== 0) next.sidebarW = clamp(startSidebarW + dx, 200, 520);
         }
 
-        const latest = getStore();
-        latest.calendar = next;
-        persistStore(latest);
+        getStore().calendar = next;
         applyCalendar();
-      };
+      });
 
       const onEnd = () => {
+        onMove.flush();
+        persistStore(getStore());
         tab.classList.remove('is-resizing-now');
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onEnd);
@@ -666,7 +669,7 @@ function setupModalOuterResize(folder, modalId, getStore, persistStore) {
         // Ignore synthetic events
       }
 
-      const onMove = moveEvent => {
+      const onMove = rafThrottle(moveEvent => {
         const dx = (moveEvent.clientX - startX) * horiz;
         const dy = (moveEvent.clientY - startY) * vert;
         const maxW = Math.max(360, window.innerWidth - 24);
@@ -681,9 +684,10 @@ function setupModalOuterResize(folder, modalId, getStore, persistStore) {
           modal.style.height = `${Math.round(curH)}px`;
         }
         modal.classList.add('is-custom-sized');
-      };
+      });
 
       const onEnd = () => {
+        onMove.flush();
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onEnd);
         window.removeEventListener('pointercancel', onEnd);
@@ -747,7 +751,6 @@ export function initResizableWorkspaces() {
   setupBentoFolder('overview', '#overview-bento-grid');
   setupBentoFolder('analytics', '#analytics-bento-grid');
   setupBentoFolder('settings', '#settings-root .settings-bento');
-  setupBentoFolder('music', '#music-root .music-bento', 'music-modal');
   setupBentoFolder('calculator', '#calculator-root .calc-bento', 'calculator-modal');
 
   const applyNotes = setupNotesResizable(getStore, persistStore);
@@ -790,7 +793,6 @@ export function initResizableWorkspaces() {
           overview: '#overview-bento-grid',
           analytics: '#analytics-bento-grid',
           settings: '#settings-root .settings-bento',
-          music: '#music-root .music-bento',
           calculator: '#calculator-root .calc-bento',
         };
         const grid = gridSelectorMap[folder] ? document.querySelector(gridSelectorMap[folder]) : null;

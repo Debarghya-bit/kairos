@@ -1,0 +1,56 @@
+/* DM Sans is served from static/fonts so the app looks the same offline and
+   matches the manim-rendered name animations (tools/kairos_anim/build.py). */
+@font-face { font-family: "DM Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url("../fonts/DMSans-400.ttf") format("truetype"); }
+@font-face { font-family: "DM Sans"; font-style: normal; font-weight: 500; font-display: swap; src: url("../fonts/DMSans-500.ttf") format("truetype"); }
+@font-face { font-family: "DM Sans"; font-style: normal; font-weight: 600; font-display: swap; src: url("../fonts/DMSans-600.ttf") format("truetype"); }
+@font-face { font-family: "DM Sans"; font-style: normal; font-weight: 700; font-display: swap; src: url("../fonts/DMSans-700.ttf") format("truetype"); }
+
+/* Sprite player (static/js/sprite-anim.js) */
+.kx-host {
+  position: relative;
+}
+
+.kx-sprite {
+  position: absolute;
+  z-index: 1;
+  display: none;
+  pointer-events: none;
+  background-repeat: no-repeat;
+}
+
+.kx-sprite.is-mask {
+  background-color: currentColor;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+.kx-sprite.is-playing {
+  display: block;
+}
+
+.kx-hidden {
+  visibility: hidden !important;
+}
+
+/* Login: hide the wordmark until its intro starts, so it never flashes in
+   before the animation. It reveals itself anyway if the script never runs. */
+.kx-intro > * {
+  visibility: hidden;
+  animation: kx-reveal 0s 2.5s forwards;
+}
+
+html[data-motion="off"] .kx-intro > * {
+  visibility: visible;
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion="on"]) .kx-intro > * {
+    visibility: visible;
+    animation: none;
+  }
+}
+
+@keyframes kx-reveal {
+  to { visibility: visible; }
+}

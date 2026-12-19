@@ -13,7 +13,8 @@ function getMd() {
 export function escapeHtml(str) {
   const span = document.createElement('span');
   span.textContent = str == null ? '' : String(str);
-  return span.innerHTML;
+  // Also escape quotes: callers put the result inside attribute values.
+  return span.innerHTML.replace(/"/g, '&quot;');
 }
 
 export function splitFrontmatter(markdown) {

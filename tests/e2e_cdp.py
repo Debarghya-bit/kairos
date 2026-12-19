@@ -200,6 +200,7 @@ def main():
           f.elements.username.value = 'e2e_user';
           f.elements.password.value = 'secure-pass-123';
           f.elements.confirm_password.value = 'secure-pass-123';
+          f.querySelector('input[name="gender"][value="male"]').checked = true;
           f.submit();
         })()""")
         time.sleep(1.0)
@@ -380,43 +381,6 @@ def main():
         assert analytics_check["total"] == "2" and analytics_check["completed"] == "1"
         assert analytics_check["efficiency"] == "50.0%"
         print("6b. Tasks & Analytics chart rendered:", analytics_check)
-
-        # 6c. Music modal SVG gramophone & sidebar mini-player check (with mocked search payload)
-        music_check = cdp.eval("""(async () => {
-          const sleep = ms => new Promise(r => setTimeout(r, ms));
-          const origFetch = window.fetch;
-          window.fetch = function(url, ...rest) {
-            if (String(url).startsWith('/api/music/search')) {
-              return Promise.resolve(new Response(JSON.stringify({
-                results: [{
-                  id: 'dQw4w9WgXcQ',
-                  title: 'Test Track',
-                  artist: 'Test Artist',
-                  album: 'Test Album',
-                  duration: '3:32',
-                  seconds: 212,
-                  thumb: ''
-                }]
-              }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
-            }
-            return origFetch.call(this, url, ...rest);
-          };
-          document.querySelector('[data-modal="music"]').click();
-          await sleep(100);
-          const q = document.querySelector('#music-query');
-          q.value = 'test';
-          document.querySelector('[data-music="search"]').click();
-          await sleep(200);
-          document.querySelector('[data-track="dQw4w9WgXcQ"]').click();
-          await sleep(100);
-          const hasSvg = !!document.querySelector('#gramophone-host svg.gramophone-svg');
-          const miniVisible = !document.querySelector('#sidebar-mini-player').hidden;
-          document.querySelector('#music-modal [data-action="close-modal"]').click();
-          window.fetch = origFetch;
-          return { hasSvg, miniVisible };
-        })()""")
-        assert music_check["hasSvg"] and music_check["miniVisible"]
-        print("6c. Music SVG gramophone & mini-player:", music_check)
 
         # 7. Responsive overflow check across 360, 768, 1280, 1920 on all views
         overflows = []

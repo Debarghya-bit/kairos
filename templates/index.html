@@ -1,25 +1,25 @@
 {% extends 'base.html' %}
-{% block title %}Routine{% endblock %}
-{% block meta %}<meta name="account-scope" content="{{ account_scope(current_user) }}">{% endblock %}
+{% block title %}Kairos{% endblock %}
+{% block meta %}<meta name="account-scope" content="{{ account_scope(current_user) }}">
+<meta name="user-gender" content="{{ gender }}">{% endblock %}
 {% block styles %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/layout.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/components.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/widgets.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/notes.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/resizable.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/notifications.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/features.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/sidebar-glass.css') }}">
+  {% if gender == 'female' %}<link rel="stylesheet" href="{{ url_for('static', filename='css/cycle.css') }}">{% endif %}
 {% endblock %}
 {% block body %}
 <div class="app-shell">
   <aside class="sidebar" id="app-sidebar" aria-label="Main navigation">
     <div class="sidebar-header">
-      <a class="wordmark" href="/" title="Routine">
-        <span class="wordmark-mark" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 32 32" fill="none">
-            <rect width="32" height="32" rx="9" fill="currentColor"/>
-            <circle cx="16" cy="16" r="6" fill="var(--on-accent)"/>
-          </svg>
-        </span>
-        <span class="wordmark-text">Routine</span>
+      <a class="wordmark" href="/" title="Kairos" data-anim-logo="logo-hover" data-anim-name="name-kairos">
+        <span class="wordmark-mark" aria-hidden="true">{% with size=26 %}{% include '_kairos_mark.html' %}{% endwith %}</span>
+        <span class="wordmark-text">Kairos</span>
       </a>
       <button type="button" class="keycap sidebar-mode-btn" id="sidebar-mode-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="sidebar-mode-menu" aria-label="Sidebar mode" title="Sidebar layout mode">
         <svg class="sidebar-mode-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -67,6 +67,15 @@
         </span>
         <span class="nav-text">Calendar</span>
       </button>
+      <button type="button" class="nav-item" data-view="habits" title="Habits">
+        <span class="nav-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="3"/>
+            <polyline points="8 12.5 11 15.5 16.5 9"/>
+          </svg>
+        </span>
+        <span class="nav-text">Habits</span>
+      </button>
       <button type="button" class="nav-item" data-view="analytics" title="Analytics">
         <span class="nav-icon" aria-hidden="true">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -77,6 +86,16 @@
         </span>
         <span class="nav-text">Analytics</span>
       </button>
+      {% if gender == 'female' %}
+      <button type="button" class="nav-item" data-view="cycle" title="Cycle tracker">
+        <span class="nav-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3c-3.5 4.5-6 7.8-6 11a6 6 0 0 0 12 0c0-3.2-2.5-6.5-6-11z"/>
+          </svg>
+        </span>
+        <span class="nav-text">Cycle</span>
+      </button>
+      {% endif %}
       <button type="button" class="nav-item mobile-only-nav" data-view="settings" title="Settings">
         <span class="nav-text">Settings</span>
       </button>
@@ -99,21 +118,19 @@
         </span>
         <span class="nav-text">Calculator</span>
       </button>
-      <button type="button" class="keycap tool-launch" data-modal="music" title="Music">
-        <span class="nav-icon" aria-hidden="true">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M9 18V5l11-2v13"/>
-            <circle cx="6.5" cy="18" r="2.5"/>
-            <circle cx="17.5" cy="16" r="2.5"/>
-          </svg>
-        </span>
-        <span class="nav-text">Music</span>
-      </button>
     </div>
 
-    <div id="sidebar-mini-player" class="mini-player" hidden></div>
-
     <div class="user-menu">
+      <button type="button" class="keycap tool-launch sidebar-notify-btn" data-action="toggle-notifications" title="Notifications" aria-haspopup="dialog" aria-expanded="false" aria-controls="notify-panel">
+        <span class="nav-icon" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+          </svg>
+          <span class="notify-badge" data-notify-badge hidden>0</span>
+        </span>
+        <span class="nav-text">Notifications</span>
+      </button>
       <button type="button" class="keycap tool-launch sidebar-settings-btn" data-view="settings" title="Settings">
         <span class="nav-icon" aria-hidden="true">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -190,7 +207,9 @@
       </div>
       <div class="top-actions">
         <button type="button" class="keycap header-pill mobile-only-tool" data-modal="calculator">Calculator</button>
-        <button type="button" class="keycap header-pill mobile-only-tool" data-modal="music">Music</button>
+        <button type="button" class="keycap header-pill mobile-only-tool" data-action="toggle-notifications" aria-controls="notify-panel">
+          Alerts <span class="notify-badge" data-notify-badge hidden>0</span>
+        </button>
         <button type="button" class="keycap header-pill" data-modal="clock" aria-label="Open clock">
           <time id="clock-display">--:--</time>
         </button>
@@ -239,9 +258,9 @@
         <article class="surface focus-card" data-resize-tab="hero-next">
           <div class="overview-hero-top">
             <p class="eyebrow">NEXT UP</p>
-            <span class="overview-badge is-accent" id="home-next-badge">READY</span>
+            <span class="overview-badge is-accent" id="home-next-badge" hidden></span>
           </div>
-          <h2 id="home-next-title">Make one task easier to start.</h2>
+          <h2 id="home-next-title">Nothing planned for today.</h2>
           <p class="overview-next-meta" id="home-next-meta">Loading your schedule and notes…</p>
           <div class="focus-actions" id="home-next-actions">
             <button type="button" class="keycap primary" data-view="tasks">Open calendar</button>
@@ -253,7 +272,7 @@
           <p class="eyebrow">QUICK CAPTURE</p>
           <h3>Add a task for today</h3>
           <form id="home-task-form" class="overview-quick-form">
-            <input id="home-task-input" maxlength="200" placeholder="What needs to get done today?" required aria-label="Task description">
+            <input id="home-task-input" maxlength="300" placeholder="e.g. Call mom tomorrow 6pm" required aria-label="Task description">
             <div class="overview-quick-row">
               <select id="home-task-priority" aria-label="Task priority">
                 <option value="Medium">Medium</option>
@@ -262,13 +281,13 @@
               </select>
               <button type="submit" class="keycap primary">Add task</button>
             </div>
+            <p class="quick-preview" id="home-quick-preview" aria-live="polite"></p>
           </form>
           <div class="overview-shortcut-row">
             <button type="button" class="keycap mini-keycap" data-home-action="daily-note">Daily note</button>
             <button type="button" class="keycap mini-keycap" data-home-action="new-note">+ Note</button>
             <button type="button" class="keycap mini-keycap" data-home-action="open-pomo">Pomodoro</button>
             <button type="button" class="keycap mini-keycap" data-modal="calculator">Calculator</button>
-            <button type="button" class="keycap mini-keycap" data-modal="music">Music</button>
           </div>
         </article>
 
@@ -348,6 +367,17 @@
           <div class="overview-tags-strip" id="home-tags-list" hidden></div>
         </article>
 
+        {% if gender == 'female' %}
+        <article class="surface overview-panel cycle-plan-panel" data-resize-tab="panel-cycle">
+          <div class="overview-panel-head">
+            <h3>Plan with your cycle</h3>
+            <button type="button" class="text-button overview-link" data-view="cycle">Cycle →</button>
+          </div>
+          <p class="cycle-plan-phase" id="home-cycle-phase">Log a period in the Cycle tab to see your phase here.</p>
+          <p class="cycle-plan-tip" id="home-cycle-tip"></p>
+        </article>
+        {% endif %}
+
         <article class="surface overview-panel" data-resize-tab="panel-tools">
           <div class="overview-panel-head">
             <div>
@@ -361,11 +391,6 @@
               <strong id="home-pomo-time">25:00</strong>
               <small id="home-pomo-status">Focus · Cycle 1/4</small>
               <small id="home-pomo-sessions">0 completed today</small>
-            </button>
-            <button type="button" class="overview-tool-tile" data-modal="music">
-              <span class="eyebrow">MUSIC</span>
-              <strong id="home-music-title">No track playing</strong>
-              <small id="home-music-artist">Search YouTube Music</small>
             </button>
           </div>
         </article>
@@ -392,6 +417,7 @@
           </div>
         </div>
         <div class="notes-header-actions notes-header-right">
+          <button type="button" class="keycap" data-modal="notes-guide" title="How to get the most out of Notes">Guide</button>
           <button type="button" class="keycap" id="notes-focus-toggle" data-action="toggle-focus-mode" aria-pressed="false" title="Focus mode (Esc to exit)">Focus</button>
           <button type="button" class="keycap primary" data-action="new-note">New note</button>
         </div>
@@ -707,7 +733,7 @@
             <div class="gcal-day-panel" data-resize-tab="cal-daylist">
               <div class="selected-date" id="selected-date"></div>
               <form id="task-form" class="task-form">
-                <input id="task-input" maxlength="200" placeholder="Quick add task" required aria-label="Task description">
+                <input id="task-input" maxlength="300" placeholder="e.g. Gym fri 7am !high every week" required aria-label="Task description" data-quick-preview="task-quick-preview">
                 <select id="task-priority" aria-label="Task priority">
                   <option value="Medium">Medium</option>
                   <option value="High">High</option>
@@ -715,12 +741,37 @@
                 </select>
                 <button type="submit" class="keycap primary">Add</button>
               </form>
+              <p class="quick-preview" id="task-quick-preview" aria-live="polite"></p>
               <ul id="task-list" class="task-list" aria-live="polite"></ul>
+              <p class="task-list-hint">Drag a task onto the Day or Week grid to give it a time.</p>
             </div>
           </aside>
 
           <div class="gcal-main" id="calendar-grid" data-resize-tab="cal-main"></div>
         </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-habits" aria-label="Habits">
+      <div class="habits-layout">
+        <article class="surface habits-card">
+          <div class="habits-head">
+            <div>
+              <h2>Habits</h2>
+              <p class="habits-summary" id="habits-summary"></p>
+            </div>
+            <form id="habit-form" class="habit-form">
+              <input maxlength="60" placeholder="New habit, e.g. Read 20 pages" required aria-label="Habit name">
+              <button type="submit" class="keycap primary">Add</button>
+            </form>
+          </div>
+          <p class="event-form-error" id="habit-error" hidden></p>
+          <div id="habits-root" class="habits-list" aria-live="polite"></div>
+        </article>
+        <article class="surface chart-panel habits-chart-card">
+          <h3>Share of habits done, last 30 days</h3>
+          <div class="chart-canvas-wrap"><canvas id="habits-chart" aria-label="Habit completion over the last 30 days"></canvas></div>
+        </article>
       </div>
     </section>
 
@@ -861,6 +912,18 @@
           </div>
         </article>
 
+        {% if gender == 'female' %}
+        <article class="surface chart-panel" data-resize-tab="chart-cycle">
+          <div class="chart-panel-head">
+            <div>
+              <h3>Tasks by cycle phase</h3>
+              <p class="chart-sub" id="cycle-chart-sub">Last 6 months. Bars: tasks done per day. Line: share of planned tasks finished.</p>
+            </div>
+          </div>
+          <div class="chart-canvas-wrap"><canvas id="cycle-phase-chart" aria-label="Tasks completed in each cycle phase"></canvas></div>
+        </article>
+        {% endif %}
+
         <article class="surface drilldown-card" id="analytics-drilldown" data-resize-tab="card-drilldown">
           <div class="drilldown-head">
             <div>
@@ -874,6 +937,25 @@
         </article>
       </div>
     </section>
+
+    {% if gender == 'female' %}
+    <section class="view" id="view-cycle" aria-label="Cycle tracker">
+      <div class="cycle-head">
+        <div>
+          <p class="eyebrow">CYCLE TRACKER</p>
+          <h2>Your cycle</h2>
+        </div>
+        <div class="cycle-head-actions">
+          <button type="button" class="keycap" data-cycle-action="log-today">Log today</button>
+          <button type="button" class="keycap primary" data-cycle-action="log-period">Log period</button>
+          <button type="button" class="keycap" data-cycle-action="settings">Cycle settings</button>
+        </div>
+      </div>
+      <div id="cycle-root" class="cycle-grid" aria-live="polite">
+        <p class="cycle-loading">Loading your cycle…</p>
+      </div>
+    </section>
+    {% endif %}
 
     <section class="view" id="view-settings" data-resize-folder-root="settings" data-resize-active="false">
       <div class="surface settings-toolbar">
@@ -989,19 +1071,61 @@
   <div id="calculator-root"></div>
 </dialog>
 
-<dialog id="music-modal" class="modal music-modal" aria-modal="true" aria-labelledby="music-title" data-resize-folder-root="music" data-resize-active="false">
+{% if gender == 'female' %}
+<dialog id="cycle-day-modal" class="modal cycle-day-modal" aria-modal="true" aria-labelledby="cycle-day-title">
   <header>
-    <h2 id="music-title">Music</h2>
-    <div class="modal-head-actions">
-      <button type="button" class="keycap layout-resize-btn" data-resize-folder="music" aria-pressed="false" title="Resize Music tabs">
-        <span data-resize-label>Resize</span>
-      </button>
-      <button type="button" class="keycap layout-reset-btn" data-resize-reset="music" hidden>Reset</button>
-      <button type="button" class="icon-button" data-action="close-modal" aria-label="Close">Close</button>
-    </div>
+    <h2 id="cycle-day-title">Log day</h2>
+    <button type="button" class="icon-button" data-action="close-modal" aria-label="Close">Close</button>
   </header>
-  <div id="music-root"></div>
+  <form id="cycle-day-form" class="cycle-day-form"></form>
 </dialog>
+
+<dialog id="cycle-period-modal" class="modal cycle-day-modal" aria-modal="true" aria-labelledby="cycle-period-title">
+  <header>
+    <h2 id="cycle-period-title">Log period</h2>
+    <button type="button" class="icon-button" data-action="close-modal" aria-label="Close">Close</button>
+  </header>
+  <form id="cycle-period-form" class="cycle-day-form"></form>
+</dialog>
+{% endif %}
+
+{% if not gender %}
+<dialog id="gender-modal" class="modal gender-modal" aria-modal="true" aria-labelledby="gender-title" data-required>
+  <form method="post" action="{{ url_for('auth.set_gender') }}" class="gender-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <p class="eyebrow">ONE MORE THING</p>
+    <h2 id="gender-title">Select your gender</h2>
+    <p class="gender-sub">Kairos now asks every account for this once. Choosing Female adds a private cycle tracker. You can change it later in Settings.</p>
+    <div class="gender-options">
+      <label class="gender-option"><input type="radio" name="gender" value="female" required><span>Female</span></label>
+      <label class="gender-option"><input type="radio" name="gender" value="male"><span>Male</span></label>
+    </div>
+    <button type="submit" class="keycap primary">Continue</button>
+  </form>
+</dialog>
+<script nonce="{{ csp_nonce() }}">
+  (() => {
+    const gate = document.getElementById('gender-modal');
+    gate.addEventListener('cancel', event => event.preventDefault());
+    gate.showModal();
+  })();
+</script>
+{% endif %}
+
+<div class="surface notify-panel" id="notify-panel" role="dialog" aria-label="Notifications" hidden>
+  <div class="notify-panel-head">
+    <div>
+      <p class="eyebrow">NOTIFICATIONS</p>
+      <h3>Today &amp; reminders</h3>
+    </div>
+    <div class="notify-panel-actions">
+      <button type="button" class="text-button" data-notify-action="read-all">Mark all read</button>
+      <button type="button" class="text-button" data-notify-action="clear">Clear</button>
+    </div>
+  </div>
+  <ul class="notify-list" id="notify-list" aria-live="polite"></ul>
+</div>
+<div class="notify-toasts" id="notify-toasts" aria-live="assertive"></div>
 
 <dialog id="event-modal" class="modal event-modal" aria-modal="true" aria-labelledby="event-modal-title">
   <header>
@@ -1028,10 +1152,24 @@
         </select>
       </label>
     </div>
-    <label class="event-all-day">
-      <input id="event-all-day" type="checkbox" checked>
-      <span>All day</span>
-    </label>
+    <div class="event-repeat-row">
+      <label class="event-all-day">
+        <input id="event-all-day" type="checkbox" checked>
+        <span>All day</span>
+      </label>
+      <label class="event-repeat">
+        <span class="sr-only">Repeat</span>
+        <select id="event-recurrence" aria-label="Repeat">
+          <option value="">Does not repeat</option>
+          <option value="daily">Every day</option>
+          <option value="weekdays">Every weekday</option>
+          <option value="weekly">Every week</option>
+          <option value="monthly">Every month</option>
+          <option value="yearly">Every year</option>
+        </select>
+      </label>
+    </div>
+    <p class="event-note-link" id="event-note-link" hidden>From a note. Change the text or date there: <button type="button" class="text-button" id="event-open-note">open note</button></p>
     <div class="event-row-2" id="event-time-row" hidden>
       <label class="event-field">
         <span class="eyebrow">Start time</span>
@@ -1054,6 +1192,16 @@
         <button type="button" class="event-swatch color-teal" data-event-color="teal" title="Teal" aria-label="Teal"></button>
       </div>
     </div>
+    <div class="event-field">
+      <span class="eyebrow">Notifications</span>
+      <ul class="event-reminders" id="event-reminders"></ul>
+      <button type="button" class="text-button event-add-reminder" id="event-add-reminder">+ Add notification</button>
+    </div>
+    <div class="event-field">
+      <span class="eyebrow">Subtasks <span id="event-subtask-count"></span></span>
+      <ul class="event-subtasks" id="event-subtasks"></ul>
+      <button type="button" class="text-button event-add-reminder" id="event-add-subtask">+ Add subtask</button>
+    </div>
     <label class="event-field">
       <span class="eyebrow">Description</span>
       <textarea id="event-description" rows="3" maxlength="1000" placeholder="Add notes or details"></textarea>
@@ -1072,7 +1220,74 @@
   </form>
 </dialog>
 
-<div id="youtube-host" aria-hidden="true"></div>
+<dialog id="notes-guide-modal" class="modal notes-guide-modal" aria-modal="true" aria-labelledby="notes-guide-title">
+  <header>
+    <h2 id="notes-guide-title">Getting the most out of Notes</h2>
+    <button type="button" class="icon-button" data-action="close-modal" aria-label="Close">Close</button>
+  </header>
+  <div class="notes-guide-body">
+    <section>
+      <h3>1. Start every day in the daily note</h3>
+      <p>Press <b>Today</b> to open a note named after today's date. Use it as your inbox: thoughts, meeting notes, ideas, tasks. You don't need to decide where anything belongs yet. Change what a new daily note starts with under <b>Commands → Edit daily note template</b>. <code>{{ '{{date}}' }}</code> is replaced with the date.</p>
+    </section>
+    <section>
+      <h3>2. Turn lines into calendar tasks</h3>
+      <p>A checkbox with a date becomes a real task on your calendar:</p>
+      <pre>- [ ] Call the dentist @2026-12-20 !high</pre>
+      <p>Type <code>@today</code> or <code>@tomorrow</code> followed by a space and the date is filled in for you. Ticking the box here ticks the task in the calendar, and the other way round. Change the text or date in the note, since the note is the source. Delete the line and the task goes away. Checkboxes without a date stay plain checklists.</p>
+    </section>
+    <section>
+      <h3>3. Link notes instead of filing them</h3>
+      <ul>
+        <li><code>[[Note title]]</code> links to a note. Type <code>[[</code> for suggestions.</li>
+        <li><code>[[Note#Heading]]</code> jumps to a section. <code>[[Note|text]]</code> shows different text.</li>
+        <li><code>![[Note]]</code> embeds another note inline.</li>
+        <li>You can link to a note before it exists. It shows as a faint node in the graph until you write it.</li>
+        <li>Renaming a note updates every link to it.</li>
+      </ul>
+    </section>
+    <section>
+      <h3>4. Let backlinks do the organising</h3>
+      <p>The right panel lists every note that links to the one you're reading. <b>Unlinked mentions</b> finds places where the title appears as plain text. Link them with one click. Over time a project note collects its meetings, ideas and decisions without you moving anything.</p>
+    </section>
+    <section>
+      <h3>5. Tags, aliases and properties</h3>
+      <p>Write <code>#tag</code> anywhere. Nested tags like <code>#project/routine</code> work too. A block at the very top of a note adds properties:</p>
+      <pre>---
+tags: [work, idea]
+aliases: [KA, Kairos app]
+---</pre>
+      <p>Aliases make <code>[[RT]]</code> open this note.</p>
+    </section>
+    <section>
+      <h3>6. Find anything fast</h3>
+      <ul>
+        <li><kbd>Ctrl</kbd>+<kbd>K</kbd> jumps to any note by title or alias.</li>
+        <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> opens every notes command.</li>
+        <li>Search accepts <code>tag:work</code>, <code>path:Projects</code>, <code>"exact phrase"</code> and <code>-word</code> to exclude.</li>
+        <li><b>Outline</b> in the right panel lists the headings of a long note. Pin the notes you open daily.</li>
+      </ul>
+    </section>
+    <section>
+      <h3>7. Use the graph to spot gaps</h3>
+      <p>Turn on <b>Local</b> to see only the current note's neighbours, up to 3 links away. Leave <b>Orphans</b> on to find notes nothing links to. Link them or delete them.</p>
+    </section>
+    <section>
+      <h3>8. Write comfortably</h3>
+      <p><kbd>Ctrl</kbd>+<kbd>B</kbd>/<kbd>I</kbd>/<kbd>L</kbd> for bold, italic and link. You can also use <code>==highlight==</code>, tables, footnotes <code>[^1]</code> and callouts like <code>&gt; [!tip] Title</code>. Switch between Source, Split and Reading, or press <b>Focus</b> to hide everything but the editor.</p>
+    </section>
+    <section>
+      <h3>A simple routine</h3>
+      <ol>
+        <li><b>During the day:</b> capture everything in the daily note.</li>
+        <li><b>End of day (5 min):</b> give dates to the checkboxes you'll act on so they reach the calendar. Copy anything worth keeping into a topic note and link it, e.g. <code>[[Project X]]</code>.</li>
+        <li><b>Per project:</b> one note with a <code>## Next actions</code> checklist using dates.</li>
+        <li><b>Weekly:</b> open the graph with Orphans on, tidy loose notes, and review anything tagged <code>#later</code>.</li>
+      </ol>
+      <p>Your notes are plain Markdown. <b>⋯ → Export</b> in the file list saves them all as a .zip, and Import brings .md or .zip files back in.</p>
+    </section>
+  </div>
+</dialog>
 
 <script defer src="{{ url_for('static', filename='vendor/chart/chart.umd.min.js') }}"></script>
 <script defer src="{{ url_for('static', filename='vendor/notes/purify.min.js') }}"></script>
