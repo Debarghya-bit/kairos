@@ -41,6 +41,11 @@ export function formatTime(ms, centis = false) {
   }`;
 }
 
+// Countdowns show whole seconds (rounded down), so the display next changes when the
+// remaining time crosses the next multiple of 1000 ms. Waking only then, instead of on
+// every animation frame, keeps a running timer at ~1 wake-up a second.
+const untilNextSecond = ms => (ms % 1000) + 1;
+
 export function initClock() {
   const $ = selector => document.querySelector(selector);
   const clockDisplay = $('#clock-display');
@@ -53,11 +58,11 @@ export function initClock() {
     timerEnd: 0,
     remaining: 300000,
     timerTotal: 300000,
-    timerFrame: 0,
-    timerBgInterval: 0,
+    timerTimeout: 0,
     swStart: 0,
     swElapsed: 0,
     swFrame: 0,
+    swRunning: false,
     laps: [],
   };
 
@@ -119,26 +124,24 @@ export function initClock() {
   setTimerFromInputs();
 
   modal.querySelector('.timer-inputs')?.addEventListener('input', () => {
-    if (!state.timerFrame) {
+    if (!state.timerTimeout) {
       setTimerFromInputs();
       timerToggle.textContent = 'Start';
     }
   });
 
   const stopTimerLoops = () => {
-    cancelAnimationFrame(state.timerFrame);
-    state.timerFrame = 0;
-    clearInterval(state.timerBgInterval);
-    state.timerBgInterval = 0;
+    clearTimeout(state.timerTimeout);
+    state.timerTimeout = 0;
   };
 
   const timerTick = () => {
-    state.timerFrame = 0;
+    state.timerTimeout = 0;
     if (!state.timerEnd) return;
     state.remaining = Math.max(0, state.timerEnd - performance.now());
     renderTimer(state.remaining);
     if (state.remaining > 0) {
-      if (!document.hidden) state.timerFrame = requestAnimationFrame(timerTick);
+      state.timerTimeout = setTimeout(timerTick, untilNextSecond(state.remaining));
     } else {
       stopTimerLoops();
       state.timerEnd = 0;
@@ -153,7 +156,7 @@ export function initClock() {
   };
 
   timerToggle?.addEventListener('click', async () => {
-    if (state.timerFrame || state.timerBgInterval) {
+    if (state.timerTimeout) {
       state.remaining = Math.max(0, state.timerEnd - performance.now());
       stopTimerLoops();
       state.timerEnd = 0;
@@ -168,23 +171,19 @@ export function initClock() {
     }
     state.timerEnd = performance.now() + state.remaining;
     timerToggle.textContent = 'Pause';
-    state.timerBgInterval = setInterval(() => {
-      if (state.timerEnd && !state.timerFrame) timerTick();
-    }, 500);
     timerTick();
   });
 
-  // A hidden page gets no animation frames. Drop the pending one so the 500 ms
-  // background interval (which only runs when no frame is pending) keeps the countdown
-  // going and fires the alarm on time while the window is minimised.
+  // Timers keep running while hidden; re-sync the display as soon as the page is back.
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      cancelAnimationFrame(state.timerFrame);
-      state.timerFrame = 0;
-      cancelAnimationFrame(pomo.frame);
-      pomo.frame = 0;
-    } else if (state.timerEnd && !state.timerFrame) {
+    if (document.hidden) return;
+    if (state.timerEnd) {
+      stopTimerLoops();
       timerTick();
+    }
+    if (pomo.endAt) {
+      stopPomoLoops();
+      pomoTick();
     }
   });
 
@@ -206,13 +205,20 @@ export function initClock() {
   };
 
   const swTick = () => {
+    state.swFrame = 0;
+    if (!state.swRunning) return;
     renderStopwatch(state.swElapsed + (performance.now() - state.swStart));
-    state.swFrame = requestAnimationFrame(swTick);
+    // Nobody can see the stopwatch while the dialog is closed: stop drawing until it opens.
+    if (modal.open) state.swFrame = requestAnimationFrame(swTick);
   };
+  new MutationObserver(() => {
+    if (modal.open && state.swRunning && !state.swFrame) swTick();
+  }).observe(modal, { attributes: true, attributeFilter: ['open'] });
 
   swToggle?.addEventListener('click', () => {
-    if (state.swFrame) {
+    if (state.swRunning) {
       state.swElapsed += performance.now() - state.swStart;
+      state.swRunning = false;
       cancelAnimationFrame(state.swFrame);
       state.swFrame = 0;
       swToggle.textContent = 'Resume';
@@ -224,13 +230,14 @@ export function initClock() {
         sound: false,
       });
       state.swStart = performance.now();
+      state.swRunning = true;
       state.swFrame = requestAnimationFrame(swTick);
       swToggle.textContent = 'Pause';
     }
   });
 
   swLap?.addEventListener('click', () => {
-    const total = state.swFrame
+    const total = state.swRunning
       ? state.swElapsed + (performance.now() - state.swStart)
       : state.swElapsed;
     if (total <= 0) return;
@@ -246,6 +253,7 @@ export function initClock() {
   });
 
   swReset?.addEventListener('click', () => {
+    state.swRunning = false;
     cancelAnimationFrame(state.swFrame);
     state.swFrame = 0;
     state.swElapsed = 0;
@@ -298,8 +306,7 @@ export function initClock() {
     totalMs: 25 * 60000,
     remainingMs: 25 * 60000,
     endAt: 0,
-    frame: 0,
-    bgInterval: 0,
+    timeout: 0,
   };
 
   const savePomoPrefs = () => {
@@ -334,7 +341,7 @@ export function initClock() {
   let lastDispatchedSec = -1;
   const emitPomoState = (force = false) => {
     const sec = Math.ceil(pomo.remainingMs / 1000);
-    const running = Boolean(pomo.frame || pomo.bgInterval);
+    const running = Boolean(pomo.timeout);
     if (!force && running && sec === lastDispatchedSec) return;
     lastDispatchedSec = sec;
     document.dispatchEvent(
@@ -366,8 +373,8 @@ export function initClock() {
         pomoRing.style.strokeDashoffset = offset;
       }
     }
-    // While counting down the ring is updated every frame; its CSS easing would only
-    // make it lag a quarter-second behind and restart on every frame.
+    // While counting down the ring moves once a second; .is-running eases each step
+    // over that second so it still turns smoothly.
     pomoPane?.classList.toggle('is-running', Boolean(pomo.endAt));
     if (renderedPhase !== pomo.phase) {
       renderedPhase = pomo.phase;
@@ -380,10 +387,8 @@ export function initClock() {
   };
 
   const stopPomoLoops = () => {
-    cancelAnimationFrame(pomo.frame);
-    pomo.frame = 0;
-    clearInterval(pomo.bgInterval);
-    pomo.bgInterval = 0;
+    clearTimeout(pomo.timeout);
+    pomo.timeout = 0;
   };
 
   const setPomoPhase = (phase, stopRunning = true) => {
@@ -413,14 +418,15 @@ export function initClock() {
   };
 
   const pomoTick = () => {
-    pomo.frame = 0;
+    pomo.timeout = 0;
     if (!pomo.endAt) return;
     pomo.remainingMs = Math.max(0, pomo.endAt - performance.now());
-    renderPomo();
     if (pomo.remainingMs > 0) {
-      if (!document.hidden) pomo.frame = requestAnimationFrame(pomoTick);
+      pomo.timeout = setTimeout(pomoTick, untilNextSecond(pomo.remainingMs));
+      renderPomo();
       return;
     }
+    renderPomo();
     stopPomoLoops();
     pomo.endAt = 0;
     const finishedLabel = phaseLabel(pomo.phase);
@@ -439,15 +445,12 @@ export function initClock() {
     if (pomo.auto) {
       pomo.endAt = performance.now() + pomo.remainingMs;
       if (pomoToggle) pomoToggle.textContent = 'Pause';
-      pomo.bgInterval = setInterval(() => {
-        if (pomo.endAt && !pomo.frame) pomoTick();
-      }, 500);
       pomoTick();
     }
   };
 
   pomoToggle?.addEventListener('click', () => {
-    if (pomo.frame || pomo.bgInterval) {
+    if (pomo.timeout) {
       pomo.remainingMs = Math.max(0, pomo.endAt - performance.now());
       stopPomoLoops();
       pomo.endAt = 0;
@@ -464,14 +467,7 @@ export function initClock() {
     }
     pomo.endAt = performance.now() + pomo.remainingMs;
     pomoToggle.textContent = 'Pause';
-    pomo.bgInterval = setInterval(() => {
-      if (pomo.endAt && !pomo.frame) pomoTick();
-    }, 500);
     pomoTick();
-  });
-
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && pomo.endAt && !pomo.frame) pomoTick();
   });
 
   pomoSkip?.addEventListener('click', () => {
@@ -492,7 +488,7 @@ export function initClock() {
     pomo.short = Math.max(1, Math.min(60, Number(pomoShortIn?.value) || 5));
     pomo.long = Math.max(1, Math.min(90, Number(pomoLongIn?.value) || 15));
     savePomoPrefs();
-    if (!pomo.frame && !pomo.bgInterval) {
+    if (!pomo.timeout) {
       pomo.totalMs = phaseDurationMs(pomo.phase);
       pomo.remainingMs = pomo.totalMs;
       renderPomo();
@@ -511,7 +507,7 @@ export function initClock() {
     if (pomoShortIn) pomoShortIn.value = String(pomo.short);
     if (pomoLongIn) pomoLongIn.value = String(pomo.long);
     if (pomoAutoEl) pomoAutoEl.checked = pomo.auto;
-    if (!pomo.frame && !pomo.bgInterval) {
+    if (!pomo.timeout) {
       pomo.totalMs = phaseDurationMs(pomo.phase);
       pomo.remainingMs = pomo.totalMs;
       renderPomo(true);

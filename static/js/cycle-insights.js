@@ -1,6 +1,7 @@
 import { api } from './api.js';
 import { cssVars } from './analytics.js';
 import { isMotionEnabled } from './prefs.js';
+import { chartReady } from './vendor-loader.js';
 
 const PHASES = ['menstrual', 'follicular', 'ovulatory', 'luteal'];
 const LABEL = { menstrual: 'Menstrual', follicular: 'Follicular', ovulatory: 'Ovulation', luteal: 'Luteal' };
@@ -46,7 +47,9 @@ export function initCycleInsights() {
 
   const renderChart = data => {
     const canvas = document.querySelector('#cycle-phase-chart');
-    if (!canvas || typeof window.Chart !== 'function' || !data) return;
+    // The chart sits in Analytics; opening that view refreshes and draws it.
+    if (!canvas || !data || !document.querySelector('#view-analytics.is-active')) return;
+    if (!chartReady(() => renderChart(data))) return;
     const sub = document.querySelector('#cycle-chart-sub');
     if (!data.has_data && sub) sub.textContent = 'Log your periods in the Cycle tab to compare phases.';
     const v = cssVars();

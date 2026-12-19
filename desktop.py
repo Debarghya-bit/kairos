@@ -2,6 +2,7 @@
 
 import argparse
 import ctypes
+import gc
 import logging
 import os
 import sys
@@ -18,6 +19,8 @@ from desktop_backdrop import BackdropController, DesktopApi
 
 PREFERRED_PORT = 52140
 PORT_SCAN_LIMIT = 20
+# One person uses the app at a time; 4 worker threads are plenty and use less memory.
+SERVER_THREADS = 4
 # Kept from before the rename so an old Routine.exe and Kairos.exe never run on the same data at once.
 MUTEX_NAME = "Local\\RoutineProductivityAppSingleInstance"
 APP_TITLE = "Kairos"
@@ -25,8 +28,13 @@ WINDOW_BACKGROUND = "#f5efe6"
 # Keep timers (Pomodoro, countdown, reminders) on time while the window is minimised
 # or covered: Chromium otherwise throttles background timers to once a minute.
 # This env var replaces pywebview's own arguments, so it repeats its overscroll flag.
+# The network service runs inside the WebView2 browser process instead of a process
+# of its own: the window only ever talks to 127.0.0.1, so it needs no isolation, and
+# it saves a process and its memory. (Do not add --in-process-gpu: WebView2 then
+# falls back to software drawing, and the glass effects cost far more CPU.)
 WEBVIEW2_ARGS = (
     "--disable-features=ElasticOverscroll "
+    "--enable-features=NetworkServiceInProcess2 "
     "--disable-background-timer-throttling "
     "--disable-renderer-backgrounding "
     "--disable-backgrounding-occluded-windows"
@@ -89,10 +97,10 @@ def _start_server(flask_app, preferred: int = PREFERRED_PORT):
     """Bind Waitress directly on a deterministic localhost port (or fallback)."""
     for candidate in range(preferred, preferred + PORT_SCAN_LIMIT):
         try:
-            return create_server(flask_app, host="127.0.0.1", port=candidate, threads=8)
+            return create_server(flask_app, host="127.0.0.1", port=candidate, threads=SERVER_THREADS)
         except OSError:
             continue
-    return create_server(flask_app, host="127.0.0.1", port=0, threads=8)
+    return create_server(flask_app, host="127.0.0.1", port=0, threads=SERVER_THREADS)
 
 
 def _resource_path(rel_path: str) -> Path:
@@ -102,40 +110,24 @@ def _resource_path(rel_path: str) -> Path:
 
 
 def _run_browser_fallback(url: str, logger: logging.Logger) -> None:
-    """Open the system browser and show a minimal controller window to shut down cleanly."""
+    """Open the system browser and keep the server alive until the user quits.
+
+    A native message box stands in for a controller window, so the build needs no
+    GUI toolkit (Tcl/Tk alone added several MB to every start-up).
+    """
     webbrowser.open(url)
-    try:
-        import tkinter as tk
-
-        root = tk.Tk()
-        root.title(APP_TITLE)
-        root.resizable(False, False)
-        root.geometry("360x145")
-
-        frame = tk.Frame(root, padx=18, pady=16)
-        frame.pack(fill="both", expand=True)
-
-        tk.Label(
-            frame,
-            text="Kairos is running in your web browser.",
-            font=("Segoe UI", 10, "bold"),
-        ).pack(anchor="w")
-        tk.Label(
-            frame,
-            text="Keep this window open while using Kairos.",
-            font=("Segoe UI", 9),
-            pady=6,
-        ).pack(anchor="w")
-
-        btns = tk.Frame(frame)
-        btns.pack(fill="x", pady=(8, 0))
-        tk.Button(btns, text="Open Browser", command=lambda: webbrowser.open(url), width=14).pack(side="left")
-        tk.Button(btns, text="Quit Kairos", command=root.destroy, width=14).pack(side="right")
-
-        root.mainloop()
-    except Exception:
-        logger.exception("Browser fallback UI failed; keeping process alive until Ctrl+C.")
+    if os.name != "nt":
+        logger.info("Running in the browser at %s; press Ctrl+C to quit.", url)
         threading.Event().wait()
+        return
+    message = (
+        f"Kairos is running in your web browser at {url}\n\n"
+        "Keep this box open while you use Kairos.\n\n"
+        "Yes: open the browser again\nNo: quit Kairos"
+    )
+    MB_YESNO, MB_ICONINFORMATION, MB_SETFOREGROUND, IDYES = 0x4, 0x40, 0x10000, 6
+    while ctypes.windll.user32.MessageBoxW(None, message, APP_TITLE, MB_YESNO | MB_ICONINFORMATION | MB_SETFOREGROUND) == IDYES:
+        webbrowser.open(url)
 
 
 def _run_webview(url: str, storage_dir: Path, icon_path: Path, logger: logging.Logger) -> bool:
@@ -216,9 +208,13 @@ def main(argv=None) -> int:
         flask_app = create_app()
         preferred = 0 if args.smoke_test else PREFERRED_PORT
         if preferred == 0:
-            server = create_server(flask_app, host="127.0.0.1", port=0, threads=8)
+            server = create_server(flask_app, host="127.0.0.1", port=0, threads=SERVER_THREADS)
         else:
             server = _start_server(flask_app, preferred)
+        # Everything imported so far lives until exit: move it out of the garbage
+        # collector's reach so later collections only scan objects made at run time.
+        gc.collect()
+        gc.freeze()
         actual_port = int(server.effective_port)
         url = f"http://127.0.0.1:{actual_port}"
 

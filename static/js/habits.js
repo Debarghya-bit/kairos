@@ -2,6 +2,7 @@ import { api } from './api.js';
 import { cssVars } from './analytics.js';
 import { isMotionEnabled } from './prefs.js';
 import { localDateString } from './tasks.js';
+import { chartReady } from './vendor-loader.js';
 
 const DAYS_SHOWN = 7;
 const CHART_DAYS = 30;
@@ -41,7 +42,8 @@ export function initHabits() {
 
   const renderChart = () => {
     const canvas = document.querySelector('#habits-chart');
-    if (!canvas || typeof window.Chart !== 'function') return;
+    // Only draw while the Habits view is showing; opening it reloads and draws.
+    if (!canvas || !document.querySelector('#view-habits.is-active') || !chartReady(renderChart)) return;
     const end = today();
     const labels = [];
     const values = [];

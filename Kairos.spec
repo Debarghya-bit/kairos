@@ -31,7 +31,6 @@ hiddenimports = [
     "app.notes.search",
     "sqlalchemy.dialects.sqlite",
     "waitress",
-    "tkinter",
 ]
 
 for pkg in ("webview", "pythonnet", "clr_loader", "sqlcipher3"):
@@ -99,6 +98,17 @@ a = Analysis(
         "PIL",
         "openai",
         "customtkinter",
+        # Standard-library parts the app never uses (tkinter alone brings Tcl/Tk).
+        "tkinter",
+        "_tkinter",
+        "unittest",
+        "doctest",
+        "pydoc",
+        "idlelib",
+        "turtle",
+        "turtledemo",
+        "lib2to3",
+        "test",
         "webview.platforms.android",
         "webview.platforms.cocoa",
         "webview.platforms.gtk",
@@ -106,7 +116,8 @@ a = Analysis(
         *BUILD_ONLY_MODULES,
     ],
     noarchive=False,
-    optimize=0,
+    # Bytecode without docstrings and asserts: smaller and a little less memory.
+    optimize=2,
 )
 a.datas = [x for x in a.datas if _keep(x)]
 a.binaries = [x for x in a.binaries if _keep(x)]

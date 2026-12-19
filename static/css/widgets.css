@@ -181,7 +181,8 @@ body.has-modal .modal-backdrop {
 }
 
 .pomo-pane.is-running .pomo-ring-progress {
-  transition: stroke 0.2s ease;
+  /* The countdown updates once a second; ease each step over that second. */
+  transition: stroke-dashoffset 1s linear, stroke 0.2s ease;
 }
 
 .pomo-pane[data-phase="short"] .pomo-ring-progress,

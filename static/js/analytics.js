@@ -3,6 +3,7 @@ import { accountKey } from './account-storage.js';
 import { api } from './api.js';
 import { isMotionEnabled } from './prefs.js';
 import { localDateString } from './tasks.js';
+import { chartReady } from './vendor-loader.js';
 
 let mainChart = null;
 let priorityChart = null;
@@ -305,7 +306,7 @@ function render(data, animate) {
 
 function renderMainChart(data, animated) {
   const ctx = document.querySelector('#analytics-chart');
-  if (!ctx || typeof window.Chart !== 'function') return;
+  if (!ctx || !chartReady(() => renderMainChart(data, animated))) return;
   const v = cssVars();
   if (mainChart) {
     mainChart.destroy();
@@ -424,7 +425,7 @@ function renderMainChart(data, animated) {
 
 function renderPriorityChart(data, animated) {
   const ctx = document.querySelector('#priority-chart');
-  if (!ctx || typeof window.Chart !== 'function') return;
+  if (!ctx || !chartReady(() => renderPriorityChart(data, animated))) return;
   const v = cssVars();
   if (priorityChart) {
     priorityChart.destroy();
@@ -479,7 +480,7 @@ function renderPriorityLegend(data) {
 
 function renderHoursChart(data, animated) {
   const ctx = document.querySelector('#hours-chart');
-  if (!ctx || typeof window.Chart !== 'function') return;
+  if (!ctx || !chartReady(() => renderHoursChart(data, animated))) return;
   const v = cssVars();
   if (hoursChart) {
     hoursChart.destroy();

@@ -41,6 +41,18 @@ It runs as a desktop app (`Kairos.exe`) or as a local web app in your browser.
 - **Hardened requests.** CSRF protection, a strict Content Security Policy with a nonce for each page, rate limiting on sensitive routes, and no caching of signed-in pages.
 - **Multiple accounts.** Several people can use the same install, each with separate data.
 
+## Performance
+
+Kairos is built to stay light while it sits open all day:
+
+- **Single small executable.** `Kairos.exe` is about 18 MB. Python bytecode is built without docstrings and asserts, and unused parts of the standard library (Tcl/Tk, unittest, pydoc and others) are left out.
+- **Fewer background processes.** WebView2's network service runs inside its browser process instead of a process of its own. GPU drawing stays on, so the glass effects are not drawn on the CPU.
+- **Lean server.** The local Waitress server runs 4 worker threads, and objects created at start-up are frozen out of Python's garbage collector.
+- **Timers wake once a second.** The timer and Pomodoro update only when the shown second changes, not on every screen refresh. The stopwatch only draws while the clock window is open. The clock stops ticking while the window is hidden.
+- **Charts load on demand.** Chart.js (about 200 KB) loads the first time you open Habits, Analytics or Cycle, and charts are drawn only for the view on screen.
+
+If WebView2 is not available, Kairos opens in your default browser and shows a small message box. Keep it open while you use the app, and choose **No** to quit.
+
 ## Getting started
 
 Requirements: Windows 10 or 11 and Python 3.13.
@@ -73,7 +85,7 @@ python -m venv .venv-build
 .\build_exe.ps1
 ```
 
-The single-file executable is written to `release\Kairos.exe`. To check that a build works without touching real data:
+The single-file executable (about 18 MB) is written to `release\Kairos.exe`. PyInstaller's intermediate files go to `%TEMP%\kairos-pyinstaller-work`, so `release\` only ever holds the exe. Run the script without redirecting its output: PowerShell treats PyInstaller's log on stderr as an error when it is redirected. To check that a build works without touching real data:
 
 ```powershell
 $env:KAIROS_DATA_DIR = "$env:TEMP\kairos-smoke"; .\release\Kairos.exe --smoke-test
@@ -113,6 +125,8 @@ pip install -r requirements-dev.txt
 python -m pytest -q --ignore=tests/e2e_cdp.py
 ```
 
+`tests/e2e_cdp.py` is a helper for driving the live app window over the Chrome DevTools Protocol, not a test file.
+
 `tests/check_contrast.py` checks that every theme and accent combination meets WCAG AA contrast:
 
 ```powershell
@@ -135,10 +149,13 @@ app/                Flask backend
   stats.py          analytics API
   backup.py         encrypted backup and restore
   notes/            notes API: links, tags, search, graph, import/export
-static/             CSS, JavaScript modules, vendored libraries
+static/             CSS, JavaScript modules, vendored libraries, fonts
+  js/vendor-loader.js loads Chart.js the first time a chart is drawn
+  anim/             pre-rendered logo and wordmark animations
 templates/          Jinja templates
 tests/              pytest suite and browser end-to-end helpers
 desktop.py          desktop launcher (waitress + pywebview)
+desktop_backdrop.py Windows 11 acrylic glass behind the window
 run.py              development server
 tools/kairos_anim/  manim scenes that render the logo and wordmark animations
 Kairos.spec         PyInstaller build definition

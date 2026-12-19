@@ -3,6 +3,7 @@ import { api } from './api.js';
 import { closeOpenModal, openModal } from './modal.js';
 import { notify } from './notifications.js';
 import { localDateString } from './tasks.js';
+import { chartReady } from './vendor-loader.js';
 
 const PHASES = ['menstrual', 'follicular', 'ovulatory', 'luteal'];
 const FLOWS = [['', 'None'], ['spotting', 'Spotting'], ['light', 'Light'], ['medium', 'Medium'], ['heavy', 'Heavy']];
@@ -339,8 +340,9 @@ const hLinesPlugin = {
 };
 
 function renderCharts(s) {
+  if (!document.querySelector('#view-cycle.is-active')) return;
+  if (!chartReady(() => renderCharts(s))) return;
   const Chart = window.Chart;
-  if (!Chart || !document.querySelector('#view-cycle.is-active')) return;
   destroyCharts();
   const ink = cssVar('--ink');
   const muted = cssVar('--muted');
