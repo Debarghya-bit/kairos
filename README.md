@@ -4,6 +4,8 @@ Kairos is a personal productivity app for Windows that runs entirely on your own
 
 It runs as a desktop app (`Kairos.exe`) or as a local web app in your browser.
 
+To just use it, download [`release/Kairos.exe`](release/Kairos.exe) and run it. Nothing needs to be installed except Microsoft Edge WebView2, which comes with Windows 10 and 11.
+
 ## Features
 
 **Calendar and tasks**

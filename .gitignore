@@ -28,8 +28,10 @@ media/
 # --- Build output ---------------------------------------------------------
 build/
 dist/
-release/
 *.exe
+# The finished desktop build is published with the source; nothing else in release/ is.
+release/*
+!release/Kairos.exe
 
 # --- Python ---------------------------------------------------------------
 __pycache__/
