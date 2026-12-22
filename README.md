@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="release/Kairos.exe">Download</a> ·
+  <a href="https://github.com/Debarghya-bit/kairos/releases">Download</a> ·
   <a href="#features">Features</a> ·
   <a href="#security-and-privacy">Security</a> ·
   <a href="#development">Development</a>
@@ -31,7 +31,7 @@ Kairos runs entirely on your own computer. Your data is stored in an encrypted l
 
 ## Installation
 
-1. Download [`Kairos.exe`](release/Kairos.exe) (about 18 MB).
+1. Download `Kairos.exe` (about 18 MB) from the [Releases page](https://github.com/Debarghya-bit/kairos/releases).
 2. Run it. There is no installer.
 3. Create an account. It exists only on your computer.
 
@@ -69,7 +69,14 @@ Kairos runs entirely on your own computer. Your data is stored in an encrypted l
 
 - Clock, timer, stopwatch and Pomodoro timer
 - Calculator with standard, scientific, programmer and BMI modes
+- Website blocker with an optional timer, which you can stop at any time
 - Themes, accent colours and glass effects
+
+### Website blocker
+
+Blocking covers the listed sites and their subdomains in browsers that follow the Windows proxy setting, which Chrome, Edge, Brave and Firefox do by default. It changes one per-user Windows setting, **Use setup script**, and needs no administrator rights. Kairos restores the previous value when you stop blocking, log out or close the app. If Kairos crashes, sites open again at once and a small helper process restores the setting.
+
+It does not start if Windows is already using a proxy. VPNs and Tor windows can bypass it, and a page the browser has already saved may still appear.
 
 > [!NOTE]
 > Cycle predictions and BMI results are general estimates, not medical advice.
@@ -195,6 +202,7 @@ app/                  Flask backend
   cycle.py            Cycle tracker
   stats.py            Analytics API
   backup.py           Encrypted backup and restore
+  blocker.py          Website blocker API
   notes/              Notes API: links, tags, search, graph, import and export
 static/               Styles, scripts, fonts, animations and vendored libraries
 templates/            Jinja templates
@@ -202,6 +210,7 @@ tests/                Test suite
 tools/kairos_anim/    Animation source
 desktop.py            Desktop launcher
 desktop_backdrop.py   Windows 11 acrylic window effect
+site_blocker.py       Website blocking through the Windows proxy setting
 run.py                Development server
 Kairos.spec           PyInstaller configuration
 build_exe.ps1         Build script

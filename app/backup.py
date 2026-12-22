@@ -37,7 +37,8 @@ def collect(user_id):
     return {
         "version": VERSION,
         "exported_at": datetime.now(timezone.utc).isoformat(),
-        "settings": {"cycle_len": user.cycle_len, "period_len": user.period_len},
+        "settings": {"cycle_len": user.cycle_len, "period_len": user.period_len,
+                     "blocked_sites": user.blocked_sites.split()},
         "folders": [{"id": f.id, "name": f.name, "parent_id": f.parent_id} for f in folders],
         "notes": [
             {"id": n.id, "title": n.title, "content": n.content, "folder_id": n.folder_id, "pinned": bool(n.pinned),
@@ -111,6 +112,7 @@ def _list(data, key):
 
 def restore(user, data):
     """Replace the user's data with the backup's. Validates everything before deleting anything."""
+    from .blocker import clean_sites
     from .cycle import FLOWS, MOODS, SYMPTOMS
     from .tasks import _payload
 
@@ -210,6 +212,8 @@ def restore(user, data):
     for key, low, high in (("cycle_len", 15, 90), ("period_len", 1, 15)):
         value = settings.get(key)
         setattr(user, key, value if isinstance(value, int) and low <= value <= high else None)
+    if "blocked_sites" in settings:  # absent from backups made before the website blocker
+        user.blocked_sites = "\n".join(clean_sites(settings["blocked_sites"]))
     return {"tasks": len(tasks), "notes": len(notes), "habits": len(habits)}
 
 

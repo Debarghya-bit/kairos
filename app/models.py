@@ -14,6 +14,8 @@ class User(UserMixin, db.Model):
     # Typical lengths the user entered for the cycle tracker (used until history exists).
     cycle_len = db.Column(db.Integer, nullable=True)
     period_len = db.Column(db.Integer, nullable=True)
+    # Website blocker list, one domain per line.
+    blocked_sites = db.Column(db.Text, default="", server_default="", nullable=False)
 
 
 class Note(db.Model):

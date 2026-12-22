@@ -117,6 +117,15 @@
         </span>
         <span class="nav-text">Calculator</span>
       </button>
+      <button type="button" class="keycap tool-launch" data-modal="blocker" title="Website blocker">
+        <span class="nav-icon" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"/>
+            <line x1="5.7" y1="5.7" x2="18.3" y2="18.3"/>
+          </svg>
+        </span>
+        <span class="nav-text">Website blocker</span>
+      </button>
     </div>
 
     <div class="user-menu">
@@ -205,6 +214,7 @@
       </div>
       <div class="top-actions">
         <button type="button" class="keycap header-pill mobile-only-tool" data-modal="calculator">Calculator</button>
+        <button type="button" class="keycap header-pill mobile-only-tool" data-modal="blocker">Website blocker</button>
         <button type="button" class="keycap header-pill mobile-only-tool" data-action="toggle-notifications" aria-controls="notify-panel">
           Alerts <span class="notify-badge" data-notify-badge hidden>0</span>
         </button>
@@ -1052,6 +1062,36 @@
     </div>
   </header>
   <div id="calculator-root"></div>
+</dialog>
+
+<dialog id="blocker-modal" class="modal event-modal" aria-modal="true" aria-labelledby="blocker-title">
+  <header>
+    <h2 id="blocker-title">Website blocker</h2>
+    <button type="button" class="icon-button" data-action="close-modal" aria-label="Close">Close</button>
+  </header>
+  <form id="blocker-form" class="event-form">
+    <fieldset class="event-form blocker-fields">
+      <label class="event-field">Websites to block, one per line
+        <textarea id="blocker-sites" rows="6" spellcheck="false" placeholder="youtube.com&#10;instagram.com"></textarea>
+      </label>
+      <label class="event-field">Minutes (leave empty to block until you stop it)
+        <input id="blocker-minutes" type="number" min="1" max="1440" step="1">
+      </label>
+      <div class="presets">
+        <button type="button" class="keycap" data-block-minutes="25">25m</button>
+        <button type="button" class="keycap" data-block-minutes="60">1h</button>
+        <button type="button" class="keycap" data-block-minutes="120">2h</button>
+        <button type="button" class="keycap" data-block-minutes="">No timer</button>
+      </div>
+    </fieldset>
+    <p class="event-form-error" id="blocker-error" role="alert" hidden></p>
+    <div class="event-modal-actions">
+      <strong id="blocker-status">Blocking is off</strong>
+      <button type="submit" class="keycap primary" id="blocker-start">Start blocking</button>
+      <button type="button" class="keycap primary" id="blocker-stop" hidden>Stop blocking</button>
+    </div>
+    <small>Works in browsers that follow the Windows proxy setting. Blocking ends when you stop it, log out or close Kairos.</small>
+  </form>
 </dialog>
 
 {% if gender == 'female' %}

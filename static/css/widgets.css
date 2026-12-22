@@ -136,6 +136,21 @@ body.has-modal .modal-backdrop {
   background: var(--well);
 }
 
+/* Website blocker */
+.blocker-fields {
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+.blocker-fields:disabled {
+  opacity: 0.6;
+}
+
+#blocker-status {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
 /* Pomodoro */
 .pomo-phases {
   display: flex;

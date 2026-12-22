@@ -6,6 +6,8 @@ from pathlib import Path
 from flask import Flask
 from sqlalchemy import text
 
+import site_blocker
+
 from .extensions import csrf, db, limiter, login_manager
 
 
@@ -158,6 +160,7 @@ def create_app(test_config=None):
 
     from .auth import bp as auth_bp
     from .backup import bp as backup_bp
+    from .blocker import bp as blocker_bp, restore_file
     from .cycle import bp as cycle_bp
     from .habits import bp as habits_bp
     from .notes import bp as notes_bp, migrate_notes_schema
@@ -171,6 +174,13 @@ def create_app(test_config=None):
     app.register_blueprint(cycle_bp)
     app.register_blueprint(habits_bp)
     app.register_blueprint(backup_bp)
+    app.register_blueprint(blocker_bp)
+
+    # A block that outlived the last run (power cut, or its helper was killed too).
+    try:
+        site_blocker.restore(restore_file(app))
+    except OSError:
+        app.logger.exception("Could not undo an old website block")
 
     with app.app_context():
         if db_key is not None:
@@ -223,6 +233,7 @@ def _migrate_task_columns():
         ("gender", 'ALTER TABLE "user" ADD COLUMN gender VARCHAR(10)'),
         ("cycle_len", 'ALTER TABLE "user" ADD COLUMN cycle_len INTEGER'),
         ("period_len", 'ALTER TABLE "user" ADD COLUMN period_len INTEGER'),
+        ("blocked_sites", 'ALTER TABLE "user" ADD COLUMN blocked_sites TEXT NOT NULL DEFAULT \'\''),
     ]:
         if user_columns and col_name not in user_columns:
             db.session.execute(text(ddl))

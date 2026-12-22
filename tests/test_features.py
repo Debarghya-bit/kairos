@@ -123,7 +123,14 @@ def test_phase_productivity():
 
 
 def test_backup_roundtrip():
-    _, client = client_for(gender="female")
+    app, client = client_for(gender="female")
+
+    def set_blocked(value):
+        with app.app_context():
+            User.query.one().blocked_sites = value
+            db.session.commit()
+
+    set_blocked("youtube.com\nreddit.com")
     client.post("/api/notes", json={"title": "A", "content": "see [[B]]\n- [ ] Ship @2026-12-20"})
     client.post("/api/notes", json={"title": "B", "content": "#tag"})
     client.post("/api/tasks", json={"content": "Solo", "date": "2026-12-19"})
@@ -137,6 +144,7 @@ def test_backup_roundtrip():
     assert wrong.status_code == 400 and "Wrong password" in wrong.get_json()["error"]
 
     client.post("/api/tasks", json={"content": "after backup", "date": "2026-12-19"})
+    set_blocked("other.com")
     resp = client.post("/api/backup/restore", data={"password": "backup-pass", "file": (io.BytesIO(blob), "b.routine-backup")})
     assert resp.status_code == 200, resp.get_json()
     tasks = client.get("/api/tasks?start=2026-12-01&end=2026-12-31").get_json()
@@ -144,6 +152,7 @@ def test_backup_roundtrip():
     assert sorted(n["title"] for n in client.get("/api/notes").get_json()) == ["A", "B", "Welcome"]
     assert [h["name"] for h in client.get("/api/habits").get_json()] == ["Walk"]
     assert client.get("/api/cycle").get_json()["summary"]["has_data"]
+    assert client.get("/api/blocker").get_json()["sites"] == ["youtube.com", "reddit.com"]
     assert client.get("/api/tags").get_json()
 
 

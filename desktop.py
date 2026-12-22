@@ -1,9 +1,17 @@
+import sys
+
+import site_blocker
+
+if __name__ == "__main__" and sys.argv[1:2] == [site_blocker.GUARD_ARG]:
+    # The website blocker's crash helper: runs before the imports below to stay small.
+    site_blocker.guard(*sys.argv[2:4])
+    raise SystemExit
+
 import argparse
 import ctypes
 import gc
 import logging
 import os
-import sys
 import threading
 import urllib.request
 import webbrowser

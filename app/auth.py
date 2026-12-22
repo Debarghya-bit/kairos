@@ -4,6 +4,8 @@ from flask import Blueprint, flash, jsonify, make_response, redirect, render_tem
 from flask_login import current_user, login_required
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import site_blocker
+
 from .extensions import db, json_body, limiter, login_manager
 from .models import Note, User
 from .security import (
@@ -265,6 +267,7 @@ def change_password():
 @bp.route("/logout", methods=["POST"])
 def logout():
     # Works even if the session already expired, so the button never errors.
+    site_blocker.stop()  # nobody is left signed in to press Stop
     end_session()
     return redirect(url_for("auth.login"))
 
