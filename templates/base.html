@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="clay" data-accent="tangerine" data-motion="on" data-glass="off" data-depth="4">
+<html lang="en" data-theme="clay" data-accent="tangerine" data-motion="on" data-glass="off" data-depth="0">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,18 +10,20 @@
   <script nonce="{{ csp_nonce() }}">
     (() => {
       try {
-        const defaults = { theme: 'clay', accent: 'tangerine', motion: 'on', glass: 'off', glassBackdrop: 'ambient', transparencyEnabled: false, transparency: 24, depth: 4 };
+        const defaults = { theme: 'clay', accent: 'tangerine', motion: 'on', glass: 'off', glassBackdrop: 'ambient', transparencyEnabled: false, transparency: 24, depth: 0 };
         const raw = JSON.parse(localStorage.getItem('routine.prefs') || '{}');
         const p = { ...defaults, ...raw };
         if (raw.transparency !== undefined && raw.transparencyEnabled === undefined) {
           p.transparencyEnabled = Number(raw.transparency) > 0;
         }
+        // 4px was the old default, not a choice; see getPrefs() in static/js/prefs.js.
+        if (raw.look !== 2 && raw.depth === 4) p.depth = 0;
         if (raw.glass === undefined) p.glass = p.transparencyEnabled ? 'frosted' : 'off';
         const glass = ['frosted', 'clear'].includes(p.glass) ? p.glass : 'off';
         const intensity = Math.min(60, Math.max(0, Number(p.transparency) || 0));
         const alpha = glass === 'off' ? 0 : intensity;
         const rawDepth = Number(p.depth);
-        const depth = Math.min(4, Math.max(0, Number.isFinite(rawDepth) ? rawDepth : 4));
+        const depth = Math.min(4, Math.max(0, Number.isFinite(rawDepth) ? rawDepth : 0));
         const h = document.documentElement;
         h.dataset.theme = p.theme;
         h.dataset.accent = String(p.accent || 'tangerine').startsWith('#') ? 'custom' : p.accent;
@@ -60,9 +62,6 @@
       } catch (_) {}
     })();
   </script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/kairos-anim.css') }}">

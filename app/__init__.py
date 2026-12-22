@@ -209,6 +209,7 @@ def _migrate_task_columns():
         ("color", "ALTER TABLE task ADD COLUMN color VARCHAR(20) NOT NULL DEFAULT ''"),
         ("reminders", "ALTER TABLE task ADD COLUMN reminders TEXT NOT NULL DEFAULT '[]'"),
         ("recurrence", "ALTER TABLE task ADD COLUMN recurrence VARCHAR(10) NOT NULL DEFAULT ''"),
+        ("repeat_day", "ALTER TABLE task ADD COLUMN repeat_day INTEGER"),
         ("subtasks", "ALTER TABLE task ADD COLUMN subtasks TEXT NOT NULL DEFAULT '[]'"),
         ("note_id", "ALTER TABLE task ADD COLUMN note_id INTEGER REFERENCES note(id) ON DELETE SET NULL"),
     ]

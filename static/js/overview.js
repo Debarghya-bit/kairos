@@ -167,7 +167,7 @@ export function initOverview() {
       highEl.classList.toggle('is-alert', highTotal > 0);
     }
     if (highSubEl) {
-      if (highTotal === 0) highSubEl.textContent = 'All high-priority clear';
+      if (highTotal === 0) highSubEl.textContent = 'None open';
       else if (highOverdue > 0) highSubEl.textContent = `${highPendingToday} today · ${highOverdue} overdue`;
       else highSubEl.textContent = 'Due today';
     }
@@ -182,8 +182,8 @@ export function initOverview() {
 
     if (homeCompleted) homeCompleted.textContent = String(cards.completed);
     if (homeTotal) homeTotal.textContent = String(cards.total);
-    if (weekEff) weekEff.textContent = `${cards.efficiency}% efficiency · ${cards.pending} pending`;
-    if (streakEl) streakEl.textContent = `${summary.streak}d`;
+    if (weekEff) weekEff.textContent = `${cards.efficiency}% done · ${cards.pending} pending`;
+    if (streakEl) streakEl.textContent = `${summary.streak} day${summary.streak === 1 ? '' : 's'}`;
     if (focusSubEl) focusSubEl.textContent = `${summary.scheduled_hours}h scheduled · Best ${summary.best_streak}d`;
   };
 
@@ -197,10 +197,10 @@ export function initOverview() {
 
     if (!next) {
       const todayCount = state.tasks.filter(t => t.date === today).length;
-      badgeEl.textContent = 'DONE';
+      badgeEl.textContent = 'Done';
       badgeEl.className = 'overview-badge is-success';
       badgeEl.hidden = !todayCount;
-      titleEl.textContent = todayCount ? 'Today’s list is done.' : 'Nothing planned for today.';
+      titleEl.textContent = todayCount ? 'Today’s list is done' : 'Nothing planned for today';
       metaEl.textContent = todayCount
         ? 'Plan tomorrow, or write a few lines in your daily note.'
         : 'Add a task below or open the calendar.';
@@ -216,15 +216,14 @@ export function initOverview() {
     const isOverdue = kind === 'overdue';
     badgeEl.hidden = false;
     badgeEl.textContent = isOverdue
-      ? `OVERDUE · ${formatDayLabel(task.date, today).toUpperCase()}`
-      : `${task.priority.toUpperCase()} · ${formatTimeRange(task).toUpperCase()}`;
+      ? 'Overdue'
+      : `${task.priority} priority`;
     badgeEl.className = `overview-badge ${isOverdue || task.priority === 'High' ? 'is-danger' : 'is-accent'}`;
     titleEl.textContent = task.content;
 
     const parts = [];
     if (!task.all_day && task.start_time) parts.push(formatTimeRange(task));
     else parts.push(formatDayLabel(task.date, today));
-    parts.push(`${task.priority} priority`);
     if (task.description) parts.push(task.description.trim().slice(0, 90));
     metaEl.textContent = parts.join(' · ');
 
@@ -313,8 +312,7 @@ export function initOverview() {
 
     const upcoming = state.tasks
       .filter(t => t.date && t.date > today && !t.completed)
-      .sort((a, b) => a.date.localeCompare(b.date) || priorityRank(a.priority) - priorityRank(b.priority))
-      .slice(0, 8);
+      .sort((a, b) => a.date.localeCompare(b.date) || priorityRank(a.priority) - priorityRank(b.priority));
 
     if (badgeEl) {
       badgeEl.textContent = `${overdue.length} overdue · ${upcoming.length} upcoming`;
@@ -332,7 +330,7 @@ export function initOverview() {
       return;
     }
 
-    upcomingList.innerHTML = upcoming.map(t => renderTaskRow(t, today, { showDate: true })).join('');
+    upcomingList.innerHTML = upcoming.slice(0, 8).map(t => renderTaskRow(t, today, { showDate: true })).join('');
   };
 
   const renderMomentum = today => {
@@ -353,7 +351,7 @@ export function initOverview() {
       labelEl.textContent =
         todayDone >= goal
           ? `Daily goal reached (${todayDone} done)`
-          : `${goal - todayDone} more to hit daily target`;
+          : `${goal - todayDone} more to reach your goal`;
     }
 
     const barsEl = $('#home-mini-bars');
@@ -437,7 +435,7 @@ export function initOverview() {
             <li class="overview-note-row">
               <button type="button" class="overview-note-btn" data-home-open-note="${note.id}">
                 <span class="overview-note-title-wrap">
-                  ${note.pinned ? '<span class="overview-pin" title="Pinned">PIN</span>' : ''}
+                  ${note.pinned ? '<span class="overview-pin" >Pinned</span>' : ''}
                   <span class="overview-note-title">${escapeHtml(note.title || 'Untitled note')}</span>
                 </span>
                 <span class="overview-note-meta">

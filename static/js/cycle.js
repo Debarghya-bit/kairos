@@ -121,7 +121,7 @@ function heroCard(s) {
     <div class="cycle-ring-wrap">
       ${ringSvg(s)}
       <div class="cycle-ring-center">
-        <span class="eyebrow">CYCLE DAY</span>
+        <span class="eyebrow">Cycle day</span>
         <strong>${s.cycle_day}</strong>
         <span class="cycle-phase-pill phase-${s.phase}">${PHASE_INFO[s.phase].name}</span>
       </div>
@@ -149,7 +149,7 @@ function statsCard(s) {
     ['Cycles tracked', String(s.cycles_tracked)],
   ];
   return `<article class="surface cycle-card cycle-stats">
-    <p class="eyebrow">YOUR NUMBERS</p>
+    <h3>Your numbers</h3>
     <dl>${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
     ${s.regularity ? `<p class="cycle-reg reg-${s.regularity}"><strong>${s.regularity[0].toUpperCase()}${s.regularity.slice(1)}.</strong> ${escapeHtml(s.regularity_text)}</p>`
       : `<p class="cycle-muted">${escapeHtml(s.regularity_text)}</p>`}
@@ -160,7 +160,7 @@ function statsCard(s) {
 
 function phasesCard(s) {
   return `<article class="surface cycle-card cycle-phases">
-    <p class="eyebrow">THE FOUR PHASES</p>
+    <h3>The four phases</h3>
     <div class="cycle-phase-strip" aria-hidden="true">
       ${PHASES.map(p => {
         const [a, b] = s.phase_ranges[p];
@@ -209,7 +209,7 @@ function calendarCard(s) {
   const weekdays = Array.from({ length: 7 }, (_, i) => new Date(2026, 1, i + 1).toLocaleDateString(undefined, { weekday: 'narrow' }));
   return `<article class="surface cycle-card cycle-calendar">
     <div class="cycle-card-head">
-      <p class="eyebrow">CALENDAR</p>
+      <h3>Calendar</h3>
       <div class="cycle-cal-nav">
         <button type="button" class="icon-button" data-cycle-month="-1" aria-label="Previous month">‹</button>
         <strong>${first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</strong>
@@ -231,7 +231,7 @@ function calendarCard(s) {
 
 function chartCard(id, title, sub, extra = '') {
   return `<article class="surface cycle-card cycle-chart-card">
-    <p class="eyebrow">${title}</p>
+    <h3>${title}</h3>
     <p class="cycle-muted">${sub}</p>
     <div class="cycle-chart-box"><canvas id="${id}" aria-label="${title}"></canvas></div>
     ${extra}
@@ -240,7 +240,7 @@ function chartCard(id, title, sub, extra = '') {
 
 function aboutCard() {
   return `<article class="surface cycle-card cycle-about">
-    <p class="eyebrow">HOW PREDICTIONS WORK</p>
+    <h3>How predictions work</h3>
     <p>Kairos averages your last 6 cycles. Ovulation is placed 13 days before the next period, because the luteal phase is the steadiest part of the cycle (about 12–14 days in a study of 600,000+ cycles), and the fertile window is the 5 days before ovulation plus ovulation day, with a day of buffer.</p>
     <p>These are calendar estimates. Ovulation timing varies even in regular cycles, so do not rely on them for birth control or conception; ovulation tests or basal body temperature are more accurate.</p>
     <p><strong>See a clinician if</strong> your periods come less than 24 or more than 38 days apart, last more than 8 days, vary by more than 20 days, stop for 3 months, are very heavy (soaking a pad or tampon every hour), or pain stops you from daily life.</p>
@@ -251,7 +251,6 @@ function aboutCard() {
 function onboardingCard() {
   const today = localDateString();
   return `<article class="surface cycle-card cycle-onboard">
-    <p class="eyebrow">GET STARTED</p>
     <h3>When did your last period start?</h3>
     <p class="cycle-muted">Predictions improve with every period you log. Until then Kairos uses the typical lengths below.</p>
     <form id="cycle-onboard-form" class="cycle-form-grid">
@@ -443,8 +442,7 @@ function render() {
     return;
   }
   if (s.stale || !s.cycle_day) {
-    root.innerHTML = `<article class="surface cycle-card cycle-onboard"><p class="eyebrow">WELCOME BACK</p>
-      <h3>No period logged for over 3 months</h3>
+    root.innerHTML = `<article class="surface cycle-card cycle-onboard"><h3>No period logged for over 3 months</h3>
       <p class="cycle-muted">Log your latest period to restart predictions. If periods stopped and you are not pregnant, on hormonal birth control or near menopause, check in with a clinician.</p>
       <button type="button" class="keycap primary" data-cycle-action="log-period">Log period</button></article>`
       + calendarCard(s) + aboutCard();
@@ -453,15 +451,15 @@ function render() {
   root.innerHTML = [
     heroCard(s),
     statsCard(s),
-    chartCard('cycle-hormone-chart', 'HORMONES THROUGH YOUR CYCLE', `Typical relative levels scaled to your ${s.avg_cycle}-day cycle (illustrative, not measured).`),
+    chartCard('cycle-hormone-chart', 'Hormones through your cycle', `Typical relative levels scaled to your ${s.avg_cycle}-day cycle (illustrative, not measured).`),
     calendarCard(s),
     phasesCard(s),
     s.history.length
-      ? chartCard('cycle-history-chart', 'CYCLE HISTORY', 'Cycle and period length per cycle. Dashed lines mark the typical 24–38 day range.')
-      : '<article class="surface cycle-card"><p class="eyebrow">CYCLE HISTORY</p><p class="cycle-muted">Log your next period to see cycle-length history.</p></article>',
+      ? chartCard('cycle-history-chart', 'Cycle history', 'Cycle and period length per cycle. Dashed lines mark the typical 24–38 day range.')
+      : '<article class="surface cycle-card"><h3>Cycle history</h3><p class="cycle-muted">Log your next period to see cycle-length history.</p></article>',
     Object.keys(s.symptom_stats || {}).length
-      ? chartCard('cycle-symptom-chart', 'SYMPTOM PATTERNS', 'How often each logged symptom fell in each phase.')
-      : '<article class="surface cycle-card"><p class="eyebrow">SYMPTOM PATTERNS</p><p class="cycle-muted">Log symptoms on a few days to see which phase they cluster in.</p></article>',
+      ? chartCard('cycle-symptom-chart', 'Symptom patterns', 'How often each logged symptom fell in each phase.')
+      : '<article class="surface cycle-card"><h3>Symptom patterns</h3><p class="cycle-muted">Log symptoms on a few days to see which phase they cluster in.</p></article>',
     aboutCard(),
   ].join('');
   requestAnimationFrame(() => renderCharts(s));

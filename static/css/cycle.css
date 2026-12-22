@@ -17,7 +17,7 @@
 
 .cycle-head h2 {
   margin: 2px 0 0;
-  font: 600 1.7rem / 1.15 var(--display);
+  font: 600 1.7rem / 1.15 var(--font);
 }
 
 .cycle-head-actions,
@@ -58,8 +58,9 @@
   grid-column: span 5;
 }
 
-.cycle-card .eyebrow {
+.cycle-card h3 {
   margin: 0 0 var(--space-2);
+  font-size: 1rem;
 }
 
 .cycle-muted {
@@ -105,15 +106,15 @@
 }
 
 .cycle-ring-center strong {
-  font: 600 2.6rem / 1 var(--display);
+  font: 600 2.6rem / 1 var(--font);
 }
 
 .cycle-phase-pill {
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: 6px;
   color: #fff;
   font-size: 0.78rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .phase-menstrual { background: var(--phase-menstrual); }
@@ -123,7 +124,7 @@
 
 .cycle-hero-text h3 {
   margin: 0 0 var(--space-2);
-  font: 600 1.5rem / 1.2 var(--display);
+  font: 600 1.5rem / 1.2 var(--font);
 }
 
 .cycle-hero-text p {
@@ -145,7 +146,7 @@
 
 .cycle-stats dd {
   margin: 0;
-  font: 600 1.35rem / 1.2 var(--display);
+  font: 600 1.35rem / 1.2 var(--font);
 }
 
 .cycle-reg {
@@ -175,13 +176,12 @@
   position: relative;
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--phase) 10%, var(--surface));
-  border-top: 4px solid var(--phase);
+  border: 1px solid var(--line);
   font-size: 0.86rem;
 }
 
 .cycle-phase.is-current {
-  outline: 2px solid var(--phase);
+  border-color: var(--phase);
 }
 
 .cycle-phase header {
@@ -194,6 +194,16 @@
 .cycle-phase h4 {
   margin: 0;
   font-size: 1rem;
+}
+
+.cycle-phase h4::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--phase);
 }
 
 .cycle-phase header span {
@@ -209,11 +219,11 @@
   display: inline-block;
   margin-top: 6px;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 6px;
   background: var(--phase);
   color: #fff;
   font-size: 0.72rem;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 /* Charts */
@@ -297,7 +307,7 @@
 }
 
 .cycle-cal-day.is-today {
-  font-weight: 800;
+  font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -360,10 +370,10 @@
 }
 
 .cycle-form-grid input {
-  border: 0;
+  border: 1px solid var(--field-line);
   border-radius: 8px;
   padding: 10px 12px;
-  background: var(--well);
+  background: var(--surface);
   color: var(--ink);
   font: inherit;
 }
@@ -406,7 +416,7 @@
 .cycle-chip span {
   display: inline-block;
   padding: 6px 12px;
-  border-radius: 999px;
+  border-radius: 6px;
   background: var(--well);
   color: var(--ink);
   font-size: 0.84rem;

@@ -26,7 +26,7 @@ _REPEAT = [
 ]
 _EVERY_DAY = re.compile(rf"\bevery\s+{_DAY_RE}\b", re.I)
 _TIME = r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?"
-_TIME_RE = re.compile(rf"(?:\bat\s+)?\b{_TIME}(?:\s*(?:-|–|to)\s*{_TIME})?(?=\s|$)", re.I)
+_TIME_RE = re.compile(rf"(?:\bat\s+)?\b{_TIME}(?:\s*(?:-|–|to)\s*{_TIME})?(?=\s|$|[,;](?!\d))", re.I)
 
 
 def _weekday(token):
@@ -38,14 +38,17 @@ def _next_weekday(today, wd):
     return today + timedelta(days=(wd - today.weekday()) % 7)
 
 
-def add_months(d, months):
+def add_months(d, months, day=None):
     month = d.month - 1 + months
     year, month = d.year + month // 12, month % 12 + 1
-    return date(year, month, min(d.day, calendar.monthrange(year, month)[1]))
+    return date(year, month, min(day or d.day, calendar.monthrange(year, month)[1]))
 
 
-def next_occurrence(rule, d):
-    """The date after `d` on which a task repeating by `rule` falls again."""
+def next_occurrence(rule, d, day=None):
+    """The date after `d` on which a task repeating by `rule` falls again.
+
+    `day` is the day of the month the series started on, so Jan 31 -> Feb 28 -> Mar 31.
+    """
     if rule == "daily":
         return d + timedelta(days=1)
     if rule == "weekdays":
@@ -56,9 +59,9 @@ def next_occurrence(rule, d):
     if rule == "weekly":
         return d + timedelta(days=7)
     if rule == "monthly":
-        return add_months(d, 1)
+        return add_months(d, 1, day)
     if rule == "yearly":
-        return add_months(d, 12)
+        return add_months(d, 12, day)
     raise ValueError(rule)
 
 
@@ -87,6 +90,11 @@ def _take_time(text):
         if start is not None and bare_at and int(h1) <= 6:
             start += 12 * 60  # "at 5" means 5 pm
         end = _clock(h2, m2, ap2, ap1) if h2 else None
+        if start is not None and end is not None and end <= start:
+            if (ap2 or "").lower() == "pm" and not ap1:
+                start = _clock(h1, m1, "am")  # "11-1pm" starts in the morning
+            elif not ap2 and end < 12 * 60:
+                end += 12 * 60  # "at 5-7", "11am-1", "10:30-1" end in the afternoon
         if start is None or (h2 and (end is None or end <= start)):
             continue
         return start, end, text[: match.start()] + " " + text[match.end():]
@@ -155,7 +163,7 @@ def parse_quick(text, today):
     if due is None:
         due, rest = _take_date(rest, today)
 
-    content = re.sub(r"\s+", " ", rest).strip(" ,") or text.strip()
+    content = re.sub(r"\s+([,;])", r"\1", re.sub(r"\s+", " ", rest)).strip(" ,;") or text.strip()
     result = {"content": content[:200], "priority": priority, "recurrence": recurrence,
               "date": due.isoformat() if due else None, "start_time": None, "end_time": None}
     if start is not None:

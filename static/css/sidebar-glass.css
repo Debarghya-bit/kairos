@@ -1,5 +1,5 @@
 /*
- * Sidebar options on hover: the option lifts a little and turns into a small
+ * Sidebar options on hover, when a glass material is on: the option lifts a little and turns into a small
  * pane of glass, after Apple's hover treatment (visionOS / macOS). That means
  * a translucent fill, a bright top rim, a soft drop shadow, and a specular
  * highlight that follows the pointer (static/js/sprite-anim.js sets
@@ -38,8 +38,8 @@ html[data-theme="graphite"] .sidebar {
   }
 }
 
-.sidebar .nav-item,
-.sidebar .tool-launch:not(.primary) {
+html:not([data-glass="off"]) .sidebar .nav-item,
+html:not([data-glass="off"]) .sidebar .tool-launch:not(.primary) {
   position: relative;
   isolation: isolate;
   transform: scale(1);
@@ -51,8 +51,8 @@ html[data-theme="graphite"] .sidebar {
 }
 
 /* Specular highlight: a soft light under the pointer plus a faint top sheen. */
-.sidebar .nav-item::before,
-.sidebar .tool-launch:not(.primary)::before {
+html:not([data-glass="off"]) .sidebar .nav-item::before,
+html:not([data-glass="off"]) .sidebar .tool-launch:not(.primary)::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -67,8 +67,8 @@ html[data-theme="graphite"] .sidebar {
 }
 
 @media (hover: hover) {
-  .sidebar .nav-item:hover,
-  .sidebar .tool-launch:not(.primary):hover {
+  html:not([data-glass="off"]) .sidebar .nav-item:hover,
+  html:not([data-glass="off"]) .sidebar .tool-launch:not(.primary):hover {
     z-index: 1;
     transform: scale(1.045);
     background: var(--opt-glass-fill);
@@ -82,21 +82,21 @@ html[data-theme="graphite"] .sidebar {
       var(--opt-glass-shadow);
   }
 
-  .sidebar .nav-item:hover::before,
-  .sidebar .tool-launch:not(.primary):hover::before {
+  html:not([data-glass="off"]) .sidebar .nav-item:hover::before,
+  html:not([data-glass="off"]) .sidebar .tool-launch:not(.primary):hover::before {
     opacity: 1;
   }
 
   /* Icon-only sidebar: the small square tiles lift a touch more, like a dock. */
-  html[data-sidebar-expanded="false"] .sidebar .nav-item:hover,
-  html[data-sidebar-expanded="false"] .sidebar .tool-launch:not(.primary):hover {
+  html[data-sidebar-expanded="false"]:not([data-glass="off"]) .sidebar .nav-item:hover,
+  html[data-sidebar-expanded="false"]:not([data-glass="off"]) .sidebar .tool-launch:not(.primary):hover {
     transform: scale(1.1);
   }
 }
 
 /* Pressing settles the glass back down. */
-.sidebar .nav-item:active,
-.sidebar .tool-launch:not(.primary):active {
+html:not([data-glass="off"]) .sidebar .nav-item:active,
+html:not([data-glass="off"]) .sidebar .tool-launch:not(.primary):active {
   transform: scale(1.01);
   transition-duration: 0.12s;
 }

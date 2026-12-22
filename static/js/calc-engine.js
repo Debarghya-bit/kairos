@@ -54,7 +54,7 @@ export function evaluate(expression, { angle = 'DEG', ans = 0 } = {}) {
       } else {
         value = val(primary());
       }
-      if (['sin', 'cos', 'tan', 'sinh', 'cosh', 'tanh'].includes(token)) {
+      if (['sin', 'cos', 'tan'].includes(token)) {
         value = radians(value);
       }
       if (token === 'tan' && Math.abs(Math.cos(value)) < 1e-12) {
@@ -64,7 +64,7 @@ export function evaluate(expression, { angle = 'DEG', ans = 0 } = {}) {
       if (!Number.isFinite(result)) {
         throw new CalcError(token === 'tan' ? 'Undefined' : 'Invalid input');
       }
-      if (['asin', 'acos', 'atan', 'asinh', 'acosh', 'atanh'].includes(token)) {
+      if (['asin', 'acos', 'atan'].includes(token)) {
         return snap(degrees(result));
       }
       return snap(result);

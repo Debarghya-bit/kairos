@@ -1,11 +1,18 @@
 """Recurring tasks, subtasks, quick add, note tasks, habits, cycle productivity, backup."""
 
 import io
+import shutil
+import subprocess
 import time
 from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
 
 from app.cycle import phase_productivity
+from app.extensions import db
 from app.habits import streaks
+from app.models import Task, User
 from app.note_tasks import LINE_RE
 from app.quickadd import next_occurrence, parse_quick
 from tests.test_backend import make_app, signup
@@ -140,3 +147,94 @@ def test_backup_roundtrip():
     assert [h["name"] for h in client.get("/api/habits").get_json()] == ["Walk"]
     assert client.get("/api/cycle").get_json()["summary"]["has_data"]
     assert client.get("/api/tags").get_json()
+
+
+def test_quick_add_time_ranges_and_commas():
+    def times(text):
+        p = parse_quick(text, FRI)
+        return p["content"], p["start_time"], p["end_time"]
+
+    assert times("Lunch 11-1pm") == ("Lunch", "11:00", "13:00")
+    assert times("Gym at 5-7") == ("Gym", "17:00", "19:00")
+    assert times("Class 11am-1") == ("Class", "11:00", "13:00")
+    assert times("Call mom 5pm, bring cake") == ("Call mom, bring cake", "17:00", "18:00")
+    assert times("Look at 1,000 rows") == ("Look at 1,000 rows", None, None)
+
+
+def test_monthly_task_returns_to_its_day_after_a_short_month():
+    _, client = client_for()
+    client.post("/api/tasks", json={"content": "Rent", "date": "2026-01-31", "recurrence": "monthly"})
+
+    def complete_open():
+        tasks = client.get("/api/tasks?start=2026-01-01&end=2026-12-31").get_json()
+        (task,) = [t for t in tasks if not t["completed"]]
+        client.patch(f"/api/tasks/{task['id']}", json={"completed": True})
+        return task
+
+    assert [complete_open()["date"] for _ in range(4)] == ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"]
+    # Moving a copy by hand starts the series again from the new day.
+    tasks = client.get("/api/tasks?start=2026-05-01&end=2026-05-31").get_json()
+    client.patch(f"/api/tasks/{tasks[0]['id']}", json={"date": "2026-05-10"})
+    assert [complete_open()["date"] for _ in range(2)] == ["2026-05-10", "2026-06-10"]
+
+
+def test_calendar_edits_reach_the_note():
+    _, client = client_for()
+    note = client.post("/api/notes", json={"title": "Plan", "content": "- [ ] Call dentist @2026-12-20 !high\n- [ ] Pay @2026-12-21"}).get_json()
+
+    def content():
+        return client.get(f"/api/notes/{note['id']}").get_json()["content"].split("\n")
+
+    def tasks():
+        return client.get("/api/tasks?start=2026-12-01&end=2026-12-31").get_json()
+
+    task_id = tasks()[0]["id"]
+    client.patch(f"/api/tasks/{task_id}", json={"date": "2026-12-24"})
+    assert content()[0] == "- [ ] Call dentist @2026-12-24 !high"
+    edited = client.patch(f"/api/tasks/{task_id}", json={"content": "Call the dentist", "priority": "Low", "completed": True}).get_json()
+    assert edited["id"] == task_id and content()[0] == "- [x] Call the dentist @2026-12-24 !low"
+    # Saving the note again keeps the same task instead of bringing the old one back.
+    client.patch(f"/api/notes/{note['id']}", json={"content": "\n".join(content())})
+    assert sorted((t["id"] == task_id, t["content"]) for t in tasks()) == [(False, "Pay"), (True, "Call the dentist")]
+    # A title that reads as note syntax must not crash the request.
+    assert client.patch(f"/api/tasks/{task_id}", json={"content": "Ring @2026-12-25 !high"}).status_code == 200
+    client.delete(f"/api/tasks/{task_id}")
+    assert content()[0] == "- [x] Ring" and [t["content"] for t in tasks()] == ["Pay"]
+
+
+def test_backup_restores_undated_tasks_and_gender_rejects_bad_json():
+    app, client = client_for()
+    with app.app_context():
+        db.session.add(Task(content="Old", user_id=User.query.first().id))
+        db.session.commit()
+    blob = client.post("/api/backup/export", json={"password": "backup-pass"}).data
+    resp = client.post("/api/backup/restore", data={"password": "backup-pass", "file": (io.BytesIO(blob), "b.kairos-backup")})
+    assert resp.status_code == 200, resp.get_json()
+    with app.app_context():
+        assert Task.query.one().due_date is None
+    for body in (["female"], {"gender": ["female"]}):
+        assert client.post("/profile/gender", json=body).status_code == 400
+
+
+def test_frontend_logic():
+    """Plain-logic checks of the JS modules; the full UI run is tests/e2e_cdp.py."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    script = """
+      globalThis.document = { querySelector: () => null, documentElement: { dataset: {} } };
+      globalThis.localStorage = { getItem: () => null };
+      const { evaluate } = await import('./static/js/calc-engine.js');
+      const near = (a, b) => { if (Math.abs(a - b) > 1e-9) throw new Error(`${a} != ${b}`); };
+      near(evaluate('sinh(1)', { angle: 'DEG' }), 1.1752011936);
+      near(evaluate('atanh(0.5)', { angle: 'DEG' }), 0.5493061443);
+      near(evaluate('sin(30)', { angle: 'DEG' }), 0.5);
+      const { lateNewReminders } = await import('./static/js/notifications.js');
+      const task = (id, start_time) => ({ id, date: '2026-12-18', start_time, all_day: false, reminders: [0] });
+      const now = new Date('2026-12-18T15:00:00').getTime();
+      const late = lateNewReminders([task(1, '09:00')], [task(1, '09:00'), task(2, '09:00'), task(3, '15:00')], now);
+      if (late.length !== 1 || !late[0].startsWith('2|')) throw new Error(JSON.stringify(late));
+    """
+    root = Path(__file__).resolve().parents[1]
+    run = subprocess.run([node, "--input-type=module", "-e", script], cwd=root, capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stderr

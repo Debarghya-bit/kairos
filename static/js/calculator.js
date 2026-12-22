@@ -211,8 +211,11 @@ export function initCalculator() {
       memory = 0;
       return;
     }
-    if (value === 'mr') {
-      value = String(memory);
+    // "8" then 1/x, 10ˣ, 2ˣ or MR means 8 × …, not the digits run together.
+    if (value === 'mr' || /^(?:1\/\(|10\^|2\^)$/.test(value)) {
+      if (value === 'mr') value = String(memory);
+      if (afterAnswer) expression = '';
+      else if (/[0-9.)!%a-z]$/i.test(expression.trimEnd()) && !/\b(?:mod|AND|OR|XOR|NOT)$/.test(expression.trimEnd())) expression += '*';
     }
     if (value === 'm+' || value === 'm-') {
       try {

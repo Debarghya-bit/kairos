@@ -28,7 +28,7 @@ let mode = card?.dataset.initialMode || 'login';
 
 const MODE_TITLES = {
   accounts: 'Choose an account',
-  unlock: 'Welcome back',
+  unlock: 'Sign in',
   login: 'Sign in',
   signup: 'Create account',
 };

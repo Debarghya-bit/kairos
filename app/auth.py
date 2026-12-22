@@ -4,7 +4,7 @@ from flask import Blueprint, flash, jsonify, make_response, redirect, render_tem
 from flask_login import current_user, login_required
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .extensions import db, limiter, login_manager
+from .extensions import db, json_body, limiter, login_manager
 from .models import Note, User
 from .security import (
     MAX_PASSWORD_LENGTH,
@@ -210,8 +210,8 @@ def signup():
 @login_required
 def set_gender():
     """Set or change the signed-in user's gender (first-run prompt and Settings)."""
-    gender = request.form.get("gender") or (request.get_json(silent=True) or {}).get("gender")
-    if gender not in GENDERS:
+    gender = request.form.get("gender") or json_body().get("gender")
+    if not isinstance(gender, str) or gender not in GENDERS:
         if _wants_json() or request.is_json:
             return jsonify({"error": "Select female or male."}), 400
         return redirect(url_for("auth.home"))

@@ -97,6 +97,7 @@ html[data-glass="clear"] :is(.surface, .sidebar, .modal, .header-pill, .auth-car
   background:
     linear-gradient(160deg, var(--glass-sheen-a), var(--glass-sheen-b) 42%, transparent 70%),
     var(--glass-fill);
+  border-color: transparent;
   box-shadow:
     inset 0 1px 0 var(--glass-edge),
     inset 0 0 0 1px var(--glass-rim),

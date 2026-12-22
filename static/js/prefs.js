@@ -8,7 +8,7 @@ export const defaults = {
   glassBackdrop: 'ambient',
   transparencyEnabled: false,
   transparency: 24,
-  depth: 4,
+  depth: 0,
   clockFormat: 'auto',
 };
 
@@ -16,41 +16,41 @@ export const themes = [
   {
     id: 'clay',
     label: 'Clay',
-    color: '#dfd7c9',
-    ground: '#ded7c9',
-    surface: '#f5f0e6',
-    ink: '#24201b',
+    color: '#ece7dd',
+    ground: '#f5f2ec',
+    surface: '#fdfcf9',
+    ink: '#1f1b16',
   },
   {
     id: 'graphite',
     label: 'Graphite',
-    color: '#24221e',
-    ground: '#24221e',
-    surface: '#33302a',
-    ink: '#f4eee5',
+    color: '#1b1b1d',
+    ground: '#141415',
+    surface: '#1b1b1d',
+    ink: '#ededed',
   },
   {
     id: 'paper',
     label: 'Paper',
-    color: '#e5d9c3',
-    ground: '#e5d9c3',
-    surface: '#f8f0e1',
+    color: '#e6dac3',
+    ground: '#f1e8d6',
+    surface: '#faf4e7',
     ink: '#2d2217',
   },
   {
     id: 'sage',
     label: 'Sage',
-    color: '#d4dcd0',
-    ground: '#d4dcd0',
-    surface: '#eef2ea',
+    color: '#e0e6dc',
+    ground: '#eef1eb',
+    surface: '#fafbf8',
     ink: '#1c241c',
   },
   {
     id: 'system',
     label: 'System',
-    color: 'linear-gradient(135deg, #dfd7c9 50%, #24221e 50%)',
-    ground: 'linear-gradient(135deg, #ded7c9 50%, #24221e 50%)',
-    surface: 'linear-gradient(135deg, #f5f0e6 50%, #33302a 50%)',
+    color: 'linear-gradient(135deg, #ece7dd 50%, #1b1b1d 50%)',
+    ground: 'linear-gradient(135deg, #f5f2ec 50%, #141415 50%)',
+    surface: 'linear-gradient(135deg, #fdfcf9 50%, #1b1b1d 50%)',
     ink: '#585148',
   },
 ];
@@ -92,6 +92,8 @@ export function getPrefs() {
       merged.transparencyEnabled = Number(raw.transparency) > 0;
       if (Number(raw.transparency) === 0) merged.transparency = defaults.transparency;
     }
+    // The first look shipped with 4px deep buttons. Drop that old default once; a depth picked later is kept.
+    if (raw.look !== 2 && raw.depth === 4) merged.depth = defaults.depth;
     // Before glass styles existed, "transparency on" meant a frosted surface.
     if (raw.glass === undefined) merged.glass = merged.transparencyEnabled ? 'frosted' : 'off';
     if (!accents.some(a => a.id === merged.accent) && !/^#[0-9a-fA-F]{6}$/.test(merged.accent || '')) {
@@ -185,6 +187,7 @@ export function applyPrefs(next, save = true) {
   const effectiveTransparency = glass !== 'off' ? clampedTransparency : 0;
 
   const prefs = {
+    look: 2,
     theme: themes.some(t => t.id === merged.theme) ? merged.theme : defaults.theme,
     // Only a preset id or a #rrggbb colour: the value is written into settings markup.
     accent: accents.some(a => a.id === merged.accent) || /^#[0-9a-fA-F]{6}$/.test(merged.accent || '')

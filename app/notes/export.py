@@ -165,7 +165,10 @@ def import_notes_upload(user_id, files):
                 total_uncompressed += info.file_size
                 if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
                     raise ValueError("Uncompressed archive exceeds 50 MB limit.")
-                data = zf.read(info.filename)
+                try:
+                    data = zf.read(info.filename)
+                except (RuntimeError, NotImplementedError, zipfile.BadZipFile) as exc:
+                    raise ValueError("This archive is password-protected or damaged.") from exc
                 if len(data) > MAX_NOTE_BYTES:
                     raise ValueError(f"Entry '{info.filename}' exceeds 1 MB limit.")
                 folder_id = _get_or_create_folder_chain(user_id, parts[:-1], folder_cache)

@@ -46,13 +46,13 @@
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--surface) var(--surface-alpha), transparent);
   backdrop-filter: blur(var(--blur));
-  box-shadow: 0 22px 54px rgba(38, 30, 20, 0.14);
+  border: 1px solid var(--line);
 }
 
 .auth-heading h2 {
   margin: 6px 0 var(--space-4);
-  font: 600 1.9rem / 1.15 var(--display);
-  letter-spacing: -0.03em;
+  font: 600 1.4rem / 1.2 var(--font);
+  letter-spacing: -0.02em;
 }
 
 .auth-tabs {
@@ -75,12 +75,11 @@
 
 .auth-card input {
   width: 100%;
-  border: 0;
+  border: 1px solid var(--field-line);
   border-radius: 8px;
   padding: 12px;
-  background: var(--well);
+  background: var(--surface);
   color: var(--ink);
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.1);
 }
 
 .auth-card small {
@@ -122,11 +121,13 @@
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--surface) var(--surface-alpha), transparent);
   backdrop-filter: blur(var(--blur));
-  box-shadow: 0 18px 40px rgba(32, 24, 14, 0.22);
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
 }
 
 .appearance-popover .setting-card {
   padding: 0;
+  border: 0;
   background: transparent;
   box-shadow: none;
 }
@@ -195,13 +196,11 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 2px 0 rgba(0, 0, 0, 0.08);
-  transition: transform 120ms ease, box-shadow 120ms ease;
+  transition: background-color 140ms ease;
 }
 
 .account-tile:hover {
-  transform: translateY(-1px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 10px rgba(0, 0, 0, 0.1);
+  background: color-mix(in srgb, var(--ink) 6%, var(--well));
 }
 
 .account-tile:focus-visible {
@@ -218,7 +217,7 @@
   border-radius: 50%;
   background: var(--accent);
   color: var(--on-accent, #fff);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .account-avatar-lg {
@@ -233,7 +232,7 @@
 }
 
 .account-name {
-  font-weight: 600;
+  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -310,7 +309,7 @@
   color: var(--accent-text, var(--accent));
   font: inherit;
   font-size: 0.9rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -335,7 +334,7 @@
 
 .unlock-name {
   margin: 0;
-  font-weight: 700;
+  font-weight: 600;
   font-size: 1.1rem;
   overflow-wrap: anywhere;
 }

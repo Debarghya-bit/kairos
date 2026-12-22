@@ -72,6 +72,8 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
         if (titleEl.value.trim() !== saved.title && document.activeElement !== titleEl) {
           titleEl.value = saved.title;
         }
+        // A rename also rewrites links to the note inside itself; keep that, or the next save undoes it.
+        if (saved.content !== snap.content && textarea.value === snap.content) textarea.value = saved.content;
         conflictBar.hidden = true;
         conflictServerNote = null;
       }
@@ -176,6 +178,15 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
     await renderPreview();
     setStatus('Saved');
     return note;
+  };
+
+  /** The calendar or a folder change may have rewritten the open note; pick that up before typing conflicts with it. */
+  const reloadIfChanged = async () => {
+    const busy = () => pendingSnapshot || inFlightPromise || conflictServerNote;
+    if (!activeNote || busy()) return;
+    const id = activeNote.id;
+    const latest = await getNote(id).catch(() => null);
+    if (latest && activeNote?.id === id && !busy() && latest.updated_at !== expectedUpdatedAt) await loadNote(id);
   };
 
   const clear = (msg = 'Choose or create a note.') => {
@@ -299,7 +310,7 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
 
   setMode(mode);
   return {
-    loadNote, clear, flush, setMode, getMode: () => mode, wrapSelection, jumpToHeading,
+    loadNote, reloadIfChanged, clear, flush, setMode, getMode: () => mode, wrapSelection, jumpToHeading,
     getActiveNote: () => activeNote, refreshPreview: renderPreview,
     renderTabs: (tabs, activeId) => {
       tabsEl.innerHTML = tabs

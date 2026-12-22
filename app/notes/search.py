@@ -7,7 +7,7 @@ from ..extensions import db
 from ..models import Note
 from .models import Folder, NoteTag, ensure_fts_table
 
-TOKEN_RE = re.compile(r'(-?"[^"]*"|\S+)')
+TOKEN_RE = re.compile(r'((?:-|tag:|path:)?"[^"]*"|\S+)', re.I)
 
 
 def _parse_search_query(raw_q):
@@ -51,7 +51,7 @@ def _build_fts_expr(positives):
             clauses.append(_fts_quote(val))
         else:
             # Split punctuation cleanly for FTS5 token match, keeping quoted literal safe
-            words = re.findall(r"[A-Za-z0-9_]+", val)
+            words = re.findall(r"\w+", val)
             if words:
                 clauses.append(" ".join(_fts_quote(w) + "*" if len(w) >= 2 else _fts_quote(w) for w in words))
             else:
@@ -175,7 +175,7 @@ def search_notes(user_id, raw_q="", folder_id=None, tag=None, sort="modified"):
     for t in q_tags:
         sub = (
             db.session.query(NoteTag.note_id)
-            .filter(NoteTag.user_id == user_id, (NoteTag.name == t) | NoteTag.name.like(f"{t}/%"))
+            .filter(NoteTag.user_id == user_id, (NoteTag.name == t) | NoteTag.name.startswith(f"{t}/", autoescape=True))
         )
         query = query.filter(Note.id.in_(sub))
 

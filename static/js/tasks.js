@@ -2,7 +2,7 @@ import { accountKey } from './account-storage.js';
 import { api } from './api.js';
 import { rafThrottle } from './frame.js';
 import { closeOpenModal, openModal } from './modal.js';
-import { ALL_DAY_PRESETS, MAX_REMINDERS, TIMED_PRESETS, reminderLabel } from './notifications.js';
+import { ALL_DAY_PRESETS, MAX_REMINDERS, TIMED_PRESETS, notify, reminderLabel } from './notifications.js';
 import { bindQuickPreview, quickAdd } from './quickadd.js';
 
 const HOUR_HEIGHT = 56;
@@ -378,7 +378,7 @@ export function initTasks() {
     const headerCols = dayKeys
       .map(key => {
         const d = parseLocalDate(key);
-        const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(d).toUpperCase();
+        const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(d);
         return `
           <button type="button" class="gcal-col-head ${key === today ? 'is-today' : ''} ${
             key === selectedDate ? 'is-selected' : ''
@@ -488,8 +488,7 @@ export function initTasks() {
       if (!items.length) continue;
       const d = parseLocalDate(key);
       const monWeek = new Intl.DateTimeFormat(undefined, { month: 'short', weekday: 'short' })
-        .format(d)
-        .toUpperCase();
+        .format(d);
       rows.push(`
         <div class="gcal-agenda-day ${key === today ? 'is-today' : ''}">
           <button type="button" class="gcal-agenda-date" data-select-date="${key}">
@@ -837,13 +836,12 @@ export function initTasks() {
     notifyTasksChanged();
   });
 
-  const toggleTaskCompletion = async id => {
-    const task = tasksCache.find(t => t.id === Number(id));
-    const currentDone = task ? task.completed : false;
-    await api(`/api/tasks/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ completed: !currentDone }),
-    });
+  const changeTask = async (id, options) => {
+    try {
+      await api(`/api/tasks/${id}`, options);
+    } catch (err) {
+      notify({ title: 'Could not save the change', body: err.message, sound: false });
+    }
     await loadAndRender();
     notifyTasksChanged();
   };
@@ -855,15 +853,17 @@ export function initTasks() {
     const toggleBtn = event.target.closest('[data-toggle-task]');
     if (toggleBtn) {
       event.stopPropagation();
-      await toggleTaskCompletion(toggleBtn.dataset.toggleTask);
+      const id = toggleBtn.dataset.toggleTask;
+      const done = tasksCache.find(t => t.id === Number(id))?.completed;
+      await changeTask(id, { method: 'PATCH', body: JSON.stringify({ completed: !done }) });
       return;
     }
 
     const deleteBtnRow = event.target.closest('[data-delete-task]');
     if (deleteBtnRow) {
-      await api(`/api/tasks/${deleteBtnRow.dataset.deleteTask}`, { method: 'DELETE' });
-      await loadAndRender();
-      notifyTasksChanged();
+      const id = deleteBtnRow.dataset.deleteTask;
+      const name = tasksCache.find(t => t.id === Number(id))?.content || 'this task';
+      if (window.confirm(`Delete “${name}”?`)) await changeTask(id, { method: 'DELETE' });
       return;
     }
 
@@ -913,6 +913,10 @@ export function initTasks() {
           selectedDate = localDateString(anchorDate);
         } else {
           anchorDate = new Date(anchorDate.getFullYear(), anchorDate.getMonth() + dir, 1, 12);
+          // The day list and "New event" follow the month on screen.
+          const today = localDateString();
+          selectedDate = localDateString(anchorDate);
+          if (today.slice(0, 7) === selectedDate.slice(0, 7)) selectedDate = today;
         }
         miniMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1, 12);
         await loadAndRender();
@@ -956,9 +960,7 @@ export function initTasks() {
       selectedDate = selectDateEl.dataset.selectDate;
       anchorDate = parseLocalDate(selectedDate);
       miniMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1, 12);
-      renderMiniCalendar();
-      renderSidebarTasks();
-      renderMainCalendar();
+      await loadAndRender(); // the day may belong to a month that is not loaded yet
       return;
     }
 

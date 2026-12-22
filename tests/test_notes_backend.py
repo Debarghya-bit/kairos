@@ -11,7 +11,7 @@ import pytest
 from app import create_app
 from app.extensions import db
 from app.models import Note
-from app.notes.links import parse_links, parse_tags, rewrite_links_for_rename
+from app.notes.links import parse_aliases, parse_links, parse_tags, rewrite_links_for_rename
 from app.notes.migrate import migrate_notes_schema
 from app.notes.models import Folder, NoteLink, NoteTag
 
@@ -346,3 +346,33 @@ def test_invalid_session_user_id_does_not_500():
     resp = client.get("/api/notes")
     assert resp.status_code == 302
 
+
+
+def test_links_and_search_beyond_ascii_and_alias_never_steals_a_title():
+    app = make_app()
+    client = app.test_client()
+    signup(client)
+
+    def create(title, content=""):
+        return client.post("/api/notes", json={"title": title, "content": content}).get_json()
+
+    school, target = create("École"), create("Kairos")
+    source = create("Source", "[[école]] and [[Kairos]], a naïve plan")
+    # Saving the target used to drop links whose only difference was an accented capital.
+    client.patch(f"/api/notes/{school['id']}", json={"content": "saved"})
+    # An alias equal to another note's title must not take over that note's links.
+    create("Other", "---\naliases: Kairos, Second Name\n---\n")
+
+    def linked(note):
+        return [n["source_id"] for n in client.get(f"/api/notes/{note['id']}/backlinks").get_json()["linked"]]
+
+    assert linked(school) == linked(target) == [source["id"]]
+    assert parse_aliases("---\naliases: Kairos, Second Name\n---\n") == ["Kairos", "Second Name"]
+
+    def search(q):
+        return [n["title"] for n in client.get("/api/notes", query_string={"q": q}).get_json()]
+
+    assert search("naïve") == ["Source"]
+    folder = client.post("/api/folders", json={"name": "My Folder"}).get_json()
+    client.patch(f"/api/notes/{school['id']}", json={"folder_id": folder["id"]})
+    assert search('path:"my folder"') == ["École"]

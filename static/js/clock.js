@@ -361,6 +361,11 @@ export function initClock() {
   let ringOffset = '';
   const renderPomo = (forceEmit = false) => {
     if (!pomoDisplay) return;
+    if (pomo.sessionsDate !== todayKey()) {
+      // The app stayed open past midnight: start today's count at zero.
+      pomo.sessionsDate = todayKey();
+      pomo.sessions = 0;
+    }
     setText(pomoDisplay, formatTime(pomo.remainingMs, false));
     setText(pomoStatus, `${phaseLabel(pomo.phase)} · Cycle ${pomo.cycle}/4`);
     setText(pomoSessionsEl, `Completed today: ${pomo.sessions}`);
@@ -406,6 +411,7 @@ export function initClock() {
   const advancePomoPhase = completedNaturally => {
     if (pomo.phase === 'focus') {
       if (completedNaturally) {
+        renderPomo(); // rolls the count over first when midnight has passed
         pomo.sessions += 1;
         savePomoPrefs();
       }

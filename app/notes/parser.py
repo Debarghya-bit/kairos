@@ -118,11 +118,11 @@ def parse_frontmatter(text):
     return props, m.end()
 
 
-def _as_str_list(val):
+def _as_str_list(val, separator=r"[,\s]+"):
     if isinstance(val, list):
         return [str(x).strip() for x in val if str(x).strip()]
     if isinstance(val, str) and val.strip():
-        return [x.strip() for x in re.split(r"[,\s]+", val.strip()) if x.strip()]
+        return [x.strip() for x in re.split(separator, val.strip()) if x.strip()]
     return []
 
 
@@ -131,7 +131,7 @@ def parse_aliases(text):
     raw = props.get("aliases") or props.get("alias") or []
     seen = set()
     out = []
-    for item in _as_str_list(raw):
+    for item in _as_str_list(raw, ","):  # an alias may contain spaces
         low = item.lower()
         if low not in seen:
             seen.add(low)

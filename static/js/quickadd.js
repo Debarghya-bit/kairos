@@ -32,13 +32,13 @@ export function bindQuickPreview(input, previewEl) {
   let seq = 0;
   input.addEventListener('input', () => {
     clearTimeout(timer);
+    const mine = ++seq;
     const text = input.value.trim();
     if (!text) {
       previewEl.textContent = '';
       return;
     }
     timer = setTimeout(async () => {
-      const mine = ++seq;
       try {
         const parsed = await api(`/api/tasks/parse?text=${encodeURIComponent(text)}&today=${localDateString()}`);
         if (mine === seq) previewEl.textContent = describe(parsed);
@@ -47,5 +47,9 @@ export function bindQuickPreview(input, previewEl) {
       }
     }, 220);
   });
-  input.form?.addEventListener('reset', () => { previewEl.textContent = ''; });
+  input.form?.addEventListener('reset', () => {
+    clearTimeout(timer);
+    seq += 1; // a preview still on its way back belongs to the task just added
+    previewEl.textContent = '';
+  });
 }

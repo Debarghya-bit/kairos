@@ -3,7 +3,7 @@
     - [ ] Call the dentist @2026-12-20 !high
 
 The note is the source of truth: saving it adds, updates and removes its tasks.
-Ticking such a task in the calendar ticks the box in the note.
+Ticking, editing or deleting such a task in the calendar rewrites its line in the note.
 """
 
 import re
@@ -53,17 +53,18 @@ def sync_note_tasks(note):
         db.session.delete(task)
 
 
-def set_note_checkbox(note, content, done):
-    """Tick or untick the note line for a task; returns True when the note changed."""
-    def flip(match):
+def _edit_line(note, content, edit):
+    """Rewrite the note line behind a task with edit(mark, body); True when the note changed."""
+    def swap(match):
         parsed = _parse_line(match.group(4))
-        if not flip.done_once and parsed and parsed[0] == content:
-            flip.done_once = True
-            return f"{match.group(1)}{'x' if done else ' '}{match.group(3)}{match.group(4)}"
-        return match.group(0)
+        if swap.done or not parsed or parsed[0] != content:
+            return match.group(0)
+        swap.done = True
+        mark, body = edit(match.group(2), match.group(4))
+        return f"{match.group(1)}{mark}{match.group(3)}{body}"
 
-    flip.done_once = False
-    new_content = LINE_RE.sub(flip, note.content or "")
+    swap.done = False
+    new_content = LINE_RE.sub(swap, note.content or "")
     if new_content == note.content:
         return False
     from .notes.links import sync_note_metadata  # notes imports this module
@@ -72,3 +73,33 @@ def set_note_checkbox(note, content, done):
     note.updated_at = datetime.now(timezone.utc)
     sync_note_metadata(note)
     return True
+
+
+def set_note_checkbox(note, content, done):
+    """Tick or untick the note line for a task."""
+    return _edit_line(note, content, lambda _mark, body: ("x" if done else " ", body))
+
+
+def update_note_line(note, old_content, task):
+    """Write a task's new title, date or priority back to its note line."""
+    def edit(mark, body):
+        parsed = _parse_line(body)
+        title = " ".join(PRIORITY_RE.sub(" ", DATE_RE.sub(" ", task.content)).split())
+        new_body = body if task.content == old_content else f"{title} @{parsed[1]}"
+        new_body = DATE_RE.sub(f"@{task.due_date}", new_body, count=1)
+        if task.content != old_content or task.priority != parsed[2]:
+            new_body = PRIORITY_RE.sub("", new_body).rstrip()
+            new_body += "" if task.priority == "Medium" else f" !{task.priority.lower()}"
+        # Read it back the way the next note save will, so both sides agree on the title.
+        reread = _parse_line(new_body)
+        if not reread:
+            return mark, body
+        task.content, task.due_date, task.priority = reread
+        return mark, new_body
+
+    return _edit_line(note, old_content, edit)
+
+
+def detach_note_line(note, content):
+    """The task was deleted in the calendar: keep the line as a plain checkbox."""
+    return _edit_line(note, content, lambda mark, body: (mark, " ".join(PRIORITY_RE.sub(" ", DATE_RE.sub(" ", body)).split())))

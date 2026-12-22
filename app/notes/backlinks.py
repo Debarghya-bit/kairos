@@ -54,7 +54,8 @@ def get_backlinks_data(note):
         NoteLink.query.filter(
             NoteLink.user_id == note.user_id,
             NoteLink.source_id != note.id,
-            or_(NoteLink.target_id == note.id, func.lower(NoteLink.target_title).in_(keys)),
+            or_(NoteLink.target_id == note.id,
+                NoteLink.target_id.is_(None) & func.lower(NoteLink.target_title).in_(keys)),
         )
         .order_by(NoteLink.id.asc())
         .all()

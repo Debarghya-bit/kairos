@@ -171,14 +171,13 @@ function previewCardMarkup(prefs) {
           <article class="surface setting-card settings-preview-card">
             <div class="settings-preview-head">
               <div>
-                <p class="eyebrow">LIVE PREVIEW</p>
-                <h3>Material &amp; feel</h3>
+                <h3>Preview</h3>
               </div>
               <span class="overview-badge is-accent" data-preview-badge>${escapeHtml(summary)}</span>
             </div>
 
             <div class="preview-sample-task">
-              <span class="preview-task-check" aria-hidden="true">✓</span>
+              <span class="preview-task-check" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 12.5 10 16.5 18 8"/></svg></span>
               <div class="preview-task-copy">
                 <strong>Review weekly routine</strong>
                 <small>09:30 – 10:15 · High priority</small>
@@ -188,7 +187,7 @@ function previewCardMarkup(prefs) {
 
             <div class="preview-progress-wrap">
               <div class="preview-progress-label">
-                <span>Daily momentum</span>
+                <span>Daily goal</span>
                 <span>68%</span>
               </div>
               <div class="efficiency-track" aria-hidden="true">
@@ -197,13 +196,13 @@ function previewCardMarkup(prefs) {
             </div>
 
             <div class="preview-keycap-row">
-              <button type="button" class="keycap primary">Press to test depth</button>
+              <button type="button" class="keycap primary">Primary</button>
               <button type="button" class="keycap">Secondary</button>
             </div>
 
             <dl class="preview-specs">
               <div>
-                <dt>Key travel</dt>
+                <dt>Button depth</dt>
                 <dd data-preview-spec="depth">${prefs.depth}px</dd>
               </div>
               <div>
@@ -232,8 +231,7 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
     <article class="surface setting-card" data-resize-tab="settings-appearance">
       <div class="setting-card-head">
         <div>
-          <p class="eyebrow">APPEARANCE</p>
-          <h3>Material and accent</h3>
+          <h3>Appearance</h3>
         </div>
       </div>
       <div class="setting-row">
@@ -262,8 +260,7 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
     <article class="surface setting-card" data-resize-tab="settings-motion">
       <div class="setting-card-head">
         <div>
-          <p class="eyebrow">MOTION &amp; DEPTH</p>
-          <h3>Interaction feel</h3>
+          <h3>Motion and buttons</h3>
         </div>
       </div>
       <div class="setting-row">
@@ -279,9 +276,9 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
           ? ''
           : `<div class="setting-row">
               <label>
-                <span class="setting-row-inline"><span>Key travel</span><output data-output="depth">${prefs.depth}px</output></span>
-                <div class="depth-steps" role="group" aria-label="Key travel presets">${depthStepButtons(prefs.depth)}</div>
-                <input class="range-slider" type="range" min="0" max="4" step="1" value="${prefs.depth}" data-pref="depth" aria-label="Key travel depth">
+                <span class="setting-row-inline"><span>Button depth</span><output data-output="depth">${prefs.depth}px</output></span>
+                <div class="depth-steps" role="group" aria-label="Button depth presets">${depthStepButtons(prefs.depth)}</div>
+                <input class="range-slider" type="range" min="0" max="4" step="1" value="${prefs.depth}" data-pref="depth" aria-label="Button depth">
               </label>
             </div>`
       }
@@ -297,8 +294,7 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
     <article class="surface setting-card" data-resize-tab="settings-transparency">
       <div class="setting-card-head">
         <div>
-          <p class="eyebrow">GLASS</p>
-          <h3>Glass material</h3>
+          <h3>Glass</h3>
         </div>
         <output class="overview-badge" data-output="blur">${prefs.glass === 'off' ? 'Solid' : `${blurPx}px blur`}</output>
       </div>
@@ -331,8 +327,7 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
     <article class="surface setting-card" data-resize-tab="settings-workspace">
       <div class="setting-card-head">
         <div>
-          <p class="eyebrow">WORKSPACE &amp; FOCUS</p>
-          <h3>Defaults across views</h3>
+          <h3>Defaults</h3>
         </div>
       </div>
       <div class="setting-row">
@@ -393,7 +388,6 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
         <div class="account-identity">
           <span class="account-avatar" aria-hidden="true">${initial}</span>
           <div>
-            <p class="eyebrow">SESSION</p>
             <h3>Signed in as ${escapeHtml(username)}</h3>
             <p class="account-shortcuts">
               <span><kbd>Ctrl/⌘</kbd>+<kbd>K</kbd> Quick Switcher</span>

@@ -193,17 +193,9 @@ function initSidebar() {
   syncSidebarState();
 }
 
-function homeHeaderCopy() {
-  const now = new Date();
-  const kicker = now.toLocaleDateString(undefined, {
-    weekday: 'long',
-    month: 'short',
-    day: 'numeric',
-  }).toUpperCase();
-  const h = now.getHours();
-  const greeting = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-  const suffix = username ? `, ${username}.` : '.';
-  return [kicker, `${greeting}${suffix}`];
+/** The home page is titled with today's date. */
+function homeTitle() {
+  return new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
 function showView(name) {
@@ -217,18 +209,10 @@ function showView(name) {
   const isHome = name === 'home';
   const pageTopEl = document.querySelector('#page-top');
   const headingEl = document.querySelector('#view-heading');
-  const kickerEl = document.querySelector('#view-kicker');
   const titleEl = document.querySelector('#view-title');
   if (pageTopEl) pageTopEl.classList.toggle('is-compact', !isHome);
   if (headingEl) headingEl.hidden = !isHome;
-  if (isHome) {
-    const [kicker, title] = homeHeaderCopy();
-    if (kickerEl) kickerEl.textContent = kicker;
-    if (titleEl) titleEl.textContent = title;
-  } else {
-    if (kickerEl) kickerEl.textContent = '';
-    if (titleEl) titleEl.textContent = '';
-  }
+  if (titleEl) titleEl.textContent = isHome ? homeTitle() : '';
   document.dispatchEvent(new CustomEvent('routine:view-changed', { detail: { view: name } }));
   if (name === 'analytics') showAnalytics(true);
   if (name === 'settings') {
@@ -238,11 +222,8 @@ function showView(name) {
   }
 }
 
-const initialHeader = homeHeaderCopy();
-const initialKickerEl = document.querySelector('#view-kicker');
 const initialTitleEl = document.querySelector('#view-title');
-if (initialKickerEl) initialKickerEl.textContent = initialHeader[0];
-if (initialTitleEl) initialTitleEl.textContent = initialHeader[1];
+if (initialTitleEl) initialTitleEl.textContent = homeTitle();
 
 function mountSettings(prefs = getPrefs()) {
   const root = document.querySelector('#settings-root');
@@ -290,12 +271,10 @@ function checkDayRollover() {
   if (day !== currentDay) {
     currentDay = day;
     if (document.querySelector('#view-home')?.classList.contains('is-active')) {
-      const [kicker, title] = homeHeaderCopy();
-      const kickerEl = document.querySelector('#view-kicker');
       const titleEl = document.querySelector('#view-title');
-      if (kickerEl) kickerEl.textContent = kicker;
-      if (titleEl) titleEl.textContent = title;
+      if (titleEl) titleEl.textContent = homeTitle();
     }
+    document.dispatchEvent(new CustomEvent('routine:drilldown-changed')); // calendar
     document.dispatchEvent(new CustomEvent('routine:tasks-changed'));
   }
   clearTimeout(dayTimer);

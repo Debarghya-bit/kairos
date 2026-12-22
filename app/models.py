@@ -45,6 +45,8 @@ class Task(db.Model):
     reminders = db.Column(db.Text, default="[]", nullable=False)
     # "", daily, weekdays, weekly, monthly, yearly: completing it creates the next copy.
     recurrence = db.Column(db.String(10), default="", nullable=False)
+    # Day of the month a monthly/yearly series started on; short months only move that one copy.
+    repeat_day = db.Column(db.Integer, nullable=True)
     # JSON list of {"text": str, "done": bool}.
     subtasks = db.Column(db.Text, default="[]", nullable=False)
     # Set for tasks written as "- [ ] text @YYYY-MM-DD" in a note; the note is the source.

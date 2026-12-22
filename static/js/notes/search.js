@@ -3,6 +3,7 @@ export function createSearchController({ inputEl, clearBtn, onResults }) {
   let requestToken = 0;
 
   const runSearch = async query => {
+    clearTimeout(timer); // clearing the box must also cancel the search it replaces
     const token = ++requestToken;
     clearBtn.hidden = !query.trim();
     await onResults(query.trim(), () => token === requestToken);

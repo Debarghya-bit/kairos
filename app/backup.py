@@ -125,9 +125,14 @@ def restore(user, data):
     for raw in _list(data, "tasks"):
         if not isinstance(raw, dict):
             raise ValueError("A task in the backup is damaged.")
-        fields, error = _payload(raw)
+        # Very old databases hold tasks without a date; one of them must not block the whole restore.
+        fields, error = _payload({**raw, "date": raw.get("date") or "2000-01-01"})
         if error:
             raise ValueError(f"Task '{str(raw.get('content'))[:40]}': {error}")
+        if not raw.get("date"):
+            fields["due_date"] = None
+        day = raw.get("repeat_day")
+        fields["repeat_day"] = day if isinstance(day, int) and 1 <= day <= 31 else None
         tasks.append((fields, bool(raw.get("completed")), raw.get("note_id")))
     notes = []
     for raw in _list(data, "notes"):

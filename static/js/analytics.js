@@ -66,6 +66,7 @@ function shiftDate(iso, deltaDays) {
 
 function shiftMonth(iso, deltaMonths) {
   const d = new Date(`${iso}T12:00:00`);
+  d.setDate(1); // Jan 31 + 1 month would land in March
   d.setMonth(d.getMonth() + deltaMonths);
   return localDateString(d);
 }
@@ -245,9 +246,9 @@ export function recolorChart() {
   const v = cssVars();
   if (mainChart) {
     if (state.chartMode === 'bars') {
-      mainChart.data.datasets[0].backgroundColor = v.success;
-      mainChart.data.datasets[1].backgroundColor = v.danger;
-      mainChart.options.plugins.routineTargetLine.color = v.accent;
+      mainChart.data.datasets[0].backgroundColor = v.accent;
+      mainChart.data.datasets[1].backgroundColor = v.line;
+      mainChart.options.plugins.routineTargetLine.color = v.muted;
     } else if (state.chartMode === 'rate') {
       mainChart.data.datasets[0].borderColor = v.accent;
       mainChart.data.datasets[0].backgroundColor = `${v.accent}26`;
@@ -324,7 +325,7 @@ function renderMainChart(data, animated) {
     maxY = 100;
     datasets = [
       {
-        label: 'Efficiency %',
+        label: 'Completion %',
         data: data.chart.rates || [],
         borderColor: v.accent,
         backgroundColor: `${v.accent}26`,
@@ -339,7 +340,7 @@ function renderMainChart(data, animated) {
     stacked = false;
     datasets = [
       {
-        label: 'Scheduled Hours',
+        label: 'Scheduled hours',
         data: data.chart.hours || [],
         backgroundColor: v.accent,
         borderRadius: 6,
@@ -352,13 +353,13 @@ function renderMainChart(data, animated) {
       {
         label: 'Completed',
         data: data.chart.completed,
-        backgroundColor: v.success,
+        backgroundColor: v.accent,
         borderRadius: 5,
       },
       {
         label: 'Pending',
         data: data.chart.pending,
-        backgroundColor: v.danger,
+        backgroundColor: v.line,
         borderRadius: 5,
       },
     ];
@@ -402,7 +403,7 @@ function renderMainChart(data, animated) {
         routineTargetLine: {
           enabled: state.chartMode === 'bars',
           value: state.goal,
-          color: v.accent,
+          color: v.muted,
         },
         legend: {
           labels: { color: v.muted, usePointStyle: true },
@@ -414,7 +415,7 @@ function renderMainChart(data, animated) {
               if (i == null) return '';
               const rate = data.chart.rates?.[i] ?? 0;
               const hrs = data.chart.hours?.[i] ?? 0;
-              return [`Efficiency: ${rate}%`, `Scheduled: ${hrs}h`, 'Click bar to inspect tasks'];
+              return [`Completion: ${rate}%`, `Scheduled: ${hrs}h`, 'Click bar to inspect tasks'];
             },
           },
         },

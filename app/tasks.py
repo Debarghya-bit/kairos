@@ -8,7 +8,7 @@ from sqlalchemy import case
 
 from .extensions import db, json_body
 from .models import Note, Task
-from .note_tasks import set_note_checkbox
+from .note_tasks import detach_note_line, set_note_checkbox, update_note_line
 from .quickadd import RECURRENCES, next_occurrence, parse_quick
 
 bp = Blueprint("tasks", __name__, url_prefix="/api/tasks")
@@ -192,6 +192,7 @@ def _serialize(task):
         "completed": task.completed,
         "reminders": json.loads(task.reminders or "[]"),
         "recurrence": task.recurrence or "",
+        "repeat_day": task.repeat_day,
         "subtasks": json.loads(task.subtasks or "[]"),
         "note_id": task.note_id,
     }
@@ -248,8 +249,12 @@ def detail(task_id):
     task = _task(task_id)
     if not task:
         return jsonify({"error": "Task not found."}), 404
+    note = Note.query.filter_by(id=task.note_id, user_id=current_user.id).first() if task.note_id else None
     if request.method == "DELETE":
+        content = task.content
         db.session.delete(task)
+        if note:
+            detach_note_line(note, content)
         db.session.commit()
         return "", 204
     body = json_body()
@@ -264,16 +269,19 @@ def detail(task_id):
         data, error = _payload(body, existing=task)
         if error:
             return jsonify({"error": error}), 400
+        before = task.content, task.due_date, task.priority
+        if (data["due_date"], data["recurrence"]) != (task.due_date, task.recurrence):
+            task.repeat_day = None
         for field, value in data.items():
             setattr(task, field, value)
+        if note and before != (task.content, task.due_date, task.priority):
+            update_note_line(note, before[0], task)
     if "completed" in body and body["completed"] != task.completed:
         task.completed = body["completed"]
         if task.completed and task.recurrence and task.due_date:
             _spawn_next(task)
-        if task.note_id:
-            note = Note.query.filter_by(id=task.note_id, user_id=current_user.id).first()
-            if note:
-                set_note_checkbox(note, task.content, task.completed)
+        if note:
+            set_note_checkbox(note, task.content, task.completed)
     db.session.commit()
     return jsonify(_serialize(task))
 
@@ -281,8 +289,10 @@ def detail(task_id):
 def _spawn_next(task):
     """Completing a repeating task schedules the next one; the series moves to the copy."""
     subtasks = [{**item, "done": False} for item in json.loads(task.subtasks or "[]")]
+    day = task.repeat_day or task.due_date.day
     db.session.add(Task(
-        content=task.content, due_date=next_occurrence(task.recurrence, task.due_date),
+        content=task.content, due_date=next_occurrence(task.recurrence, task.due_date, day),
+        repeat_day=day if task.recurrence in ("monthly", "yearly") else None,
         start_time=task.start_time, end_time=task.end_time, all_day=task.all_day,
         description=task.description, color=task.color, priority=task.priority,
         reminders=task.reminders, recurrence=task.recurrence, subtasks=json.dumps(subtasks),

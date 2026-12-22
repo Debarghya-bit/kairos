@@ -78,7 +78,8 @@ def sync_note_metadata(note, lookup=None):
     for tag in parse_tags(note.content):
         db.session.add(NoteTag(user_id=note.user_id, note_id=note.id, name=tag))
 
-    keys = [note.title.lower()] + [a.lower() for a in aliases]
+    # An alias only claims links that no other note's title (or earlier alias) already owns.
+    keys = [note.title.lower()] + [a.lower() for a in aliases if lookup[a.lower()] == note.id]
     NoteLink.query.filter(
         NoteLink.user_id == note.user_id,
         NoteLink.target_id == note.id,

@@ -1,4 +1,4 @@
-import { api, withAuthHeaders } from './api.js';
+import { api, redirectIfLoggedOut, withAuthHeaders } from './api.js';
 
 /** Settings → Backup: download an encrypted backup, or replace everything from one. */
 export function initBackup() {
@@ -23,7 +23,13 @@ export function initBackup() {
       const headers = withAuthHeaders(new Headers({ 'Content-Type': 'application/json' }), 'POST');
       const res = await fetch('/api/backup/export', {
         method: 'POST', headers, credentials: 'same-origin', body: JSON.stringify({ password }),
-      });
+      }).catch(() => null);
+      if (!res) {
+        status(form, 'Could not reach Kairos. Check that the app is running and try again.');
+        return;
+      }
+      // Otherwise the sign-in page would be saved as if it were the backup.
+      if (redirectIfLoggedOut(res)) return;
       if (!res.ok) {
         status(form, (await res.json().catch(() => null))?.error || 'Could not make the backup.');
         return;

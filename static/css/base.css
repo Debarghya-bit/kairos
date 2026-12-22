@@ -15,26 +15,21 @@ body {
   min-height: 100dvh;
   margin: 0;
   color: var(--ink);
-  background:
-    radial-gradient(circle at 12% 8%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 36%),
-    radial-gradient(circle at 86% 18%, color-mix(in srgb, var(--success) 10%, transparent), transparent 34%),
-    radial-gradient(circle at 88% 88%, color-mix(in srgb, var(--surface) 75%, transparent), transparent 44%),
-    repeating-linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--ink) 2%, transparent) 0 1px,
-      transparent 1px 28px
-    ),
-    var(--ground);
+  background: var(--ground);
 }
 
-/* Candybar theme transparent scrollbar driven by Settings transparency */
+h1,
+h2,
+h3,
+h4,
+strong,
+b {
+  font-weight: 500;
+}
+
 :root {
-  --scrollbar-alpha: calc(56% - var(--transparency-num, 0) * 0.62%);
-  --scrollbar-alpha-hover: calc(78% - var(--transparency-num, 0) * 0.52%);
-  --scrollbar-thumb: color-mix(in srgb, var(--accent) var(--scrollbar-alpha), transparent);
-  --scrollbar-thumb-end: color-mix(in srgb, var(--accent-strong) var(--scrollbar-alpha), transparent);
-  --scrollbar-thumb-hover: color-mix(in srgb, var(--accent) var(--scrollbar-alpha-hover), transparent);
-  --scrollbar-thumb-hover-end: color-mix(in srgb, var(--accent-strong) var(--scrollbar-alpha-hover), transparent);
+  --scrollbar-thumb: color-mix(in srgb, var(--ink) 22%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--ink) 40%, transparent);
 }
 
 *::-webkit-scrollbar {
@@ -49,7 +44,7 @@ body {
 }
 
 *::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, var(--scrollbar-thumb), var(--scrollbar-thumb-end));
+  background: var(--scrollbar-thumb);
   border-radius: 999px;
   border: 2px solid transparent;
   background-clip: padding-box;
@@ -58,21 +53,21 @@ body {
 }
 
 *::-webkit-scrollbar-thumb:horizontal {
-  background: linear-gradient(90deg, var(--scrollbar-thumb), var(--scrollbar-thumb-end));
+  background: var(--scrollbar-thumb);
   border: 2px solid transparent;
   background-clip: padding-box;
 }
 
 *::-webkit-scrollbar-thumb:hover,
 *::-webkit-scrollbar-thumb:active {
-  background: linear-gradient(180deg, var(--scrollbar-thumb-hover), var(--scrollbar-thumb-hover-end));
+  background: var(--scrollbar-thumb-hover);
   border: 2px solid transparent;
   background-clip: padding-box;
 }
 
 *::-webkit-scrollbar-thumb:horizontal:hover,
 *::-webkit-scrollbar-thumb:horizontal:active {
-  background: linear-gradient(90deg, var(--scrollbar-thumb-hover), var(--scrollbar-thumb-hover-end));
+  background: var(--scrollbar-thumb-hover);
   border: 2px solid transparent;
   background-clip: padding-box;
 }
@@ -119,10 +114,8 @@ select:focus-visible,
 .eyebrow {
   margin: 0;
   color: var(--muted);
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 0.8rem;
+  font-weight: 600;
 }
 
 .wordmark {
@@ -133,37 +126,48 @@ select:focus-visible,
   text-decoration: none;
 }
 
-/* Tactile keycap buttons */
+/* Buttons. --depth (Settings > Button depth) adds an optional pressed-key edge. */
 .keycap {
-  min-height: 38px;
-  border: 0;
+  min-height: 36px;
+  border: 1px solid var(--line);
   border-radius: var(--radius-sm);
-  padding: 8px 13px;
+  padding: 7px 12px;
   background: var(--surface);
   color: var(--ink);
-  box-shadow:
-    0 var(--depth) 0 color-mix(in srgb, var(--ink) 24%, var(--well)),
-    0 8px 14px rgba(0, 0, 0, 0.06);
+  font-weight: 500;
+  box-shadow: 0 var(--depth) 0 var(--line);
   cursor: pointer;
-  transition: transform 0.16s cubic-bezier(0.22, 1.35, 0.36, 1), box-shadow 0.16s ease, background-color 0.16s ease;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 80ms ease, box-shadow 80ms ease;
+}
+
+.keycap:hover {
+  background: color-mix(in srgb, var(--ink) 5%, var(--surface));
 }
 
 .keycap:active {
+  background: var(--well);
   transform: translateY(var(--depth));
-  box-shadow: 0 0 0 transparent;
+  box-shadow: none;
 }
 
 .keycap.primary {
+  border-color: var(--accent);
   background: var(--accent);
   color: var(--on-accent);
-  box-shadow:
-    0 var(--depth) 0 var(--accent-strong),
-    0 8px 16px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 var(--depth) 0 var(--accent-strong);
+}
+
+.keycap.primary:hover {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+}
+
+.keycap.primary:active {
+  box-shadow: none;
 }
 
 .keycap.is-active {
   background: var(--well);
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.12);
 }
 
 .header-pill {
@@ -175,10 +179,9 @@ select:focus-visible,
 .surface {
   background: color-mix(in srgb, var(--surface) var(--surface-alpha), transparent);
   backdrop-filter: blur(var(--blur));
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.34),
-    0 10px 26px rgba(32, 24, 14, 0.08);
+
 }
 
 @supports not (backdrop-filter: blur(1px)) {

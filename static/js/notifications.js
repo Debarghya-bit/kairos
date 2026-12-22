@@ -260,11 +260,25 @@ function checkDigest() {
   });
 }
 
-async function refreshTasks() {
+/** Keys of due reminders that did not exist before an edit and were already past when it was made. */
+export function lateNewReminders(before, after, now) {
+  const known = new Set(dueReminders(before, now, {}).map(r => r.key));
+  return dueReminders(after, now, {}).filter(r => !known.has(r.key) && now - r.at > 60000).map(r => r.key);
+}
+
+async function refreshTasks({ edited = false } = {}) {
   const start = localDateString(new Date(Date.now() - 86400000));
   const end = localDateString(new Date(Date.now() + FETCH_DAYS_AHEAD * 86400000));
   try {
+    const previous = tasks;
     tasks = await api(`/api/tasks?start=${start}&end=${end}`);
+    if (edited && tasksLoaded) {
+      // Planning something for this morning in the afternoon should not ring right away.
+      const now = Date.now();
+      const fired = readJson(firedKey(), {});
+      for (const key of lateNewReminders(previous, tasks, now)) fired[key] ??= now;
+      localStorage.setItem(firedKey(), JSON.stringify(fired));
+    }
     tasksLoaded = Array.isArray(tasks);
   } catch {
     return;
@@ -321,7 +335,7 @@ export function initNotifications() {
     }
   });
 
-  document.addEventListener('routine:tasks-changed', refreshTasks);
+  document.addEventListener('routine:tasks-changed', () => refreshTasks({ edited: true }));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkReminders(); });
   setInterval(checkReminders, CHECK_MS);
   setInterval(refreshTasks, 5 * 60000);

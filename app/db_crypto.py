@@ -331,3 +331,5 @@ def attach_engine_encryption(engine, db_key: str) -> None:
     @event.listens_for(engine, "connect")
     def _on_connect(dbapi_connection, _connection_record):
         apply_sqlcipher_pragmas(dbapi_connection, db_key)
+        # SQLite's own lower() only knows ASCII, so "École" never matched "école".
+        dbapi_connection.create_function("lower", 1, lambda s: s.lower() if isinstance(s, str) else s)

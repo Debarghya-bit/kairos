@@ -200,9 +200,11 @@ export function initNotes() {
       const f = folders.find(x => x.id === fid);
       const choice = await showFolderDeleteModal(root, f?.name);
       if (!choice) return;
+      await editor.flush();
       await deleteFolder(fid, choice);
       if (filter.folder === fid) filter.folder = null;
       await refreshLists();
+      if (choice === 'move') await editor.reloadIfChanged();
       if (editor.getActiveNote() && !allNotes.some(n => n.id === editor.getActiveNote().id)) {
         if (allNotes[0]) await openNoteById(allNotes[0].id);
         else editor.clear('Folder deleted.');
@@ -306,6 +308,10 @@ export function initNotes() {
     if (!id) return;
     await editor.flush();
     await openNoteById(id);
+  });
+
+  document.addEventListener('routine:view-changed', event => {
+    if (event.detail?.view === 'notes') editor.reloadIfChanged();
   });
 
   document.addEventListener('routine:open-daily-note', () => {
