@@ -1,6 +1,3 @@
-/* Recurring tasks, subtasks, quick add, habits, cycle planning, backup, notes guide.
-   Loaded after the other sheets. */
-
 /* Sidebar tools read as navigation, not as buttons. */
 .sidebar .tool-launch:not(.primary) {
   min-height: 34px;
@@ -287,6 +284,10 @@
 .backup-form input {
   flex: 1 1 170px;
   min-width: 0;
+}
+
+.password-form input {
+  flex-basis: 100%;
 }
 
 .backup-status {

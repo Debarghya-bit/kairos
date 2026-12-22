@@ -1,8 +1,0 @@
--r requirements.txt
-
-# Tests
-pytest==9.2.0
-
-# Building release\Kairos.exe (build_exe.ps1)
-pyinstaller==6.22.3
-pyinstaller-hooks-contrib==2026.10

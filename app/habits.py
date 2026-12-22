@@ -1,5 +1,3 @@
-"""Daily habits: a name and the days it was done."""
-
 from datetime import date, timedelta
 
 from flask import Blueprint, jsonify, request

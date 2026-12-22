@@ -1,5 +1,4 @@
-# -*- mode: python ; coding: utf-8 -*-
-from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas = [
     ("templates", "templates"),
@@ -7,31 +6,7 @@ datas = [
     ("build_assets/kairos.ico", "build_assets"),
 ]
 binaries = []
-hiddenimports = [
-    "app",
-    "app.auth",
-    "app.cycle",
-    "app.db_crypto",
-    "app.extensions",
-    "app.models",
-    "app.security",
-    "app.stats",
-    "app.tasks",
-    "app.notes",
-    "app.notes.backlinks",
-    "app.notes.export",
-    "app.notes.extra_routes",
-    "app.notes.folders",
-    "app.notes.graph",
-    "app.notes.links",
-    "app.notes.migrate",
-    "app.notes.models",
-    "app.notes.parser",
-    "app.notes.routes",
-    "app.notes.search",
-    "sqlalchemy.dialects.sqlite",
-    "waitress",
-]
+hiddenimports = ["sqlalchemy.dialects.sqlite"]
 
 for pkg in ("webview", "pythonnet", "clr_loader", "sqlcipher3"):
     d, b, h = collect_all(pkg)
@@ -39,7 +14,6 @@ for pkg in ("webview", "pythonnet", "clr_loader", "sqlcipher3"):
     binaries += b
     hiddenimports += h
 
-datas += collect_data_files("certifi")
 hiddenimports += collect_submodules("limits")
 # flask_limiter.commands is the `flask limiter` CLI; it drags in rich + pygments
 # (~2 MB) and is never imported by the running app.

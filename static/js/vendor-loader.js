@@ -1,5 +1,3 @@
-// Chart.js is ~200 KB of script that only the Analytics, Habits and Cycle views use.
-// It is loaded the first time one of them draws a chart, not on every start.
 const CHART_SRC = new URL('../vendor/chart/chart.umd.min.js', import.meta.url).href;
 let chartPromise = null;
 

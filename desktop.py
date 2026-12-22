@@ -1,5 +1,3 @@
-"""Desktop entrypoint for Kairos (Waitress + Edge WebView2 / browser fallback)."""
-
 import argparse
 import ctypes
 import gc

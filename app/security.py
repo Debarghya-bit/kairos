@@ -1,23 +1,3 @@
-"""Authentication hardening: server-side sessions, progressive lockout,
-the per-device list of known accounts, and HTTP security headers.
-
-Design notes
-------------
-* Sessions: Flask's cookie only carries a random token. The server keeps its
-  SHA-256 digest in ``auth_session``; a request is authenticated only while that
-  row exists and has not expired. Rows are removed on logout, when the last open
-  page closes (after a short grace period so reloads survive), after a few minutes
-  without any page activity, after an absolute lifetime, and on every app start.
-  This is what forces a password prompt each time the app is opened again, even if
-  the browser/WebView restores old cookies.
-* Lockout: failures are counted server-side per account name *and* per client
-  address, so refreshing, restarting or switching accounts on the login screen
-  does not reset them. While locked, the password is not even checked.
-* Known accounts: a signed, HttpOnly cookie lists the accounts that have signed in
-  on this browser. It only drives which tiles the login screen shows; selecting a
-  tile never authenticates anything by itself.
-"""
-
 import hashlib
 import hmac
 import secrets
@@ -86,6 +66,14 @@ def end_session() -> None:
         db.session.commit()
     logout_user()
     session.clear()
+
+
+def end_other_sessions() -> None:
+    """Revoke the signed-in user's sessions except this one (the caller commits)."""
+    AuthSession.query.filter(
+        AuthSession.user_id == int(session["_user_id"]),
+        AuthSession.token_hash != _hash_token(session[SESSION_TOKEN_KEY]),
+    ).delete(synchronize_session=False)
 
 
 def _current_session_row():

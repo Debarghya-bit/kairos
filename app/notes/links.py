@@ -6,14 +6,7 @@ from sqlalchemy import func, update
 from ..extensions import db
 from ..models import Note
 from .models import NoteLink, NoteTag, note_aliases_list, sync_note_fts
-from .parser import (  # noqa: F401
-    MAX_LINKS_PER_NOTE,
-    mask_code_and_escapes,
-    parse_aliases,
-    parse_frontmatter,
-    parse_links,
-    parse_tags,
-)
+from .parser import parse_aliases, parse_links, parse_tags
 
 MAX_NOTE_BYTES = 1_048_576
 

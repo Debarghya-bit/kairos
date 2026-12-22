@@ -1,4 +1,3 @@
-"""Verify WCAG AA (>= 4.5:1) contrast across every theme x accent combination."""
 import re
 import sys
 from pathlib import Path

@@ -62,7 +62,6 @@ function initSidebar() {
   const syncSidebarState = () => {
     const expanded = mode === 'expanded' || (mode === 'hover' && (isHovered || isMenuOpen || isKeyboardFocus));
     const root = document.documentElement;
-    const prevExpanded = root.dataset.sidebarExpanded;
     root.dataset.sidebarMode = mode;
     root.dataset.sidebarExpanded = expanded ? 'true' : 'false';
     modeBtn.title = `Sidebar mode: ${MODE_LABELS[mode]}`;
@@ -71,9 +70,6 @@ function initSidebar() {
       opt.classList.toggle('is-active', active);
       opt.setAttribute('aria-checked', active ? 'true' : 'false');
     });
-    if (prevExpanded !== root.dataset.sidebarExpanded) {
-      document.dispatchEvent(new CustomEvent('routine:sidebar-resized', { detail: { expanded, mode } }));
-    }
   };
 
   const positionMenu = () => {

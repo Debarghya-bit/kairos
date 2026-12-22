@@ -1,19 +1,3 @@
-"""Menstrual cycle tracker: logged days in, cycle statistics and predictions out.
-
-Prediction model (calendar method, like Clue/Flo before they have sensor data):
-- A period is a run of bleeding days (light/medium/heavy; spotting does not count),
-  allowing a one-day gap inside the run.
-- Next period = last period start + average of the last 6 cycle lengths.
-- Ovulation = LUTEAL_DAYS before the next period. The luteal phase is the most
-  stable part of the cycle (mean 12.4 days, 95% range 7-17, in 612k cycles:
-  Bull et al., npj Digit Med 2019); 13 days fits that data better than the
-  textbook 14.
-- Fertile window = the 5 days before ovulation + ovulation day (Wilcox et al.,
-  NEJM 1995) plus one buffer day for ovulation-timing uncertainty.
-- Regularity uses FIGO 2018 terms: normal frequency 24-38 days, normal
-  duration up to 8 days, cycle-to-cycle variation up to 7-9 days.
-"""
-
 import json
 from datetime import date, timedelta
 from statistics import mean, pstdev
@@ -34,6 +18,7 @@ SYMPTOMS = (
 )
 MOODS = ("", "happy", "calm", "energetic", "sensitive", "irritable", "sad", "anxious")
 PHASES = ("menstrual", "follicular", "ovulatory", "luteal")
+# Mean luteal phase is 12.4 days over 612k cycles (Bull et al., npj Digit Med 2019), so not the textbook 14.
 LUTEAL_DAYS = 13
 MAX_GAP_DAYS = 2  # bleeding days at most this far apart belong to the same period
 HISTORY_CYCLES = 6  # cycles averaged for predictions

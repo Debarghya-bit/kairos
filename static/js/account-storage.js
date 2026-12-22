@@ -1,12 +1,4 @@
-/**
- * Per-account browser storage keys.
- *
- * Several features keep account-specific state in localStorage (open note tabs,
- * the daily-note template, Pomodoro counts, goals). On a device with several
- * accounts those must not leak from one account to another, so they are stored
- * under a key suffixed with the opaque account scope the server rendered into
- * the page. Pure UI preferences (theme, layout) stay device-wide.
- */
+// Keys are per account so notes, goals and timers never leak to another account on this device.
 import { accountScope } from './api.js';
 
 const ACCOUNT_KEYS = [

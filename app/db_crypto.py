@@ -1,5 +1,3 @@
-"""Full-database SQLCipher encryption and Windows DPAPI key management."""
-
 import ctypes
 import ctypes.wintypes as wintypes
 import os

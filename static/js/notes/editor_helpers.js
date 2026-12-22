@@ -1,5 +1,6 @@
 import { resolveNoteByTitle } from './api.js';
-import { escapeHtml, renderMarkdownToElement, splitFrontmatter } from './markdown.js';
+import { renderMarkdownToElement, splitFrontmatter } from './markdown.js';
+import { escapeHtml } from '../text.js';
 
 export function renderPropertiesPanel(markdown, propsEl, propsBody) {
   const { properties } = splitFrontmatter(markdown);

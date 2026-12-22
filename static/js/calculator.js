@@ -1,4 +1,5 @@
-import { CalcError, evaluate, evaluateProgrammer, formatProgrammerValue } from './calc-engine.js';
+import { bmi, CalcError, evaluate, evaluateProgrammer, formatProgrammerValue } from './calc-engine.js';
+import { escapeHtml } from './text.js';
 
 const SCI_PRIMARY = [
   ['2nd', '2nd'], ['sin(', 'sin'], ['cos(', 'cos'], ['tan(', 'tan'],
@@ -33,6 +34,11 @@ const KEYPAD = [
   '0', '.', ',', '=',
 ];
 
+const CM_PER_INCH = 2.54;
+const KG_PER_LB = 0.45359237;
+const NO_BMI = '—';
+const round1 = value => Math.round(value * 10) / 10;
+
 const KEY_LABELS = { '/': '÷', '*': '×', '-': '−' };
 
 export function initCalculator() {
@@ -65,13 +71,26 @@ export function initCalculator() {
             <option value="standard">Standard</option>
             <option value="scientific">Scientific</option>
             <option value="programmer">Programmer</option>
+            <option value="bmi">BMI</option>
           </select>
           <select data-angle aria-label="Angle unit">
             <option value="DEG">DEG</option>
             <option value="RAD">RAD</option>
             <option value="GRAD">GRAD</option>
           </select>
+          <select data-bmi-units aria-label="BMI units">
+            <option value="metric">cm / kg</option>
+            <option value="imperial">ft / lb</option>
+          </select>
           <button type="button" class="keycap" data-calc-copy>Copy</button>
+        </div>
+        <div class="calc-bmi">
+          <label data-bmi-metric>Height (cm)<input type="number" inputmode="decimal" min="0" step="any" data-bmi="cm"></label>
+          <label data-bmi-metric>Weight (kg)<input type="number" inputmode="decimal" min="0" step="any" data-bmi="kg"></label>
+          <label data-bmi-imperial hidden>Height (ft)<input type="number" inputmode="numeric" min="0" step="any" data-bmi="ft"></label>
+          <label data-bmi-imperial hidden>Height (in)<input type="number" inputmode="decimal" min="0" step="any" data-bmi="in"></label>
+          <label data-bmi-imperial hidden>Weight (lb)<input type="number" inputmode="decimal" min="0" step="any" data-bmi="lb"></label>
+          <p>For adults 20 and over. BMI is a screening guide and doesn't account for muscle, age or build.</p>
         </div>
         <div class="calc-memory">
           <button type="button" class="keycap" data-calc="mc">MC</button>
@@ -99,6 +118,48 @@ export function initCalculator() {
   const keypadEl = root.querySelector('#calc-keypad');
   const historyEl = root.querySelector('#calc-history');
 
+  const bmiInputs = Object.fromEntries([...root.querySelectorAll('[data-bmi]')].map(el => [el.dataset.bmi, el]));
+  let bmiUnits = 'metric';
+
+  /** Height in cm and weight in kg from the visible fields (0 when empty). */
+  const readBmi = () => {
+    const num = key => Number(bmiInputs[key].value) || 0;
+    return bmiUnits === 'metric'
+      ? { cm: num('cm'), kg: num('kg') }
+      : { cm: (num('ft') * 12 + num('in')) * CM_PER_INCH, kg: num('lb') * KG_PER_LB };
+  };
+
+  /** Switch units, carrying over what was typed. */
+  const setBmiUnits = units => {
+    const { cm, kg } = readBmi();
+    bmiUnits = units;
+    if (units === 'metric') {
+      bmiInputs.cm.value = cm ? round1(cm) : '';
+      bmiInputs.kg.value = kg ? round1(kg) : '';
+    } else {
+      const inches = round1(cm / CM_PER_INCH);
+      bmiInputs.ft.value = cm ? Math.floor(inches / 12) : '';
+      bmiInputs.in.value = cm ? round1(inches % 12) : '';
+      bmiInputs.lb.value = kg ? round1(kg / KG_PER_LB) : '';
+    }
+    root.querySelectorAll('[data-bmi-metric]').forEach(el => { el.hidden = units !== 'metric'; });
+    root.querySelectorAll('[data-bmi-imperial]').forEach(el => { el.hidden = units !== 'imperial'; });
+  };
+
+  const updateBmi = () => {
+    const { cm, kg } = readBmi();
+    const result = bmi(cm, kg);
+    displayEl.textContent = result ? result.value.toFixed(1) : NO_BMI;
+    let info = 'Enter your height and weight';
+    if (result) {
+      const [low, high] = result.healthyKg.map(v => round1(bmiUnits === 'metric' ? v : v / KG_PER_LB));
+      info = `<strong>${result.category}</strong> · healthy range for this height: ${low}–${high} ${bmiUnits === 'metric' ? 'kg' : 'lb'}`;
+    } else if (cm && kg) {
+      info = 'Check your height and weight';
+    }
+    baseReadout.innerHTML = `<span>${info}</span>`;
+  };
+
   const smartParen = expr => {
     const opens = (expr.match(/\(/g) || []).length;
     const closes = (expr.match(/\)/g) || []).length;
@@ -118,8 +179,9 @@ export function initCalculator() {
 
   const updateView = () => {
     modal.dataset.mode = mode;
+    baseReadout.hidden = mode !== 'programmer' && mode !== 'bmi';
+    if (mode === 'bmi') return updateBmi();
     displayEl.textContent = errorMsg || expression || '0';
-    baseReadout.hidden = mode !== 'programmer';
 
     if (mode === 'programmer') {
       try {
@@ -260,7 +322,8 @@ export function initCalculator() {
       return;
     }
     if (event.target.closest('[data-calc-copy]')) {
-      await navigator.clipboard?.writeText(expression || '0').catch(() => {});
+      const value = mode === 'bmi' ? displayEl.textContent : expression || '0';
+      if (value !== NO_BMI) await navigator.clipboard?.writeText(value).catch(() => {});
     }
   });
 
@@ -273,11 +336,18 @@ export function initCalculator() {
       updateView();
     } else if (event.target.matches('[data-angle]')) {
       angle = event.target.value;
+    } else if (event.target.matches('[data-bmi-units]')) {
+      setBmiUnits(event.target.value);
+      updateView();
     }
   });
 
+  root.addEventListener('input', event => {
+    if (event.target.matches('[data-bmi]')) updateBmi();
+  });
+
   document.addEventListener('keydown', event => {
-    if (!modal?.open || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!modal?.open || mode === 'bmi' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.target?.closest?.('select, input, textarea, [data-action="close-modal"], [data-resize-folder], [data-resize-reset]')) {
       return;
     }
@@ -294,10 +364,4 @@ export function initCalculator() {
   });
 
   updateView();
-}
-
-function escapeHtml(value) {
-  const span = document.createElement('span');
-  span.textContent = value;
-  return span.innerHTML;
 }

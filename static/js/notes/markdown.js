@@ -1,3 +1,5 @@
+import { escapeHtml } from '../text.js';
+
 let mdInstance = null;
 
 function getMd() {
@@ -8,13 +10,6 @@ function getMd() {
     mdInstance = { render: s => `<pre>${escapeHtml(s)}</pre>` };
   }
   return mdInstance;
-}
-
-export function escapeHtml(str) {
-  const span = document.createElement('span');
-  span.textContent = str == null ? '' : String(str);
-  // Also escape quotes: callers put the result inside attribute values.
-  return span.innerHTML.replace(/"/g, '&quot;');
 }
 
 export function splitFrontmatter(markdown) {
@@ -168,20 +163,26 @@ function preprocessMarkdown(rawBody, bodyStartLine, knownTitlesSet, phPrefix) {
   return { mdText, placeholders: allPlaceholders };
 }
 
+/** Split a rendered "[!type] Title<br>body" paragraph, or null if it is not a callout. */
+export function parseCallout(html) {
+  // [\s\S]: markdown-it puts a newline after each <br>, which "." would not match.
+  const m = html.match(/^\[!(note|tip|warning|danger|info)\]\s*([\s\S]*)$/i);
+  if (!m) return null;
+  const kind = m[1].toLowerCase();
+  const [title, ...body] = m[2].split('<br>');
+  return { kind, title: title.trim() || kind.toUpperCase(), body: body.join('<br>').trim() };
+}
+
 function postprocessCalloutsAndHeadings(container) {
   // Style > [!type] Title callouts
   container.querySelectorAll('blockquote').forEach(bq => {
     const firstP = bq.querySelector('p');
     if (!firstP) return;
-    const m = firstP.innerHTML.match(/^\[!(note|tip|warning|danger|info)\]\s*(.*)$/i);
-    if (!m) return;
-    const kind = m[1].toLowerCase();
-    const rest = m[2];
+    const callout = parseCallout(firstP.innerHTML);
+    if (!callout) return;
+    const { kind, title, body } = callout;
     bq.classList.add('md-callout', `callout-${kind}`);
-    const nlIdx = rest.indexOf('<br>');
-    const titleHtml = nlIdx === -1 ? (rest || kind.toUpperCase()) : (rest.slice(0, nlIdx) || kind.toUpperCase());
-    const bodyHtml = nlIdx === -1 ? '' : rest.slice(nlIdx + 4);
-    firstP.innerHTML = `<strong class="callout-title">${titleHtml}</strong>${bodyHtml ? `<span class="callout-body">${bodyHtml}</span>` : ''}`;
+    firstP.innerHTML = `<strong class="callout-title">${title}</strong>${body ? `<span class="callout-body">${body}</span>` : ''}`;
   });
 
   // Add heading anchors & block unsafe hrefs

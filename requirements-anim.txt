@@ -1,4 +1,0 @@
-# Build-time only: renders the logo, sidebar icon and name animations
-# (tools/kairos_anim/build.py). The app itself never imports these.
-manim>=0.19
-pillow>=10

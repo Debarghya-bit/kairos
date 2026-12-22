@@ -1,11 +1,4 @@
-"""Checkbox lines in notes that carry a date become calendar tasks.
-
-    - [ ] Call the dentist @2026-12-20 !high
-
-The note is the source of truth: saving it adds, updates and removes its tasks.
-Ticking, editing or deleting such a task in the calendar rewrites its line in the note.
-"""
-
+# The note is the source of truth: its dated checkbox lines create, update and remove the tasks.
 import re
 from datetime import date, datetime, timezone
 

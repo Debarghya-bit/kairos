@@ -1,5 +1,3 @@
-"""Test helper: sign a test client in through a real server-side session."""
-
 import secrets
 
 from app.extensions import db

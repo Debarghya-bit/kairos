@@ -9,7 +9,7 @@ from ..extensions import db, json_body
 from ..models import Note
 from .export import build_export_zip, import_notes_upload
 from .graph import build_graph
-from .links import MAX_NOTE_BYTES, parse_frontmatter, sync_note_metadata
+from .links import MAX_NOTE_BYTES, sync_note_metadata
 from .models import Folder, NoteTag, note_aliases_list
 
 

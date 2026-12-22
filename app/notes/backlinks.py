@@ -4,8 +4,9 @@ from datetime import datetime, timezone
 from sqlalchemy import func, or_
 
 from ..models import Note
-from .links import mask_code_and_escapes, parse_frontmatter, parse_links, sync_note_metadata
+from .links import sync_note_metadata
 from .models import NoteLink, note_aliases_list
+from .parser import mask_code_and_escapes, parse_frontmatter, parse_links
 
 
 def _snippet_around(text, start, end, radius=55):

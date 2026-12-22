@@ -1,169 +1,214 @@
-# Kairos
+<p align="center">
+  <img src="static/img/kairos.svg" alt="Kairos logo" width="96" height="96">
+</p>
 
-Kairos is a personal productivity app for Windows that runs entirely on your own computer. It brings a calendar, Markdown notes, habits, focus tools and analytics into one window. All data is kept in an encrypted local database, and nothing is sent to a server.
+<h1 align="center">Kairos</h1>
 
-It runs as a desktop app (`Kairos.exe`) or as a local web app in your browser.
+<p align="center">
+  A private productivity app for Windows: calendar, notes, habits, focus tools and analytics in one window.
+</p>
 
-To just use it, download [`release/Kairos.exe`](release/Kairos.exe) and run it. Nothing needs to be installed except Microsoft Edge WebView2, which comes with Windows 10 and 11.
+<p align="center">
+  <a href="release/Kairos.exe">Download</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#security-and-privacy">Security</a> ·
+  <a href="#development">Development</a>
+</p>
+
+---
+
+Kairos runs entirely on your own computer. Your data is stored in an encrypted local database, with no cloud service, online account or telemetry. It is available as a single-file desktop app and can also run as a local web app in your browser.
+
+## Contents
+
+- [Installation](#installation)
+- [Features](#features)
+- [Security and privacy](#security-and-privacy)
+- [Data storage](#data-storage)
+- [Development](#development)
+- [Architecture](#architecture)
+- [Acknowledgements](#acknowledgements)
+
+## Installation
+
+1. Download [`Kairos.exe`](release/Kairos.exe) (about 18 MB).
+2. Run it. There is no installer.
+3. Create an account. It exists only on your computer.
+
+**Requirements:** Windows 10 or 11 (64-bit) with Microsoft Edge WebView2, which is included with Windows 11 and most Windows 10 installations. If WebView2 is missing, Kairos opens in your default browser instead and shows a small message box. Keep the box open while you use the app, and choose **No** to quit.
+
+> [!IMPORTANT]
+> There is no password recovery. Keep your account password and any backup passwords somewhere safe.
 
 ## Features
 
-**Calendar and tasks**
-- Day, week, month and schedule views with drag-and-drop and resizing
-- Time-blocking: drag a task from the day list onto the grid to give it a time
-- Plain-text quick add: `Pay rent fri 5pm !high every month` fills in the date, time, priority and repeat, and shows a preview while you type
-- Repeating tasks (daily, weekdays, weekly, monthly, yearly) and subtask checklists
-- Priorities, colours and up to five reminders per task, shown as in-app notifications and a daily summary
+### Calendar and tasks
 
-**Notes**
+- Day, week, month and schedule views, with drag-and-drop and resizing
+- Time-blocking by dragging tasks from the day list onto the grid
+- Plain-text quick add with a live preview: `Pay rent fri 5pm !high every month`
+- Repeating tasks, subtask checklists, priorities and colours
+- Up to five reminders per task, plus a daily summary
+
+### Notes
+
 - Markdown editor with source, split and reading modes
-- `[[Wikilinks]]`, embeds, backlinks, unlinked mentions, tags, aliases and frontmatter properties
-- Daily notes from a template, a link graph, a quick switcher (`Ctrl+K`) and a command palette (`Ctrl+Shift+P`)
-- Full-text search with `tag:`, `path:`, `"exact"` and `-exclude`
-- Tasks written in notes: `- [ ] Book flights @2026-12-20 !high` shows up on the calendar. Ticking it in either place ticks it in the other.
-- A built-in guide (the **Guide** button) explains how to get the most out of the notes features
-- Import and export as Markdown `.zip`
+- `[[Wikilinks]]`, embeds, backlinks, tags, aliases and frontmatter properties
+- Link graph, daily notes, quick switcher (`Ctrl+K`) and command palette (`Ctrl+Shift+P`)
+- Full-text search with `tag:`, `path:`, `"exact"` and `-exclude` filters
+- Two-way task sync: `- [ ] Book flights @2026-12-20 !high` also appears on the calendar
+- Import and export as a Markdown `.zip`
 
-**Habits and insights**
+### Habits and analytics
+
 - Daily habit tracking with streaks and a 30-day completion chart
-- Analytics: completion trends, priority breakdown, peak hours and a 12-week heatmap
-- Optional cycle tracker with predictions, and planning tips based on how your own task completion varies by cycle phase
+- Completion trends, priority breakdown, peak hours and a 12-week heatmap
+- Optional menstrual cycle tracker with predictions and planning insights
 
-**Tools**
+### Tools and appearance
+
 - Clock, timer, stopwatch and Pomodoro timer
-- Calculator
+- Calculator with standard, scientific, programmer and BMI modes
 - Themes, accent colours and glass effects
 
-## Privacy and security
+> [!NOTE]
+> Cycle predictions and BMI results are general estimates, not medical advice.
 
-- **Encrypted database.** The SQLite database is encrypted with SQLCipher. On Windows, the key is protected with DPAPI and tied to your Windows account.
-- **Encrypted backups.** Settings → Backup exports your tasks, notes, habits and cycle log to one `.kairos-backup` file locked with a password you choose. Restoring from a backup replaces the account's current data.
-- **Sessions held by the server.** The session cookie only carries a random token, and the server can revoke it. You are signed out when the app closes, after a few minutes of inactivity, and every time the app starts.
-- **Lockout.** Failed sign-ins are counted on the server, per account and per client, with lockouts that get longer after each one.
-- **Hardened requests.** CSRF protection, a strict Content Security Policy with a nonce for each page, rate limiting on sensitive routes, and no caching of signed-in pages.
-- **Multiple accounts.** Several people can use the same install, each with separate data.
+## Security and privacy
 
-## Performance
+| Area | Protection |
+| --- | --- |
+| Database | Encrypted with SQLCipher. On Windows, the key is protected by DPAPI and tied to your Windows account. |
+| Backups | Exported to a single `.kairos-backup` file, encrypted with a password you choose. |
+| Sessions | Held by the server and revocable. You are signed out when the app closes and each time it starts. |
+| Sign-in | Failed attempts are counted per account and per client, with progressively longer lockouts. |
+| Password changes | Require the current password and sign out the account's other open sessions. |
+| Requests | CSRF protection, a strict Content Security Policy, rate limits on sensitive routes, and no caching of signed-in pages. |
+| Accounts | Several people can share one installation, each with separate data. |
 
-Kairos is built to stay light while it sits open all day:
+Restoring a backup replaces all current data in that account.
 
-- **Single small executable.** `Kairos.exe` is about 18 MB. Python bytecode is built without docstrings and asserts, and unused parts of the standard library (Tcl/Tk, unittest, pydoc and others) are left out.
-- **Fewer background processes.** WebView2's network service runs inside its browser process instead of a process of its own. GPU drawing stays on, so the glass effects are not drawn on the CPU.
-- **Lean server.** The local Waitress server runs 4 worker threads, and objects created at start-up are frozen out of Python's garbage collector.
-- **Timers wake once a second.** The timer and Pomodoro update only when the shown second changes, not on every screen refresh. The stopwatch only draws while the clock window is open. The clock stops ticking while the window is hidden.
-- **Charts load on demand.** Chart.js (about 200 KB) loads the first time you open Habits, Analytics or Cycle, and charts are drawn only for the view on screen.
+## Data storage
 
-If WebView2 is not available, Kairos opens in your default browser and shows a small message box. Keep it open while you use the app, and choose **No** to quit.
+| How Kairos is run | Data location |
+| --- | --- |
+| Desktop app | `%LOCALAPPDATA%\Kairos\` |
+| Portable | `instance\` next to `Kairos.exe`, if it already contains `productivity.db` |
+| Development server | `instance\` in the project folder |
+| Custom | The folder set in the `KAIROS_DATA_DIR` environment variable |
 
-## Getting started
+The `instance` folder contains the encrypted database and its keys. Do not share or commit it.
 
-Requirements: Windows 10 or 11 and Python 3.13.
+<details>
+<summary>Upgrading from Routine</summary>
 
-### Run as a desktop app
+Kairos was previously called Routine. On first start, it moves an existing `%LOCALAPPDATA%\Routine\` folder to `%LOCALAPPDATA%\Kairos\`. It also accepts `ROUTINE_DATA_DIR` and can restore `.routine-backup` files.
+
+</details>
+
+## Development
+
+### Setup
+
+Development requires Windows 10 or 11 and Python 3.13.
 
 ```powershell
-python -m venv .venv
+git clone https://github.com/Debarghya-bit/kairos.git
+cd kairos
+py -3.13 -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-python desktop.py
 ```
 
-### Run in the browser (development)
+`requirements.txt` covers the app, the tests and the executable build.
+
+### Running
+
+| Command | Result |
+| --- | --- |
+| `python desktop.py` | Opens the desktop window |
+| `python desktop.py --browser` | Opens the app in your default browser |
+| `python run.py` | Starts the development server at http://127.0.0.1:5000 |
+
+### Configuration
+
+Settings are read from environment variables, which are listed in [`.env.example`](.env.example). All of them are optional. If `SECRET_KEY` is not set, Kairos generates a private key on first run.
+
+### Testing
 
 ```powershell
-pip install -r requirements.txt
-python run.py
+python -m pytest -q
+python tests/check_contrast.py
 ```
 
-Then open http://127.0.0.1:5000.
+The first command runs the test suite. The second checks that every theme and accent combination meets the WCAG AA contrast ratio.
 
-Settings can be overridden through environment variables. See [.env.example](.env.example). If `SECRET_KEY` is not set, the app generates a private key on first run.
+### Building the executable
 
-## Building Kairos.exe
+The build script expects its own environment in `.venv-build`:
 
 ```powershell
-python -m venv .venv-build
-.venv-build\Scripts\pip install -r requirements-dev.txt
+py -3.13 -m venv .venv-build
+.venv-build\Scripts\pip install -r requirements.txt
 .\build_exe.ps1
 ```
 
-The single-file executable (about 18 MB) is written to `release\Kairos.exe`. PyInstaller's intermediate files go to `%TEMP%\kairos-pyinstaller-work`, so `release\` only ever holds the exe. Run the script without redirecting its output: PowerShell treats PyInstaller's log on stderr as an error when it is redirected. To check that a build works without touching real data:
+The result is written to `release\Kairos.exe`. Do not redirect the script's output: PowerShell treats PyInstaller's log as an error when it is redirected.
+
+To check a build without touching real data:
 
 ```powershell
 $env:KAIROS_DATA_DIR = "$env:TEMP\kairos-smoke"; .\release\Kairos.exe --smoke-test
 ```
 
-## Where data is stored
+### Rendering the animations
 
-| Mode | Location |
-| --- | --- |
-| Desktop app | `%LOCALAPPDATA%\Kairos\` |
-| Portable | an `instance\` folder next to `Kairos.exe`, if it already exists |
-| `python run.py` | `instance\` in the project folder |
-| Any mode | the folder named by the `KAIROS_DATA_DIR` environment variable |
-
-The `instance` folder holds the encrypted database and its keys. Never share or commit it.
-
-Kairos was called Routine before. On first start it moves an existing `%LOCALAPPDATA%\Routine\` folder to `%LOCALAPPDATA%\Kairos\`, and it still reads `ROUTINE_DATA_DIR` and restores `.routine-backup` files.
-
-## Animations
-
-The logo and the "Kairos" wordmark are animated with [manim](https://www.manim.community/). The app does not run manim: `tools/kairos_anim/build.py` renders every animation ahead of time into WebP sprite sheets in `static/anim/`, and `static/js/sprite-anim.js` plays them. The logo intro plays on the sign-in screen, and the sidebar logo animates on hover. Sidebar options lift onto a pane of glass on hover (`static/css/sidebar-glass.css`). All of it respects the Motion setting.
-
-To change an animation, edit its scene in `build.py` and render again:
+The logo and wordmark animations are rendered ahead of time with [Manim](https://www.manim.community/), so the app itself does not need it. To change one, edit its scene in `tools/kairos_anim/build.py` and render again:
 
 ```powershell
 py -3.13 -m venv .venv-manim
-.venv-manim\Scripts\python -m pip install -r requirements-anim.txt
+.venv-manim\Scripts\python -m pip install "manim>=0.19" "pillow>=10"
 .venv-manim\Scripts\python tools\kairos_anim\build.py
 ```
 
-Pass sheet names (for example `logo-hover name-kairos`) to render only those. The script also writes the app icon, `build_assets\kairos.ico`. The wordmark is rendered in DM Sans, which is served from `static/fonts/` (SIL Open Font License, see `static/fonts/OFL.txt`).
+Add sheet names, such as `logo-hover name-kairos`, to render only those. The script also writes the app icon.
 
-## Running the tests
+## Architecture
 
-```powershell
-pip install -r requirements-dev.txt
-python -m pytest -q --ignore=tests/e2e_cdp.py
-```
-
-`tests/e2e_cdp.py` is a helper for driving the live app window over the Chrome DevTools Protocol, not a test file.
-
-`tests/check_contrast.py` checks that every theme and accent combination meets WCAG AA contrast:
-
-```powershell
-python tests/check_contrast.py
-```
-
-## Project structure
+| Layer | Technology |
+| --- | --- |
+| Backend | Python, Flask, SQLAlchemy, SQLCipher |
+| Frontend | JavaScript modules, Chart.js, markdown-it, DOMPurify, D3 |
+| Desktop | pywebview with WebView2, served by Waitress |
+| Packaging | PyInstaller |
 
 ```
-app/                Flask backend
-  __init__.py       app factory, schema migrations
-  auth.py           sign-in, sign-up, multi-account login
-  security.py       sessions, lockout, security headers
-  db_crypto.py      SQLCipher encryption and DPAPI key storage
-  tasks.py          task API (recurrence, subtasks, quick add)
-  quickadd.py       plain-text task parser
-  note_tasks.py     syncs dated note checkboxes with calendar tasks
-  habits.py         habits API
-  cycle.py          cycle tracker and phase statistics
-  stats.py          analytics API
-  backup.py         encrypted backup and restore
-  notes/            notes API: links, tags, search, graph, import/export
-static/             CSS, JavaScript modules, vendored libraries, fonts
-  js/vendor-loader.js loads Chart.js the first time a chart is drawn
-  anim/             pre-rendered logo and wordmark animations
-templates/          Jinja templates
-tests/              pytest suite and browser end-to-end helpers
-desktop.py          desktop launcher (waitress + pywebview)
-desktop_backdrop.py Windows 11 acrylic glass behind the window
-run.py              development server
-tools/kairos_anim/  manim scenes that render the logo and wordmark animations
-Kairos.spec         PyInstaller build definition
-build_exe.ps1       build script
+app/                  Flask backend
+  __init__.py         App factory and schema migrations
+  auth.py             Sign-in, sign-up and password changes
+  security.py         Sessions, lockout and security headers
+  db_crypto.py        Database encryption and key storage
+  tasks.py            Task API
+  quickadd.py         Plain-text task parser
+  note_tasks.py       Sync between notes and calendar tasks
+  habits.py           Habits API
+  cycle.py            Cycle tracker
+  stats.py            Analytics API
+  backup.py           Encrypted backup and restore
+  notes/              Notes API: links, tags, search, graph, import and export
+static/               Styles, scripts, fonts, animations and vendored libraries
+templates/            Jinja templates
+tests/                Test suite
+tools/kairos_anim/    Animation source
+desktop.py            Desktop launcher
+desktop_backdrop.py   Windows 11 acrylic window effect
+run.py                Development server
+Kairos.spec           PyInstaller configuration
+build_exe.ps1         Build script
 ```
 
-## Tech stack
+Kairos is designed to stay light while it is open all day. Charts load only when first needed, timers update once a second, and the clock stops while the window is hidden.
 
-Python, Flask, SQLAlchemy and SQLCipher on the backend. Plain JavaScript modules, Chart.js, markdown-it and DOMPurify on the frontend. The desktop app uses pywebview with WebView2 and is packaged with PyInstaller.
+## Acknowledgements
+
+Kairos uses the [DM Sans](https://github.com/googlefonts/dm-fonts) typeface under the [SIL Open Font License](static/fonts/OFL.txt).

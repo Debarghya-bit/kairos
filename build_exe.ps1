@@ -5,7 +5,7 @@ Set-Location $Root
 
 $PyInstaller = Join-Path $Root ".venv-build\Scripts\pyinstaller.exe"
 if (-not (Test-Path $PyInstaller)) {
-    throw "Build environment not found at .venv-build. Create it and run: pip install -r requirements-dev.txt"
+    throw "Build environment not found at .venv-build. Create it and run: pip install -r requirements.txt"
 }
 
 # The finished executable goes to release\; PyInstaller's intermediate files go

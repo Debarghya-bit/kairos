@@ -3,15 +3,10 @@ import { cssVars } from './analytics.js';
 import { isMotionEnabled } from './prefs.js';
 import { localDateString } from './tasks.js';
 import { chartReady } from './vendor-loader.js';
+import { escapeHtml } from './text.js';
 
 const DAYS_SHOWN = 7;
 const CHART_DAYS = 30;
-
-function escapeHtml(value) {
-  const span = document.createElement('span');
-  span.textContent = value == null ? '' : String(value);
-  return span.innerHTML.replace(/"/g, '&quot;');
-}
 
 /** A habit counts from when it was added, or from an earlier day ticked by hand. */
 function startOf(habit) {

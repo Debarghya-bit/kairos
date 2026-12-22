@@ -1,15 +1,3 @@
-/**
- * Keeps the signed-in session tied to the app actually being open.
- *
- * - A heartbeat every 30 s keeps the server-side session alive while a page is
- *   open; the server revokes sessions that stop hearing from any page.
- * - When the last open Kairos page is closed, a beacon asks the server to end
- *   the session (after a short grace period, so a reload does not sign you out).
- * - Pages in other tabs learn about logout / account switches immediately.
- *
- * The server is the only authority: this module never decides on its own that a
- * user is signed in; it only reacts to what the server answers.
- */
 import { accountScope, withAuthHeaders } from './api.js';
 
 const HEARTBEAT_MS = 30_000;

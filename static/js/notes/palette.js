@@ -1,4 +1,4 @@
-import { escapeHtml } from './markdown.js';
+import { escapeHtml } from '../text.js';
 
 function fuzzyScore(text, query) {
   if (!query) return 1;

@@ -1,5 +1,6 @@
 import { getBacklinks, linkUnlinkedMention } from './api.js';
-import { escapeHtml, extractHeadings } from './markdown.js';
+import { extractHeadings } from './markdown.js';
+import { escapeHtml } from '../text.js';
 
 export function createBacklinksPanel({ root, linkedEl, unlinkedEl, outlineEl, onOpenNote, onJumpHeading, onLinkedMention }) {
   let currentNoteId = null;

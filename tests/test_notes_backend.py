@@ -11,9 +11,9 @@ import pytest
 from app import create_app
 from app.extensions import db
 from app.models import Note
-from app.notes.links import parse_aliases, parse_links, parse_tags, rewrite_links_for_rename
+from app.notes.links import parse_aliases, parse_links, parse_tags
 from app.notes.migrate import migrate_notes_schema
-from app.notes.models import Folder, NoteLink, NoteTag
+from app.notes.models import Folder
 
 
 def make_app(db_uri="sqlite:///:memory:"):

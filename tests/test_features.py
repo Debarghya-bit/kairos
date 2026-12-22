@@ -1,5 +1,3 @@
-"""Recurring tasks, subtasks, quick add, note tasks, habits, cycle productivity, backup."""
-
 import io
 import shutil
 import subprocess
@@ -217,18 +215,32 @@ def test_backup_restores_undated_tasks_and_gender_rejects_bad_json():
 
 
 def test_frontend_logic():
-    """Plain-logic checks of the JS modules; the full UI run is tests/e2e_cdp.py."""
+    """Plain-logic checks of the JS modules."""
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
     script = """
       globalThis.document = { querySelector: () => null, documentElement: { dataset: {} } };
       globalThis.localStorage = { getItem: () => null };
-      const { evaluate } = await import('./static/js/calc-engine.js');
+      const { bmi, evaluate } = await import('./static/js/calc-engine.js');
       const near = (a, b) => { if (Math.abs(a - b) > 1e-9) throw new Error(`${a} != ${b}`); };
       near(evaluate('sinh(1)', { angle: 'DEG' }), 1.1752011936);
       near(evaluate('atanh(0.5)', { angle: 'DEG' }), 0.5493061443);
       near(evaluate('sin(30)', { angle: 'DEG' }), 0.5);
+      const cat = (cm, kg) => { const r = bmi(cm, kg); return r && `${r.value} ${r.category}`; };
+      for (const [cm, kg, want] of [
+        [175, 70, '22.9 Healthy weight'], [100, 18.4, '18.4 Underweight'], [100, 18.5, '18.5 Healthy weight'],
+        [100, 24.96, '25 Overweight'], [100, 30, '30 Obesity'], [1.75, 70, null], [175, 0, null],
+      ]) if (cat(cm, kg) !== want) throw new Error(`bmi ${cm}/${kg}: ${cat(cm, kg)}`);
+      const { parseCallout } = await import('./static/js/notes/markdown.js');
+      for (const [html, want] of [
+        ['[!tip] T<br>\\nline 1<br>\\nline 2', 'tip|T|line 1<br>\\nline 2'], ['[!NOTE] Only title', 'note|Only title|'],
+        ['[!info]<br>\\nbody', 'info|INFO|body'], ['plain quote', ''], ['[!other] x', ''],
+      ]) {
+        const c = parseCallout(html);
+        const got = c ? [c.kind, c.title, c.body].join('|') : '';
+        if (got !== want) throw new Error(`callout ${html}: ${got}`);
+      }
       const { lateNewReminders } = await import('./static/js/notifications.js');
       const task = (id, start_time) => ({ id, date: '2026-12-18', start_time, all_day: false, reminders: [0] });
       const now = new Date('2026-12-18T15:00:00').getTime();

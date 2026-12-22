@@ -2,6 +2,7 @@ import { accountKey } from './account-storage.js';
 import { api } from './api.js';
 import { playAlarmChime } from './clock.js';
 import { localDateString } from './tasks.js';
+import { escapeHtml } from './text.js';
 
 const MAX_ITEMS = 60;
 const MAX_REMINDERS = 5;
@@ -33,12 +34,6 @@ function readJson(key, fallback) {
   } catch {
     return fallback;
   }
-}
-
-function escapeHtml(value) {
-  const span = document.createElement('span');
-  span.textContent = value == null ? '' : String(value);
-  return span.innerHTML.replace(/"/g, '&quot;');
 }
 
 function save() {

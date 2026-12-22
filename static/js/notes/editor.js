@@ -1,6 +1,7 @@
 import { ApiConflictError, getNote, resolveNoteByTitle, updateNote } from './api.js';
 import { applyMarkdownAction, renderPropertiesPanel, resolveEmbedsInContainer } from './editor_helpers.js';
-import { escapeHtml, extractHeadings, renderMarkdownToElement } from './markdown.js';
+import { extractHeadings, renderMarkdownToElement } from './markdown.js';
+import { escapeHtml } from '../text.js';
 
 export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, onCreateAndOpen, onFilterTag, onTitleDraft }) {
   const {

@@ -1,8 +1,3 @@
-"""Plain-text task entry: "Pay rent fri 5pm !high every month" -> task fields.
-
-Also holds the recurrence date maths shared by the task API.
-"""
-
 import calendar
 import re
 from datetime import date, timedelta

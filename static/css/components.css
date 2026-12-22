@@ -1,11 +1,4 @@
 /* Overview */
-.overview-kpis {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-3);
-  margin-bottom: var(--space-4);
-}
-
 .overview-kpi {
   padding: var(--space-4);
   display: grid;
@@ -47,27 +40,6 @@
 .overview-kpi-pair > span:last-child {
   font-size: 1.15rem;
   font-weight: 500;
-}
-
-.overview-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-  gap: var(--space-4);
-  margin-bottom: var(--space-4);
-}
-
-.overview-bento {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  gap: var(--space-4);
-  align-items: start;
-}
-
-.overview-col-main,
-.overview-col-side {
-  display: grid;
-  gap: var(--space-4);
-  min-width: 0;
 }
 
 .focus-card {
@@ -600,12 +572,6 @@
 }
 
 /* Notes */
-.notes-layout {
-  display: grid;
-  grid-template-columns: minmax(210px, 0.58fr) minmax(0, 2fr);
-  gap: var(--space-4);
-}
-
 .note-list {
   padding: var(--space-2);
   display: grid;
@@ -1945,12 +1911,6 @@
   accent-color: var(--accent);
 }
 
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-3);
-}
-
 .stat {
   padding: var(--space-4);
   display: grid;
@@ -1978,13 +1938,6 @@
   background: var(--accent);
   transform-origin: left center;
   transform: scaleX(0);
-}
-
-.insights-strip {
-  margin-top: var(--space-3);
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-3);
 }
 
 .insight-mini {
@@ -2036,14 +1989,6 @@
   position: relative;
   height: 295px;
   min-width: 0;
-}
-
-.analytics-subgrid,
-.analytics-bottom-grid {
-  margin-top: var(--space-4);
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4);
 }
 
 .subchart-card,
@@ -2262,14 +2207,6 @@
   min-width: 0;
 }
 
-.settings-status-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--accent);
-  flex-shrink: 0;
-}
-
 .settings-toolbar-label {
   font-size: 0.9rem;
   font-weight: 500;
@@ -2278,19 +2215,6 @@
 
 .settings-grid {
   display: block;
-}
-
-.settings-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.9fr);
-  gap: var(--space-4);
-  align-items: start;
-}
-
-.settings-main-col {
-  display: grid;
-  gap: var(--space-4);
-  min-width: 0;
 }
 
 .settings-preview-col {
@@ -2825,12 +2749,6 @@
 }
 
 @media (max-width: 960px) {
-  .overview-hero,
-  .overview-bento,
-  .settings-layout {
-    grid-template-columns: 1fr;
-  }
-
   .settings-preview-sticky {
     position: static;
   }
@@ -2846,27 +2764,12 @@
 }
 
 @media (max-width: 850px) {
-  .overview-kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .notes-layout,
   .settings-grid {
     grid-template-columns: 1fr;
   }
 
   .note-list {
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  }
-
-  .stats-grid,
-  .insights-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .analytics-subgrid,
-  .analytics-bottom-grid {
-    grid-template-columns: 1fr;
   }
 
   .gcal-month-grid {
@@ -2880,10 +2783,7 @@
 }
 
 @media (max-width: 460px) {
-  .overview-kpis,
   .overview-tools-grid,
-  .stats-grid,
-  .insights-strip,
   .prio-chart-layout,
   .event-row-2 {
     grid-template-columns: 1fr;

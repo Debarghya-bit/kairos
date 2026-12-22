@@ -10,13 +10,13 @@ from .extra_routes import register_extra_routes
 from .folders import register_folder_routes
 from .links import (
     MAX_NOTE_BYTES,
-    parse_frontmatter,
     refresh_incoming_targets,
     rewrite_links_for_rename,
     sync_note_metadata,
     unique_title,
 )
 from .models import Folder, NoteTag, delete_note_fts, note_aliases_list
+from .parser import parse_frontmatter
 from .search import search_notes
 
 bp = Blueprint("notes", __name__, url_prefix="/api")

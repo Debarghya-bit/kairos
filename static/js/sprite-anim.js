@@ -1,13 +1,3 @@
-/**
- * Plays the manim-rendered sprite sheets in static/anim/ (built by
- * tools/kairos_anim/build.py) over the real logo and wordmark.
- *
- * Every animation starts and ends on the resting drawing, so the player
- * hides the real element, steps through the frames on top of it, then shows
- * the real element again. The wordmark is an alpha mask painted in the
- * element's own text colour, so it follows the theme; the logo keeps its
- * brand colours.
- */
 import { isMotionEnabled } from './prefs.js';
 
 const ANIM_BASE = '/static/anim/';

@@ -4,6 +4,7 @@ import { closeOpenModal, openModal } from './modal.js';
 import { notify } from './notifications.js';
 import { localDateString } from './tasks.js';
 import { chartReady } from './vendor-loader.js';
+import { escapeHtml } from './text.js';
 
 const PHASES = ['menstrual', 'follicular', 'ovulatory', 'luteal'];
 const FLOWS = [['', 'None'], ['spotting', 'Spotting'], ['light', 'Light'], ['medium', 'Medium'], ['heavy', 'Heavy']];
@@ -51,12 +52,6 @@ const HORMONE_COLORS = { Estrogen: '#d6336c', Progesterone: '#7b4b94', LH: '#0f8
 let state = null;
 let monthCursor = null;
 const charts = {};
-
-function escapeHtml(value) {
-  const span = document.createElement('span');
-  span.textContent = value == null ? '' : String(value);
-  return span.innerHTML.replace(/"/g, '&quot;');
-}
 
 const parse = iso => new Date(`${iso}T12:00:00`);
 const addDays = (iso, n) => {
@@ -474,7 +469,6 @@ async function load() {
 function apply(next) {
   state = next;
   render();
-  document.dispatchEvent(new CustomEvent('routine:cycle-changed'));
 }
 
 /** Once a day: tell the user about an upcoming or late period. */

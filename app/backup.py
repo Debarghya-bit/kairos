@@ -1,10 +1,3 @@
-"""Password-encrypted backup of one account's data, and restore from it.
-
-The backup file is a SQLCipher database (the same encryption the app's own
-database uses) keyed with the password the user picks, holding one JSON row.
-Restoring replaces the account's tasks, notes, folders, habits and cycle log.
-"""
-
 import json
 import os
 import tempfile

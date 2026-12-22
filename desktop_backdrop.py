@@ -1,11 +1,3 @@
-"""Native Windows 11 glass (acrylic) backdrop for the Kairos desktop window.
-
-The page asks for it through the pywebview JS bridge (``window.pywebview.api``).
-When enabled, the WebView2 control is made transparent and DWM paints a blurred
-acrylic backdrop of whatever is behind the window, so the page's translucent
-glass panels sit over the real desktop.
-"""
-
 from __future__ import annotations
 
 import ctypes
@@ -84,10 +76,6 @@ class BackdropController:
             self._state_file.write_text(json.dumps(self._state), encoding="utf-8")
         except Exception:
             logger.exception("Could not save backdrop state")
-
-    @property
-    def initial_mode(self) -> str:
-        return self._state["mode"]
 
     # --- window plumbing -------------------------------------------------
     def attach(self, window) -> None:
@@ -173,9 +161,6 @@ class DesktopApi:
 
     def __init__(self, controller: BackdropController):
         self._controller = controller
-
-    def backdrop_support(self) -> dict:
-        return {"acrylic": acrylic_supported(), "mode": self._controller.initial_mode}
 
     def set_backdrop(self, mode="none", dark=False) -> bool:
         return bool(self._controller.apply(str(mode), bool(dark)))

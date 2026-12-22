@@ -1,4 +1,4 @@
-import { escapeHtml } from './markdown.js';
+import { escapeHtml } from '../text.js';
 
 export function createWikilinkAutocomplete({ textarea, popup, getNotes, onInsert, onCreateTarget }) {
   let active = false;

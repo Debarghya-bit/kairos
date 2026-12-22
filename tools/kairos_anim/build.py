@@ -1,22 +1,3 @@
-"""Render Kairos's animated logo and wordmark with manim.
-
-This is a build-time tool: the app never imports manim. It renders every
-animation frame by frame, packs the frames into WebP sprite sheets and writes
-
-    static/anim/*.webp          one sprite sheet per animation
-    static/anim/manifest.json   frame size, grid and alignment box per sheet
-    build_assets/kairos.ico     the Windows app icon
-
-Run it from the repository root with the manim environment:
-
-    py -3.13 -m venv .venv-manim
-    .venv-manim\\Scripts\\python -m pip install -r requirements-anim.txt
-    .venv-manim\\Scripts\\python tools\\kairos_anim\\build.py
-
-The wordmark is rendered white on transparent and used as a CSS mask, so it
-takes the theme's text colour. The logo keeps its brand colours.
-"""
-
 from __future__ import annotations
 
 import json
@@ -168,16 +149,6 @@ def keyframes(t, frames):
             u = smooth((t - t0) / (t1 - t0))
             return tuple(a + (b - a) * u for a, b in zip(v0, v1))
     return frames[-1][1]
-
-
-def redraw(mob, rest, u, erase_until=0.45):
-    """Erase a stroke from its start, then draw it back in from the start."""
-    if u <= 0 or u >= 1:
-        return
-    if u < erase_until:
-        mob.pointwise_become_partial(rest, ease_in_out(u / erase_until), 1)
-    else:
-        mob.pointwise_become_partial(rest, 0, max(1e-3, ease_out_cubic((u - erase_until) / (1 - erase_until))))
 
 
 def scale_about_center(mob, factor):

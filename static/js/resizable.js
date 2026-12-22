@@ -41,6 +41,7 @@ const BENTO_DEFAULTS = {
     'settings-transparency': { cols: 7, rows: 2, minCols: 4, maxCols: 12, minRows: 1, maxRows: 4 },
     'settings-workspace': { cols: 7, rows: 3, minCols: 4, maxCols: 12, minRows: 2, maxRows: 6 },
     'settings-account': { cols: 5, rows: 1, minCols: 4, maxCols: 12, minRows: 1, maxRows: 3 },
+    'settings-password': { cols: 5, rows: 3, minCols: 4, maxCols: 12, minRows: 1, maxRows: 5 },
     'settings-backup': { cols: 7, rows: 2, minCols: 4, maxCols: 12, minRows: 1, maxRows: 4 },
   },
   calculator: {

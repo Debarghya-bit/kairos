@@ -1,5 +1,3 @@
-/* DM Sans is served from static/fonts so the app looks the same offline and
-   matches the manim-rendered name animations (tools/kairos_anim/build.py). */
 @font-face { font-family: "DM Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url("../fonts/DMSans-400.ttf") format("truetype"); }
 @font-face { font-family: "DM Sans"; font-style: normal; font-weight: 500; font-display: swap; src: url("../fonts/DMSans-500.ttf") format("truetype"); }
 @font-face { font-family: "DM Sans"; font-style: normal; font-weight: 600; font-display: swap; src: url("../fonts/DMSans-600.ttf") format("truetype"); }

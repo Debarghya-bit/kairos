@@ -4,6 +4,7 @@ import { rafThrottle } from './frame.js';
 import { closeOpenModal, openModal } from './modal.js';
 import { ALL_DAY_PRESETS, MAX_REMINDERS, TIMED_PRESETS, notify, reminderLabel } from './notifications.js';
 import { bindQuickPreview, quickAdd } from './quickadd.js';
+import { escapeHtml } from './text.js';
 
 const HOUR_HEIGHT = 56;
 const SNAP_MINS = 15;
@@ -69,13 +70,6 @@ function formatRangeTime(start, end) {
   const s = formatShortTime(start);
   const e = formatShortTime(end);
   return e ? `${s} – ${e}` : s;
-}
-
-function escapeHtml(value) {
-  const span = document.createElement('span');
-  span.textContent = value == null ? '' : String(value);
-  // Also escape quotes: callers put the result inside attribute values.
-  return span.innerHTML.replace(/"/g, '&quot;');
 }
 
 function colorTokenClass(task) {

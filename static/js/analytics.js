@@ -4,6 +4,7 @@ import { api } from './api.js';
 import { isMotionEnabled } from './prefs.js';
 import { localDateString } from './tasks.js';
 import { chartReady } from './vendor-loader.js';
+import { escapeHtml } from './text.js';
 
 let mainChart = null;
 let priorityChart = null;
@@ -50,13 +51,6 @@ const targetLinePlugin = {
     ctx.restore();
   },
 };
-
-function escapeHtml(value) {
-  const span = document.createElement('span');
-  span.textContent = value == null ? '' : String(value);
-  // Also escape quotes: callers put the result inside attribute values.
-  return span.innerHTML.replace(/"/g, '&quot;');
-}
 
 function shiftDate(iso, deltaDays) {
   const d = new Date(`${iso}T12:00:00`);

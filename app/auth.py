@@ -10,6 +10,7 @@ from .security import (
     MAX_PASSWORD_LENGTH,
     attempts_before_lock,
     clear_failures,
+    end_other_sessions,
     end_session,
     forget_account,
     known_accounts,
@@ -61,6 +62,10 @@ def _validate_signup(username, password, confirmation, gender):
         return "Select your gender."
     if not 3 <= len(username) <= 32 or not username.isascii() or not username.replace("_", "").isalnum():
         return "Use 3–32 letters, numbers or underscores for your username."
+    return _password_error(password, confirmation)
+
+
+def _password_error(password, confirmation):
     if len(password) < 8:
         return "Use a password with at least 8 characters."
     if len(password) > MAX_PASSWORD_LENGTH:
@@ -220,6 +225,41 @@ def set_gender():
     if _wants_json() or request.is_json:
         return jsonify({"ok": True, "gender": gender})
     return redirect(url_for("auth.home"))
+
+
+@bp.route("/profile/password", methods=["POST"])
+@login_required
+@limiter.limit("12 per minute")
+def change_password():
+    """Change the signed-in user's password; the current one must be given again."""
+    body = json_body()
+    current, new, confirmation = (body.get(k) for k in ("current_password", "new_password", "confirm_password"))
+    if not all(isinstance(v, str) and v for v in (current, new, confirmation)):
+        return jsonify({"error": "Enter your current password, then the new one twice."}), 400
+    error = _password_error(new, confirmation)
+    if error:
+        return jsonify({"error": error}), 400
+
+    # Same counters as the login screen, so an unlocked page can't be used to
+    # guess the password without limit.
+    keys = throttle_keys(current_user.username)
+    locked_for = lock_remaining(keys)
+    if not locked_for:
+        if len(current) <= MAX_PASSWORD_LENGTH and check_password_hash(current_user.password, current):
+            if new == current:
+                return jsonify({"error": "Choose a password different from your current one."}), 400
+            current_user.password = generate_password_hash(new, method="scrypt")
+            end_other_sessions()
+            db.session.commit()
+            clear_failures(keys)
+            return jsonify({"ok": True})
+        locked_for = record_failure(keys)
+    if locked_for:
+        response = jsonify({"error": _lock_message(locked_for)})
+        response.headers["Retry-After"] = str(locked_for)
+        return response, 429
+    left = attempts_before_lock(keys)
+    return jsonify({"error": f"Your current password is incorrect. {left} attempt{'s' if left != 1 else ''} left."}), 400
 
 
 @bp.route("/logout", methods=["POST"])

@@ -328,3 +328,23 @@ function combinations(kind, n, r) {
 function round(value) {
   return Number(value.toPrecision(12));
 }
+
+const BMI_CATEGORIES = [
+  [18.5, 'Underweight'],
+  [25, 'Healthy weight'],
+  [30, 'Overweight'],
+  [Infinity, 'Obesity'],
+];
+
+/** Adult BMI (WHO ranges), or null when the height or weight is not plausible. */
+export function bmi(heightCm, weightKg) {
+  if (!(heightCm >= 50 && heightCm <= 300 && weightKg >= 10 && weightKg <= 700)) return null;
+  const m2 = (heightCm / 100) ** 2;
+  // Categorise the rounded value, so the label always agrees with the number shown.
+  const value = Math.round((weightKg / m2) * 10) / 10;
+  return {
+    value,
+    category: BMI_CATEGORIES.find(([limit]) => value < limit)[1],
+    healthyKg: [18.5 * m2, 24.9 * m2],
+  };
+}

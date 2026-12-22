@@ -330,6 +330,61 @@ body.has-modal .modal-backdrop {
   display: none;
 }
 
+.calc-bmi,
+.calculator-modal:not([data-mode="bmi"]) [data-bmi-units] {
+  display: none;
+}
+
+.calculator-modal[data-mode="bmi"] .calc-bmi {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.calc-bmi label {
+  flex: 1 1 120px;
+  display: grid;
+  gap: 5px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.calc-bmi label[hidden] {
+  display: none;
+}
+
+.calc-bmi input {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--field-line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.calc-bmi p {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.calculator-modal[data-mode="bmi"] .calc-base-readout {
+  grid-template-columns: minmax(0, 1fr);
+  text-align: right;
+}
+
+.calculator-modal[data-mode="bmi"] .calc-base-readout span {
+  white-space: normal;
+}
+
+.calculator-modal[data-mode="bmi"] :is([data-angle], .calc-memory, .calc-keypad, [data-resize-tab="calc-history"]) {
+  display: none;
+}
+
 .calc-keypad {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

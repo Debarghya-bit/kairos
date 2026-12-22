@@ -1,11 +1,3 @@
-/*
- * Sidebar options on hover, when a glass material is on: the option lifts a little and turns into a small
- * pane of glass, after Apple's hover treatment (visionOS / macOS). That means
- * a translucent fill, a bright top rim, a soft drop shadow, and a specular
- * highlight that follows the pointer (static/js/sprite-anim.js sets
- * --glass-x/--glass-y). The lift uses a slight spring overshoot.
- */
-
 .sidebar {
   --opt-glass-fill: color-mix(in srgb, color-mix(in srgb, var(--surface) 68%, #fff) 62%, transparent);
   --opt-glass-rim: rgba(255, 255, 255, 0.75);

@@ -1,5 +1,3 @@
-"""Security tests for sign-in, sessions, lockout, multi-account and frontend leaks."""
-
 import re
 from datetime import timedelta
 from pathlib import Path
@@ -442,3 +440,51 @@ def test_password_never_in_url_or_get():
     for form in re.findall(r"<form[^>]*>", html):
         assert 'method="post"' in form
     assert app.test_client().get("/login?username=a&password=b").status_code == 200  # ignored, not processed
+
+
+# --------------------------------------------------------------------------- change password
+
+
+def change(client, current="correct-horse", new="battery-staple", confirm=None):
+    body = {"current_password": current, "new_password": new, "confirm_password": new if confirm is None else confirm}
+    return client.post("/profile/password", json=body)
+
+
+def test_change_password_replaces_it_and_ends_other_sessions():
+    app = make_app()
+    client, other, bob = app.test_client(), app.test_client(), app.test_client()
+    signup(client)
+    login(other)
+    signup(bob, "bob")
+    assert change(client).status_code == 200
+    assert authed(client) and authed(bob) and not authed(other)
+    assert login(other).status_code == 401
+    assert login(other, password="battery-staple").status_code == 200
+
+
+def test_change_password_rejects_bad_input():
+    app = make_app()
+    client = app.test_client()
+    assert change(client).status_code == 302  # signed out
+    signup(client)
+    assert change(client, confirm="battery-stapler").status_code == 400
+    assert change(client, new="short").status_code == 400
+    assert change(client, new="x" * 257).status_code == 400
+    assert change(client, new="correct-horse").status_code == 400
+    assert change(client, current="").status_code == 400
+    assert client.post("/profile/password", json={"current_password": ["x"]}).status_code == 400
+    logout(client)
+    assert login(client).status_code == 200
+
+
+def test_change_password_shares_the_login_lockout(clock):
+    app = make_app()
+    client = app.test_client()
+    signup(client)
+    assert change(client, current="wrong").status_code == 400
+    assert change(client, current="wrong").status_code == 400
+    assert change(client, current="wrong").status_code == 429
+    assert change(client).status_code == 429  # right password, still locked
+    assert login(app.test_client()).status_code == 429
+    clock.advance(seconds=31)
+    assert change(client).status_code == 200

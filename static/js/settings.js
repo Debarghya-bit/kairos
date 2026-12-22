@@ -2,6 +2,7 @@ import { accountKey } from './account-storage.js';
 import { api } from './api.js';
 import { rafThrottle } from './frame.js';
 import { accents, applyPrefs, getPrefs, glassMaterial, GLASS_MAX, isDesktopShell, themes } from './prefs.js';
+import { escapeHtml } from './text.js';
 
 const MOTION_OPTIONS = [
   ['on', 'On'],
@@ -32,12 +33,6 @@ const CAL_VIEW_OPTIONS = [
   ['month', 'Month'],
   ['schedule', 'Schedule'],
 ];
-
-function escapeHtml(value) {
-  const span = document.createElement('span');
-  span.textContent = value == null ? '' : String(value);
-  return span.innerHTML;
-}
 
 function readWorkspacePrefs() {
   const dailyGoal = Math.max(1, Math.min(15, Number(localStorage.getItem(accountKey('routine.dailyGoal'))) || 3));
@@ -409,6 +404,18 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
           <small>Female accounts get the cycle tracker. Cycle data is kept if you switch.</small>
         </label>
         <p class="account-note">For your security, Kairos signs you out when you close it and asks for your password every time you return.</p>
+      </article>
+      <article class="surface setting-card backup-card" data-resize-tab="settings-password">
+        <h3>Change password</h3>
+        <p class="setting-copy">The password you sign in to Kairos with. Backups keep the password they were made with.</p>
+        <form class="backup-form password-form" data-password-form>
+          <input type="text" name="username" value="${escapeHtml(username)}" autocomplete="username" hidden>
+          <input type="password" name="current_password" maxlength="256" required autocomplete="current-password" placeholder="Current password" aria-label="Current password">
+          <input type="password" name="new_password" minlength="8" maxlength="256" required autocomplete="new-password" placeholder="New password (min. 8)" aria-label="New password">
+          <input type="password" name="confirm_password" minlength="8" maxlength="256" required autocomplete="new-password" placeholder="Repeat new password" aria-label="Repeat new password">
+          <button type="submit" class="keycap primary">Change password</button>
+        </form>
+        <p class="backup-status" data-password-status aria-live="polite"></p>
       </article>`
     : '';
 
@@ -601,6 +608,30 @@ export function bindPrefs(root, onChange = () => {}, _options = {}) {
       api('/profile/gender', { method: 'POST', body: JSON.stringify({ gender: target.value }) })
         .then(() => window.location.reload())
         .catch(err => window.alert(err.message || 'Could not save gender.'));
+    }
+  });
+
+  root.addEventListener('submit', async event => {
+    const form = event.target.closest('[data-password-form]');
+    if (!form) return;
+    event.preventDefault();
+    const status = form.parentElement.querySelector('[data-password-status]');
+    const button = form.querySelector('[type="submit"]');
+    const body = Object.fromEntries(new FormData(form));
+    if (body.new_password !== body.confirm_password) {
+      status.textContent = 'The two new passwords do not match.';
+      return;
+    }
+    button.disabled = true;
+    status.textContent = 'Changing password…';
+    try {
+      await api('/profile/password', { method: 'POST', body: JSON.stringify(body) });
+      form.reset();
+      status.textContent = 'Password changed. Use the new one next time you sign in.';
+    } catch (err) {
+      status.textContent = err.message;
+    } finally {
+      button.disabled = false;
     }
   });
 
