@@ -11,7 +11,7 @@ from .focus import focus_by_task
 from .models import Habit, HabitLog, ScheduleChange, Task, utcnow
 from .scheduler import HORIZON, Agenda, conflicts, length, nice_day, plan, preference_problems, slot_of, to_clock, to_minutes
 from .settings import get_settings
-from .tasks import _payload, _serialize as task_json, agenda, set_slot
+from .tasks import _payload, _serialize as task_json, agenda, set_slot, spawn_next
 
 bp = Blueprint("planner", __name__, url_prefix="/api/plan")
 LOOK_AHEAD = 60  # days of commitments the engine sees; later deadlines are planned within them
@@ -25,6 +25,11 @@ def client_now():
         return datetime.strptime(str(request.args.get("now") or json_body().get("now")), "%Y-%m-%dT%H:%M")
     except ValueError:
         return datetime.now()
+
+
+def _others(items, moving):
+    """The items that stay while the tasks with these ids get a new slot. Of a repeating task only its own day moves."""
+    return [i for i in items if i["id"] not in moving or i.get("occurrence")]
 
 
 def habit_items(user_id, start, end):
@@ -65,8 +70,7 @@ class Situation:
         return (last["date"], last["end"] or "24:00") <= (self.today.isoformat(), self.now.strftime("%H:%M"))
 
     def plan(self, tasks):
-        ids = {t["id"] for t in tasks}
-        return plan(tasks, [i for i in self.items if i["id"] not in ids], self.prefs, self.now, self.spent, self.open)
+        return plan(tasks, _others(self.items, {t["id"] for t in tasks}), self.prefs, self.now, self.spent, self.open)
 
     def unscheduled(self):
         """Open tasks from today on that have a day but no time."""
@@ -81,11 +85,13 @@ class Situation:
         """{task id: why it needs a new slot}. Events, pinned slots and everything that still works stay where they are."""
         why = {}
         for t in self.open.values():
-            if t["date"] and self.ended(t) and not (t["recurrence"] and t["date"] < self.today.isoformat()):
+            if t["date"] and self.ended(t) and not (t["recurrence"] and t["date"] < self.today.isoformat()) and not (t["pinned"] and not t["all_day"]):
                 why[t["id"]] = "Its time has passed" if t["date"] == self.today.isoformat() else f"Unfinished since {nice_day(date.fromisoformat(t['date']))}"
         for problem in self.problems():
             sides = [self.open.get(problem[side]["id"]) for side in "ab" if side in problem]
-            movable = [t for t in sides if t and not t["pinned"] and t["id"] not in why]
+            # Of a repeating task only the day it stands on can move, and only to another time.
+            movable = [t for t in sides if t and not t["pinned"] and t["id"] not in why
+                       and (not t["recurrence"] or problem["date"] == t["date"] and problem["type"] != "deadline")]
             if problem["type"] == "overlap" and len(sides) == 2 and not any(problem[side]["id"] in why for side in "ab") and movable:
                 loser = max(movable, key=lambda t: ({"High": 0, "Medium": 1, "Low": 2}[t["priority"]], t["id"]))
                 keeper = problem["b" if problem["a"]["id"] == loser["id"] else "a"]
@@ -94,7 +100,7 @@ class Situation:
                 why[movable[0]["id"]] = "Planned after its deadline"
             elif problem["type"] == "order" and sides[0] in movable:
                 why[sides[0]["id"]] = f"Begins before “{problem['b']['title']}” is finished"
-        return {tid: reason for tid, reason in why.items() if not (self.open[tid]["pinned"] and not self.ended(self.open[tid]))}
+        return why
 
 
 def _changes(user_id):
@@ -121,6 +127,8 @@ def propose(s):
     often = _often_moved(s.user.id) if moves else set()
     for move in moves:
         move["why"].insert(0, why[move["task_id"]])
+        if s.open[move["task_id"]]["recurrence"]:
+            move["why"].append("Only this day moves")
         if move["task_id"] in often:
             move["note"] = f"Moved {OFTEN} times or more in two weeks. Consider a smaller first step or another deadline."
     return moves, stuck, suggestions, no_room
@@ -143,32 +151,42 @@ def overview():
 
 def _apply(user, now, wanted, source):
     """Give tasks their new slots, each checked against the calendar as it is at this moment."""
-    prefs, done, skipped = get_settings(user)["plan"], [], []
-    moving = {item["task_id"] for item in wanted}
-    items = [i for i in agenda(user.id, now.date(), now.date() + timedelta(days=LOOK_AHEAD)) if i["id"] not in moving]
-    calendar = Agenda(items + habit_items(user.id, now.date(), now.date() + timedelta(days=HORIZON)), prefs, now)
+    prefs, moving, done, skipped = get_settings(user)["plan"], {}, [], []
     for item in wanted:
         task = Task.query.filter_by(id=item["task_id"], user_id=user.id, completed=False, kind="task").first()
-        after, title = item["after"], task.content if task else str(item.get("title") or "A task")[:200]
-        why = None
-        if not task or slot_of(task_json(task)) != item["before"]:
+        after = item["after"]
+        slots = [{"date": after["date"], "start": after["start_time"], "end": after["end_time"]}, *after["sessions"]]
+        spans = [(date.fromisoformat(x["date"]), to_minutes(x["start"]), to_minutes(x["end"])) for x in slots]
+        if not task or task.id in moving or slot_of(task_json(task)) != item["before"]:
             why = "It changed after this plan was made."
         elif task.pinned and not task.all_day:
             why = "Its slot is pinned."
+        elif min(span[0] for span in spans) < now.date():
+            why = "That day is over."
         else:
-            slots = [{"date": after["date"], "start": after["start_time"], "end": after["end_time"]}, *after["sessions"]]
-            spans = [(date.fromisoformat(x["date"]), to_minutes(x["start"]), to_minutes(x["end"])) for x in slots]
-            if min(span[0] for span in spans) < now.date():
-                why = "That day is over."
-            elif taken := next((hit for span in spans for hit in calendar.overlaps(*span)), None):
-                why = f"“{taken['content']}” is there now."
-        if why:
-            skipped.append({"title": title, "why": why})
+            moving[task.id] = task, item, spans
             continue
-        for span in spans:
-            calendar.add(*span, {**task_json(task), "completed": False})
-        set_slot(task, after)
-        done.append({"task_id": task.id, "title": title, "before": item["before"], "after": slot_of(task_json(task)), "why": item.get("why") or []})
+        skipped.append({"title": task.content if task else str(item.get("title") or "A task")[:200], "why": why})
+
+    items = agenda(user.id, now.date(), now.date() + timedelta(days=LOOK_AHEAD)) + habit_items(user.id, now.date(), now.date() + timedelta(days=HORIZON))
+    refused = True
+    while refused:  # a task that is skipped keeps its old slot, which can be in the way of another one
+        calendar, refused = Agenda(_others(items, moving), prefs, now), []
+        for task, _, spans in moving.values():
+            if taken := next((hit for span in spans for hit in calendar.overlaps(*span)), None):
+                refused.append(task.id)
+                skipped.append({"title": task.content, "why": f"“{taken['content']}” is there now."})
+                continue
+            for span in spans:
+                calendar.add(*span, {**task_json(task), "completed": False})
+        for task_id in refused:
+            del moving[task_id]
+
+    for task, item, _ in moving.values():
+        if task.recurrence and task.start_time:  # like dragging it: the other days keep their time
+            spawn_next(task)
+        set_slot(task, item["after"])
+        done.append({"task_id": task.id, "title": task.content, "before": item["before"], "after": slot_of(task_json(task)), "why": item.get("why") or []})
     change = None
     if done:
         change = ScheduleChange(user_id=user.id, source=source, items=json.dumps(done))

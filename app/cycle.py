@@ -265,7 +265,7 @@ def productivity():
     summary = summarize(days, today, current_user.cycle_len, current_user.period_len)
     counts = {}
     since = today - timedelta(days=180)
-    for task in Task.query.filter(Task.user_id == current_user.id, Task.due_date.between(since, today)):
+    for task in Task.query.filter(Task.user_id == current_user.id, Task.kind == "task", Task.due_date.between(since, today)):
         total, done = counts.get(task.due_date, (0, 0))
         counts[task.due_date] = (total + 1, done + bool(task.completed))
     return jsonify({

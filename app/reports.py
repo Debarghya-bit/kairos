@@ -1,7 +1,6 @@
 """Reports over any period, and what stands out in them. Every number comes from stored rows; measured time (focus) and
 planned time (slots, estimates) are never added together.
 """
-import json
 from datetime import date, datetime, time, timedelta, timezone
 from statistics import median
 
@@ -14,7 +13,7 @@ from .habits import streaks
 from .models import FocusDay, FocusSession, Habit, HabitLog, Project, Task
 from .scheduler import length, to_minutes
 from .settings import get_settings
-from .tasks import PRIORITIES
+from .tasks import PRIORITIES, last_day, planned_time
 
 bp = Blueprint("reports", __name__, url_prefix="/api/reports")
 MAX_DAYS = 731
@@ -34,16 +33,12 @@ def _percent(part, whole):
     return round(part / whole * 100, 1) if whole else None
 
 
-def _slot_minutes(row):
-    return max(0, to_minutes(row.end_time) - to_minutes(row.start_time)) if row.start_time and row.end_time else 0
-
-
 def _tasks(user_id, start, end, today, project_id, priority):
     columns = (Task.id, Task.content, Task.due_date, Task.start_time, Task.end_time, Task.sessions, Task.priority, Task.completed, Task.kind,
                Task.deadline, Task.estimate, Task.project_id, Task.created_at, Task.completed_at)
     first, last = _utc(start), _utc(end + timedelta(days=1))
     rows = db.session.query(*columns).filter(Task.user_id == user_id, or_(
-        Task.due_date.between(start, end), Task.deadline.between(start, end),
+        Task.due_date.between(start, end), Task.sessions != "[]", Task.deadline.between(start, end),
         Task.created_at.between(first, last), Task.completed_at.between(first, last)))
     if project_id is not None:
         rows = rows.filter(Task.project_id == project_id)
@@ -85,7 +80,7 @@ def build_report(user, start, end, today, project_id=None, priority=None):
     finished = {r.id: _local(r.completed_at) for r in work if r.completed_at}
     done = [r for r in work if r.completed and in_period(finished[r.id].date() if r.id in finished else r.due_date)]
     created = sum(r.created_at is not None and start <= _local(r.created_at).date() <= end for r in work)
-    late = [r for r in planned if not r.completed and r.due_date < today]
+    late = [r for r in planned if not r.completed and last_day(r) < today]
 
     due = [r for r in work if r.deadline and start <= r.deadline <= end and (r.completed or r.deadline < today)]
     known = [r for r in due if not r.completed or r.id in finished]
@@ -111,14 +106,13 @@ def build_report(user, start, end, today, project_id=None, priority=None):
 
     days = {start + timedelta(days=n): {"planned": 0, "done": 0, "finished": 0, "work_minutes": 0, "event_minutes": 0, "focus_minutes": 0}
             for n in range((end - start).days + 1)}
+    shares = {}  # project id -> [focus minutes, planned minutes]
     for r in rows:
-        if r.due_date in days:
-            days[r.due_date]["event_minutes" if r.kind == "event" else "work_minutes"] += _slot_minutes(r)
-        if r.sessions != "[]":
-            for slot in json.loads(r.sessions):
-                day = date.fromisoformat(slot["date"])
-                if day in days:
-                    days[day]["work_minutes"] += to_minutes(slot["end"]) - to_minutes(slot["start"])
+        for day, minutes in planned_time(r):
+            if day in days:
+                days[day]["event_minutes" if r.kind == "event" else "work_minutes"] += minutes
+                if r.kind == "task":
+                    shares.setdefault(r.project_id, [0, 0])[1] += minutes
     for r in planned:
         days[r.due_date]["planned"] += 1
         days[r.due_date]["done"] += r.completed
@@ -129,11 +123,8 @@ def build_report(user, start, end, today, project_id=None, priority=None):
         days[day]["focus_minutes"] = minutes
 
     names = dict(db.session.query(Project.id, Project.title).filter_by(user_id=uid).all())
-    shares = {}
     for s in sessions:
         shares.setdefault(s.project_id, [0, 0])[0] += s.minutes
-    for r in planned:
-        shares.setdefault(r.project_id, [0, 0])[1] += _slot_minutes(r)
     top = {}
     for s in sessions:
         if s.task_id:
@@ -148,7 +139,7 @@ def build_report(user, start, end, today, project_id=None, priority=None):
     habits, logs = _habits(uid, start, end, today) if project_id is None and not priority else ([], {})
     completed_sessions = sum(s.status == "completed" for s in sessions)
     planned_done = sum(r.completed for r in planned)
-    past = [r for r in planned if r.due_date <= today]
+    past = [r for r in planned if last_day(r) <= today]
     report = {
         "start": start.isoformat(), "end": end.isoformat(), "days_count": len(days),
         "tasks": {

@@ -16,6 +16,7 @@ from datetime import date, timedelta
 HORIZON = 14  # days a task without a deadline may move
 ASSUMED = 30  # minutes for a task without an estimate or a time
 SMALLEST = 30  # minutes of the smallest session a task is split into
+MAX_SESSIONS = 200  # more sessions of one task: enough for the longest estimate, 100 hours, in the smallest ones
 STEP = 5
 RANK = {"High": 0, "Medium": 1, "Low": 2}
 
@@ -118,10 +119,11 @@ class Agenda:
 def _pieces(agenda, first, last, minutes, hard, not_before, split):
     """Place `minutes` of work, in one go or in sessions. Returns the slots and the minutes that found no room."""
     limit, slots, left, taken = agenda.prefs["session"], [], minutes, []
-    while left > 0:
+    least = min(SMALLEST, limit)
+    while left > 0 and len(slots) <= MAX_SESSIONS:
         whole = min(left, limit) if split else left
-        if split and 0 < left - whole < SMALLEST:  # no crumb at the end
-            whole = left if left <= limit * 1.25 else left - SMALLEST
+        if split and 0 < left - whole < least:  # no crumb at the end
+            whole = left if left <= limit * 1.25 else left - least
         sizes = [whole] + ([size for size in (90, 60, 45, SMALLEST) if size < whole] if split else [])
         found = next(((size, spot) for size in sizes if (spot := agenda.best(first, last, size, hard, not_before))), None)
         if not found:
@@ -187,10 +189,6 @@ def plan(tasks, items, prefs, now, spent=None, others=None):
             elif planned < today:
                 why.append(f"Was planned for {nice_day(planned)}")
         if task["recurrence"]:
-            if planned < today:
-                unplaced.append({"task_id": task["id"], "title": task["content"], "why": "It repeats, and this day is over.",
-                                 "options": ["Tick it off", "Skip this time in its calendar entry"]})
-                continue
             first = last = planned  # its days are set by the repeat; only the time is free
 
         not_before, waits_for = None, task["after_id"]

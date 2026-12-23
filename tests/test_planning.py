@@ -106,6 +106,19 @@ def test_skipping_the_day_a_task_stands_on_moves_it_to_the_next():
     assert client.patch(f"/api/tasks/{t['id']}", json={"recurrence": "weekly"}).get_json()["repeat"] == {}
 
 
+def test_one_day_of_a_repeating_task_keeps_its_day_and_its_deadline():
+    _, client = client_for()
+    t = timed(client, "Report", "14:00", "15:00", recurrence="weekly", deadline="2026-12-23")
+    url = f"/api/tasks/{t['id']}/occurrence"
+    # "Change only this day", and pulling its lower edge, send no date.
+    for day, move, end in (("2026-12-28", {}, "15:00"), ("2027-01-04", {"end_time": "16:00", "all_day": False}, "16:00")):
+        moved = client.post(url, json={"date": day, "move": move}).get_json()["moved"]
+        assert (moved["date"], moved["end_time"], moved["deadline"]) == (day, end, str(date.fromisoformat(day) + timedelta(days=2)))
+    own = client.post(url, json={"date": str(MON), "move": {"date": "2026-12-22"}}).get_json()
+    assert (own["moved"]["date"], own["moved"]["deadline"]) == ("2026-12-22", "2026-12-23")
+    assert (own["task"]["date"], own["task"]["deadline"]) == ("2027-01-11", "2027-01-13")  # as when it is ticked off
+
+
 def test_calendar_files_keep_rules_and_exceptions():
     import io
 
@@ -196,6 +209,17 @@ def test_splitting_breaks_and_gaps():
     assert "in one go" in stuck["why"]
 
 
+@pytest.mark.parametrize("session", [15, 20, 25, 30])
+def test_short_sessions_find_their_time(session):
+    for minutes in (20, 30, 35, 50, 100):
+        [placed], _ = run([job(1, minutes)], session=session, **{"break": 0, "gap": 0})
+        a = placed["after"]
+        lengths = [to_minutes(end) - to_minutes(start) for start, end in [(a["start_time"], a["end_time"]), *((s["start"], s["end"]) for s in a["sessions"])]]
+        assert sum(lengths) == minutes and all(0 < n <= session * 1.25 for n in lengths), (minutes, lengths)
+    _, [missing] = run([job(1, 6000, deadline="2027-06-30")], session=15)  # 400 sessions: more than a task can hold
+    assert missing["task_id"] == 1
+
+
 def test_a_moved_task_keeps_its_length():
     [moved], _ = run([busy(1, "09:00", "10:00", MON - timedelta(days=1), kind="task", estimate=None)])
     assert moved["minutes"] == 60 and "Keeps its length of 1 h" in moved["why"]
@@ -277,6 +301,53 @@ def test_replanning_moves_only_what_slipped():
     assert (moved["date"], moved["start_time"]) == (chosen[0]["after"]["date"], chosen[0]["after"]["start_time"]) and now[old["id"]]["date"] == "2026-12-18"
     assert (now[fine["id"]]["start_time"], now[pinned["id"]]["start_time"]) == ("16:00", "14:00")
     assert missed["id"] not in {m["task_id"] for m in get(client, "/api/plan?now=2026-12-21T12:00")["moves"]}  # it is not moved again
+
+
+def test_only_the_day_that_clashes_moves_of_a_repeating_task():
+    _, client = client_for()
+    gym = timed(client, "Gym", "10:00", "11:00", recurrence="daily", deadline=str(MON))
+    dentist = timed(client, "Dentist", "10:00", "11:00", MON + timedelta(days=2), kind="event")
+    times = lambda: [(i["date"][8:], i["start_time"], i["deadline"]) for i in get(client, f"/api/tasks?start={MON}&end={MON + timedelta(days=2)}&expand=1") if i["content"] == "Gym"]
+    later = get(client, f"/api/plan?now={NOW}")
+    assert later["moves"] == later["stuck"] == [] and [c["type"] for c in later["conflicts"]] == ["overlap"]  # a later day: shown, not guessed at
+
+    client.patch(f"/api/tasks/{dentist['id']}", json={"date": str(MON)})
+    [move] = get(client, f"/api/plan?now={NOW}")["moves"]
+    assert (move["why"][0], move["why"][-1], move["after"]["date"]) == ("Overlaps “Dentist”", "Only this day moves", str(MON))
+    # A new task gets no time that the coming days of the series keep.
+    make(client, "Letter", MON + timedelta(days=1), estimate=60)
+    [letter] = get(client, "/api/plan?now=2026-12-21T17:30")["suggestions"]
+    assert (letter["after"]["date"], letter["after"]["start_time"]) == ("2026-12-22", "11:30")
+    done = client.post("/api/plan/apply", json={"now": NOW, "source": "replan", "items": [move]}).get_json()
+    assert times() == [("21", move["after"]["start_time"], str(MON)), ("22", "10:00", "2026-12-22"), ("23", "10:00", None)]
+    client.post(f"/api/plan/undo/{done['change_id']}")
+    assert [start for _, start, _ in times()] == ["10:00"] * 3 and client.get(f"/api/tasks/{gym['id']}").get_json()["date"] == str(MON)
+
+
+def test_a_pinned_time_is_never_offered_another_one():
+    _, client = client_for()
+    timed(client, "Pinned", "07:00", "08:00", pinned=True)
+    day = make(client, "Pinned to its day", MON - timedelta(days=1), pinned=True)
+    moves = get(client, f"/api/plan?now={NOW}")["moves"]
+    assert [m["task_id"] for m in moves] == [day["id"]]  # without a time there is no slot to keep
+    assert client.post("/api/plan/apply", json={"now": NOW, "source": "replan", "items": moves}).get_json()["skipped"] == []
+
+
+def test_a_task_that_is_skipped_keeps_its_slot():
+    _, client = client_for()
+    names = {make(client, name, estimate=60)["id"]: name for name in ("A", "B", "C")}
+    slots = {names[s["task_id"]]: s for s in get(client, f"/api/plan?now={NOW}")["suggestions"]}
+
+    def give(name, slot):
+        client.patch(f"/api/tasks/{slots[name]['task_id']}", json={"all_day": False, "date": slot["date"], "start_time": slot["start_time"], "end_time": slot["end_time"]})
+
+    b, c = slots["B"]["after"], slots["C"]["after"]
+    give("A", b)  # after the preview, A was given the time that is meant for B
+    give("B", c)  # and B the one for C, which the plan knows about
+    slots["B"]["before"] = {key: c[key] for key in ("date", "start_time", "end_time", "sessions")}
+    result = client.post("/api/plan/apply", json={"now": NOW, "items": list(slots.values())}).get_json()
+    assert result["applied"] == [] and [s["why"] for s in result["skipped"]] == ["It changed after this plan was made.", "“A” is there now.", "“B” is there now."]
+    assert get(client, f"/api/plan?now={NOW}")["conflicts"] == []
 
 
 def test_automatic_mode_follows_its_rules():
@@ -530,6 +601,37 @@ def test_events_are_not_overdue_or_counted_as_work():
     assert split["id"] in {t["id"] for t in get(client, "/api/tasks/overdue?today=2026-12-24")}
     stats = get(client, f"/api/stats?date={MON}&range=7")
     assert stats["cards"]["total"] == 2 and stats["summary"]["scheduled_hours"] == 3.0
+
+
+def test_a_split_task_counts_on_every_day_it_has_a_session():
+    app, client = client_for()
+    project = client.post("/api/projects", json={"title": "Thesis"}).get_json()["id"]
+    timed(client, "Split", "10:00", "11:00", project_id=project, sessions=[{"date": "2026-12-23", "start": "09:00", "end": "11:00"}])
+    with app.app_context():  # made long before the days that are looked at
+        Task.query.one().created_at = datetime(2026, 11, 1)
+        db.session.commit()
+    for start, day, hours in ((MON, 22, 1.0), (MON, 24, 3.0), (date(2026, 12, 22), 24, 2.0)):
+        stats = get(client, f"/api/stats?date=2026-12-{day}&range=7")
+        assert stats["summary"]["scheduled_hours"] == (1.0 if day == 22 else 3.0)
+        report = get(client, f"/api/reports?start={start}&end=2026-12-{day}&today=2026-12-{day}")
+        assert report["time"]["work_minutes"] == hours * 60 == report["time"]["projects"][0]["work_minutes"]
+    late = lambda today: (get(client, f"/api/reports?start={MON}&end=2026-12-27&today={today}")["tasks"]["overdue"],
+                          "Split" in client.post("/api/notes/weekly", json={"today": today, "date": today}).get_json()["note"]["content"])
+    assert late("2026-12-22") == (0, False)  # the same rule as the list of late tasks
+    client.delete(f"/api/notes/{next(n['id'] for n in get(client, '/api/notes') if n['title'].startswith('Week of'))}")
+    assert late("2026-12-24") == (1, True)
+
+
+def test_an_event_has_no_tick():
+    _, client = client_for()
+    talk = timed(client, "Talk", "10:00", "12:00", kind="event")
+    assert client.patch(f"/api/tasks/{talk['id']}", json={"completed": True}).status_code == 400
+    note = client.post("/api/notes", json={"title": "N", "content": f"- [x] Call @{MON}"}).get_json()
+    call = next(t for t in get(client, "/api/tasks") if t["content"] == "Call")
+    changed = client.patch(f"/api/tasks/{call['id']}", json={"kind": "event"}).get_json()  # the planner gives the time of what is done to others
+    assert changed["completed"] is False and changed["completed_at"] is None
+    assert get(client, f"/api/notes/{note['id']}")["content"] == f"- [ ] Call @{MON}"
+    assert client.patch(f"/api/tasks/{talk['id']}", json={"kind": "task", "completed": True}).get_json()["completed"] is True
 
 
 def test_notes_find_their_project_tasks_and_relatives():

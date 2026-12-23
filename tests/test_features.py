@@ -274,6 +274,13 @@ def test_phase_productivity():
     assert out["menstrual"]["days"] == 5 and out["menstrual"]["done"] == 1
     assert out["menstrual"]["rate"] == 50
 
+    _, client = client_for("female")
+    yesterday = date.today() - timedelta(days=1)
+    client.put(f"/api/cycle/day/{yesterday}", json={"flow": "medium"})
+    for kind in ("task", "event"):  # a meeting is not a task left undone
+        client.post("/api/tasks", json={"content": kind, "date": str(yesterday), "kind": kind})
+    assert client.get("/api/cycle/productivity").get_json()["phases"]["menstrual"]["total"] == 1
+
 
 def test_backup_roundtrip():
     app, client = client_for(gender="female")

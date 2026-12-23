@@ -11,6 +11,7 @@ from app import backup, create_app
 from app.db_crypto import is_plaintext_sqlite
 from app.extensions import db
 from app.models import FocusSession, Project, Task, User
+from app.notes.links import MAX_NOTE_BYTES
 from tests.auth_helpers import login_as
 from tests.test_backend import make_app, signup
 from tests.test_features import client_for
@@ -81,6 +82,23 @@ def test_a_restore_brings_back_everything_and_its_links(full):
     assert resp.status_code == 200, resp.get_json()
     before["focus_sessions"][0]["status"] = "interrupted"  # it cannot still be running
     assert snapshot(client) == before
+
+
+def test_whatever_kairos_stored_itself_can_be_restored(tmp_path):
+    app, client = client_for()
+    app.config["BACKUP_DIR"] = tmp_path
+    client.patch("/api/settings", json={"plan": {"mode": "auto", "session": 30, "weekends": True}})
+    thesis = make(client, "Thesis", estimate=100 * 60, deadline="2027-02-28")
+    client.post("/api/plan/auto", json={"now": f"{MON}T08:00"})
+    assert len(client.get(f"/api/tasks/{thesis['id']}").get_json()["sessions"]) == 199
+    target = client.post("/api/notes", json={"title": "A", "content": ""}).get_json()
+    full_note = client.post("/api/notes", json={"title": "Full", "content": "[[A]] " + "x" * (MAX_NOTE_BYTES - 6)}).get_json()
+    client.patch(f"/api/notes/{target['id']}", json={"title": "A longer title"})  # Kairos writes it into the full note
+    before = snapshot(client)
+    assert len(next(n for n in before["notes"] if n["title"] == full_note["title"])["content"]) > MAX_NOTE_BYTES
+    blob = export(client)
+    assert send(client, "preview", blob).status_code == 200
+    assert send(client, "restore", blob).status_code == 200 and snapshot(client) == before
 
 
 def test_the_recovery_file_undoes_a_restore(full):

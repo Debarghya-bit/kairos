@@ -4,6 +4,7 @@ from sqlalchemy import func
 
 from ..habits import streaks
 from ..models import FocusDay, Habit, HabitLog, Note, Task
+from ..tasks import last_day
 from .models import Folder
 
 # A note called "Weekly review" in a folder called "Templates" replaces this.
@@ -72,7 +73,7 @@ def build_review(user_id, start, today):
         "score": f"{len(done)} of {len(tasks)}",
         "focus": f"{minutes // 60} h {minutes % 60} min",
         "completed": _bullets(map(line, done), "Nothing was marked done."),
-        "slipped": _bullets((line(t) for t in tasks if not t.completed and t.due_date < today), "Nothing slipped."),
+        "slipped": _bullets((line(t) for t in tasks if not t.completed and last_day(t) < today), "Nothing slipped."),
         "habits": _bullets(_habit_lines(user_id, start, min(end, today)), "No habits tracked."),
     }
     content = _template(user_id)

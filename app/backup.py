@@ -15,7 +15,7 @@ from .extensions import db, json_body, limiter
 from .models import (
     CycleDay, FocusDay, FocusSession, Habit, HabitLog, Milestone, Note, Project, ScheduleChange, Task, User, utcnow,
 )
-from .notes.links import MAX_NOTE_BYTES, build_title_lookup, refresh_incoming_targets, sync_note_metadata
+from .notes.links import build_title_lookup, refresh_incoming_targets, sync_note_metadata
 from .notes.models import Folder, NoteLink, NoteTag
 
 bp = Blueprint("backup", __name__, url_prefix="/api/backup")
@@ -203,8 +203,6 @@ def _check(data):
     for raw in _list(data, "notes"):
         if not isinstance(raw, dict) or not isinstance(raw.get("content", ""), str):
             raise ValueError("A note in the backup is damaged.")
-        if len((raw.get("content") or "").encode("utf-8")) > MAX_NOTE_BYTES:
-            raise ValueError("A note in the backup is larger than 1 MB.")
         notes.append(raw)
     folders = [f for f in _list(data, "folders") if isinstance(f, dict) and str(f.get("name") or "").strip()]
     habits = []

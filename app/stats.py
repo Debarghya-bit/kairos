@@ -3,25 +3,15 @@ from datetime import date, timedelta
 
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
+from sqlalchemy import or_
 
 from .extensions import db
 from .habits import streaks
 from .models import Task
+from .tasks import planned_time
 
 bp = Blueprint("stats", __name__, url_prefix="/api/stats")
 PRIORITIES = ("High", "Medium", "Low")
-
-
-def _duration_hours(task):
-    if task.all_day or not task.start_time or not task.end_time:
-        return 0.0
-    try:
-        sh, sm = map(int, task.start_time.split(":"))
-        eh, em = map(int, task.end_time.split(":"))
-        mins = (eh * 60 + em) - (sh * 60 + sm)
-        return max(0.0, mins / 60.0)
-    except (ValueError, AttributeError):
-        return 0.0
 
 
 def _time_bucket(task):
@@ -82,15 +72,17 @@ def stats():
     all_tasks = (
         Task.query.filter(
             Task.user_id == current_user.id,
-            Task.due_date.between(fetch_start, fetch_end),
+            or_(Task.due_date.between(fetch_start, fetch_end), Task.sessions != "[]"),
             Task.priority.in_(selected_priorities),
         )
         .all()
     )
 
-    by_day = {}
+    by_day, hours = {}, {}
     for task in all_tasks:
         by_day.setdefault(task.due_date, []).append(task)
+        for day, minutes in planned_time(task):  # a split task takes time on every day it has a session
+            hours[day] = hours.get(day, 0) + minutes / 60
 
     # Selected range metrics
     range_days = (end - start).days + 1
@@ -108,9 +100,8 @@ def stats():
         day_items = by_day.get(day, [])
         done_count = 0
         todo_count = 0
-        day_hours = 0.0
+        day_hours = hours.get(day, 0.0)
         for t in day_items:
-            day_hours += _duration_hours(t)
             if t.kind == "event":  # a commitment takes time but is not work to finish
                 continue
             p = t.priority if t.priority in priority_stats else "Medium"
@@ -142,7 +133,7 @@ def stats():
         d_tasks = [t for t in day_items if t.kind == "task"]
         d_done = sum(1 for t in d_tasks if t.completed)
         d_total = len(d_tasks)
-        d_hours = round(sum(_duration_hours(t) for t in day_items), 1)
+        d_hours = round(hours.get(day, 0.0), 1)
         heatmap.append(
             {
                 "date": day.isoformat(),

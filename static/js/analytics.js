@@ -2,7 +2,7 @@ import { setText } from './frame.js';
 import { accountKey } from './account-storage.js';
 import { api } from './api.js';
 import { isMotionEnabled } from './prefs.js';
-import { addDaysToKey, localDateString } from './task-format.js';
+import { addDaysToKey, canTick, localDateString } from './task-format.js';
 import { chartReady } from './vendor-loader.js';
 import { escapeHtml } from './text.js';
 
@@ -549,9 +549,9 @@ async function loadDrilldown(dateStr) {
   try {
     const tasks = await api(`/api/tasks?date=${dateStr}`);
     if (dateStr !== state.drillDate) return; // another day was chosen meanwhile
-    const done = tasks.filter(t => t.completed).length;
-    metaEl.textContent = tasks.length
-      ? `${done} of ${tasks.length} completed`
+    const work = tasks.filter(canTick);
+    metaEl.textContent = work.length
+      ? `${work.filter(t => t.completed).length} of ${work.length} completed`
       : 'No tasks scheduled for this day.';
     listEl.innerHTML =
       tasks
@@ -559,7 +559,9 @@ async function loadDrilldown(dateStr) {
           const timeStr = !t.all_day && t.start_time ? `${t.start_time}${t.end_time ? `–${t.end_time}` : ''} · ` : '';
           return `
             <li class="drilldown-item ${t.completed ? 'is-complete' : ''}">
-              <button type="button" class="drilldown-toggle" data-drill-toggle="${t.id}" data-done="${t.completed}" aria-label="Toggle ${escapeHtml(t.content)}"></button>
+              ${canTick(t)
+    ? `<button type="button" class="drilldown-toggle" data-drill-toggle="${t.id}" data-done="${t.completed}" aria-label="Toggle ${escapeHtml(t.content)}"></button>`
+    : '<span class="gcal-kind-mark" aria-hidden="true">◆</span>'}
               <span class="drilldown-text">${escapeHtml(timeStr)}${escapeHtml(t.content)}</span>
               <span class="priority priority-${t.priority.toLowerCase()}">${t.priority}</span>
             </li>`;

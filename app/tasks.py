@@ -11,6 +11,7 @@ from .models import Note, Project, Task
 from .note_tasks import detach_note_line, set_note_checkbox, update_note_line
 from .quickadd import RECURRENCES, parse_quick
 from .recurrence import advance, clean_rule, series
+from .scheduler import MAX_SESSIONS, to_minutes
 
 bp = Blueprint("tasks", __name__, url_prefix="/api/tasks")
 PRIORITIES = {"High", "Medium", "Low"}
@@ -19,7 +20,6 @@ TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 MAX_REMINDERS = 5
 MAX_REMINDER_MINUTES = 28 * 24 * 60
 MAX_SUBTASKS = 30
-MAX_SESSIONS = 20
 MAX_ESTIMATE = 100 * 60
 PRIORITY_ORDER = {"High": 1, "Medium": 2, "Low": 3}
 
@@ -430,9 +430,14 @@ def detail(task_id):
             setattr(task, field, value)
         if note and before != (task.content, task.due_date, task.priority):
             update_note_line(note, *before, task)
-    if "completed" in body and body["completed"] != task.completed:
-        task.completed = body["completed"]
-        if task.completed and task.recurrence and task.due_date:
+    done = body.get("completed", task.completed)
+    if done and task.kind == "event":  # it simply passes; a finished task that becomes one is open again
+        if "completed" in body:
+            return jsonify({"error": "An event can't be ticked off."}), 400
+        done = False
+    if done != task.completed:
+        task.completed = done
+        if done and task.recurrence and task.due_date:
             spawn_next(task)
         if note:
             set_note_checkbox(note, task)
@@ -443,6 +448,14 @@ def detail(task_id):
 def last_day(task):
     """The day of a task's last session: until then a split task is not late."""
     return max([task.due_date, *(date.fromisoformat(s["date"]) for s in json.loads(task.sessions or "[]"))])
+
+
+def planned_time(task):
+    """(day, minutes) of every session of a task: the first is its own slot."""
+    slots = [(task.due_date, task.start_time, task.end_time)] if task.start_time and task.end_time else []
+    if task.sessions != "[]":
+        slots += [(date.fromisoformat(s["date"]), s["start"], s["end"]) for s in json.loads(task.sessions)]
+    return [(day, to_minutes(end) - to_minutes(start)) for day, start, end in slots]
 
 
 def spawn_next(task, after=None):
@@ -498,8 +511,9 @@ def occurrence(task_id):
     copy = None
     if "move" in body:
         moved = body["move"] if isinstance(body["move"], dict) else {}
-        slot = {key: moved[key] for key in ("date", "start_time", "end_time", "all_day") if key in moved}
-        fields, error = _payload({**_serialize(task), "sessions": [], "recurrence": "", "repeat": {}, "deadline": None, "earliest": None, **slot})
+        slot = {"date": day.isoformat(), **{key: moved[key] for key in ("date", "start_time", "end_time", "all_day") if key in moved}}
+        deadline = task.deadline and (task.deadline + (day - task.due_date)).isoformat()
+        fields, error = _payload({**_serialize(task), "sessions": [], "recurrence": "", "repeat": {}, "deadline": deadline, "earliest": None, **slot})
         if error:
             return jsonify({"error": error}), 400
         copy = Task(**fields, project_id=task.project_id, ref_note_id=task.ref_note_id, user_id=task.user_id)
@@ -513,6 +527,7 @@ def occurrence(task_id):
         repeat_day = task.repeat_day or (day.day if task.recurrence in ("monthly", "yearly") else None)
         set_slot(task, {**_serialize(task), "date": coming[0].isoformat(), "sessions": []})
         task.repeat_day, rule = repeat_day, coming[1]
+        task.deadline = task.deadline and task.deadline + (coming[0] - day)
     else:
         rule["skip"] = [*rule.get("skip", []), day.isoformat()]
     try:
