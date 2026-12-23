@@ -162,9 +162,8 @@ def test_plaintext_database_migrated_in_place_without_plaintext_backup(tmp_path)
     assert b"SensitiveLegacyText" not in db_file.read_bytes()
     assert b"LegacyTaskItem" not in db_file.read_bytes()
 
-    bak_file = db_file.with_name(f"{db_file.name}.pre_notes.bak")
-    if bak_file.exists():
-        assert not is_plaintext_sqlite(bak_file)
+    [copy] = tmp_path.glob("*.bak")  # the one from before the upgrade
+    assert not is_plaintext_sqlite(copy)
 
     client = app.test_client()
     login_as(app, client, 1)

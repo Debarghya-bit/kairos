@@ -1,10 +1,8 @@
 from html.parser import HTMLParser
 import re
-import shutil
 
 from sqlalchemy import text
 
-from ..db_crypto import resolve_sqlite_path
 from ..extensions import db
 from ..models import Note
 from .links import build_title_lookup, refresh_incoming_targets, sync_note_metadata, unique_title
@@ -113,18 +111,7 @@ def html_to_markdown(raw_html):
     return text_out.strip()
 
 
-def _backup_sqlite_db(app):
-    db_file = resolve_sqlite_path(app)
-    if db_file is None or not db_file.exists():
-        return
-    bak_file = db_file.with_name(f"{db_file.name}.pre_notes.bak")
-    if not bak_file.exists():
-        shutil.copy2(db_file, bak_file)
-        if not bak_file.exists() or bak_file.stat().st_size != db_file.stat().st_size:
-            raise RuntimeError("Database backup verification failed; aborting migration.")
-
-
-def migrate_notes_schema(app):
+def migrate_notes_schema():
     """Non-destructive, idempotent SQLite schema + HTML->Markdown migration for Notes."""
     cols = {row[1] for row in db.session.execute(text("PRAGMA table_info(note)"))}
     if not cols:
@@ -141,8 +128,6 @@ def migrate_notes_schema(app):
         ("project_id", "ALTER TABLE note ADD COLUMN project_id INTEGER REFERENCES project(id) ON DELETE SET NULL"),
     ]
     missing_cols = [ddl for col_name, ddl in added if col_name not in cols]
-    if missing_cols or db.session.execute(text("SELECT 1 FROM note WHERE migrated_md = 0 LIMIT 1")).first():
-        _backup_sqlite_db(app)  # only an upgrade needs a copy, not every new install
     for ddl in missing_cols:
         db.session.execute(text(ddl))
     if missing_cols:

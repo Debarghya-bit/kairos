@@ -39,27 +39,6 @@ def add_months(d, months, day=None):
     return date(year, month, min(day or d.day, calendar.monthrange(year, month)[1]))
 
 
-def next_occurrence(rule, d, day=None):
-    """The date after `d` on which a task repeating by `rule` falls again.
-
-    `day` is the day of the month the series started on, so Jan 31 -> Feb 28 -> Mar 31.
-    """
-    if rule == "daily":
-        return d + timedelta(days=1)
-    if rule == "weekdays":
-        d += timedelta(days=1)
-        while d.weekday() >= 5:
-            d += timedelta(days=1)
-        return d
-    if rule == "weekly":
-        return d + timedelta(days=7)
-    if rule == "monthly":
-        return add_months(d, 1, day)
-    if rule == "yearly":
-        return add_months(d, 12, day)
-    raise ValueError(rule)
-
-
 def _clock(h, m, ampm, pair_ampm=None):
     """24h minutes, or None when the numbers are not a time."""
     h, m = int(h), int(m or 0)

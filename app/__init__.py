@@ -243,7 +243,7 @@ def create_app(test_config=None):
             _backup_before_upgrade(app, db_key)
         db.create_all()
         _migrate_task_columns()
-        migrate_notes_schema(app)
+        migrate_notes_schema()
         close_open_sessions()
         # Every start of the app begins signed out: sessions from a previous run
         # cannot be resumed without entering the password again.

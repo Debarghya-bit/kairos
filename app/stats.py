@@ -8,10 +8,9 @@ from sqlalchemy import or_
 from .extensions import db
 from .habits import streaks
 from .models import Task
-from .tasks import planned_time
+from .tasks import PRIORITIES, planned_time
 
 bp = Blueprint("stats", __name__, url_prefix="/api/stats")
-PRIORITIES = ("High", "Medium", "Low")
 
 
 def _time_bucket(task):

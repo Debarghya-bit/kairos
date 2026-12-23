@@ -245,9 +245,8 @@ def _remove_sqlite_sidecars(db_file: Path) -> None:
         secure_delete_file(sidecar)
 
 
-def encrypt_plaintext_sqlite(db_file: Path, db_key: str, copy_fn=None) -> None:
+def encrypt_plaintext_sqlite(db_file: Path, db_key: str) -> None:
     """Convert an existing plaintext SQLite file in-place to an encrypted SQLCipher database."""
-    copy_impl = copy_fn or shutil.copy2
     fd, tmp_bak_name = tempfile.mkstemp(prefix=f"{db_file.name}.", suffix=".plain.bak", dir=str(db_file.parent))
     os.close(fd)
     tmp_bak = Path(tmp_bak_name)
@@ -259,8 +258,7 @@ def encrypt_plaintext_sqlite(db_file: Path, db_key: str, copy_fn=None) -> None:
     tmp_enc.unlink(missing_ok=True)
 
     try:
-        # Take a backup first (respects tests patching app.notes.migrate.shutil.copy2).
-        copy_impl(db_file, tmp_bak)
+        shutil.copy2(db_file, tmp_bak)  # a backup first
 
         key_param = format_sqlcipher_key_literal(db_key)
         src_conn = sqlcipher_dbapi.connect(str(db_file))
@@ -316,9 +314,7 @@ def ensure_encrypted_sqlite(app, db_key: str) -> None:
     if db_file is None or not db_file.exists() or db_file.stat().st_size == 0:
         return
     if is_plaintext_sqlite(db_file):
-        from .notes import migrate as notes_migrate
-
-        encrypt_plaintext_sqlite(db_file, db_key, copy_fn=notes_migrate.shutil.copy2)
+        encrypt_plaintext_sqlite(db_file, db_key)
     else:
         verify_encrypted_sqlite(db_file, db_key)
 

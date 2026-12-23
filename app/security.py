@@ -1,14 +1,14 @@
 import hashlib
 import hmac
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from flask import current_app, g, request, session
 from flask_login import login_user, logout_user
 from itsdangerous import BadSignature, URLSafeSerializer
 
 from .extensions import db
-from .models import AuthSession, LoginThrottle, User
+from .models import AuthSession, LoginThrottle, User, utcnow
 
 SESSION_TOKEN_KEY = "_sid"
 
@@ -29,11 +29,6 @@ _KNOWN_ACCOUNTS_SALT = "routine-known-accounts-v1"
 _KNOWN_ACCOUNTS_MAX_AGE = 365 * 24 * 3600
 
 MAX_PASSWORD_LENGTH = 256
-
-
-def utcnow():
-    """Naive UTC 'now' (SQLite returns naive datetimes, so we store them naive)."""
-    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def _hash_token(token: str) -> str:

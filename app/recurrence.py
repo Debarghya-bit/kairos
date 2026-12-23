@@ -4,7 +4,7 @@ import re
 from datetime import date, timedelta
 from itertools import chain, count
 
-from .quickadd import add_months, next_occurrence
+from .quickadd import add_months
 
 WEEKDAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 NTH_RE = re.compile(r"(-1|[1-5])(MO|TU|WE|TH|FR|SA|SU)")
@@ -68,10 +68,7 @@ def _later_days(recurrence, rule, start, day):
     if recurrence == "daily":
         yield from (start + timedelta(days=every * k) for k in count(1))
     elif recurrence == "weekdays":
-        due = start
-        while True:
-            due = next_occurrence("weekdays", due)
-            yield due
+        yield from (d for d in (start + timedelta(days=k) for k in count(1)) if d.weekday() < 5)
     elif recurrence == "weekly":
         monday = start - timedelta(days=start.weekday())
         offsets = sorted(WEEKDAYS.index(d) for d in days) if days else [start.weekday()]

@@ -70,7 +70,7 @@ def test_migration_preserves_legacy_html_and_is_idempotent(tmp_path):
 
         # Run migration a second time -> idempotent, nothing changes
         snapshot = [(n.id, n.title, n.content, n.legacy_html) for n in notes]
-        migrate_notes_schema(app)
+        migrate_notes_schema()
         after = [(n.id, n.title, n.content, n.legacy_html) for n in Note.query.order_by(Note.id.asc()).all()]
         assert after == snapshot
 
@@ -90,9 +90,19 @@ def test_migration_aborts_if_backup_fails(tmp_path):
     conn.commit()
     conn.close()
 
-    with patch("app.notes.migrate.shutil.copy2", side_effect=OSError("disk full")):
-        with pytest.raises(OSError):
+    copy2 = shutil.copy2
+
+    def full_disk(source, target):
+        if failing in str(target):
+            raise OSError("disk full")
+        return copy2(source, target)
+
+    for failing in (".plain.bak", "before-upgrade"):  # the copy before it is encrypted, the copy before it gets new columns
+        with patch("shutil.copy2", full_disk), pytest.raises(OSError):
             make_app(f"sqlite:///{db_file}")
+        assert not list(tmp_path.glob("*.bak"))
+    make_app(f"sqlite:///{db_file}")
+    assert len(list(tmp_path.glob("*.before-upgrade-*.bak"))) == 1  # so nothing had been changed without a copy
 
 
 def test_parser_wikilinks_tags_code_fences_and_escapes():
@@ -148,7 +158,7 @@ def test_tags_cut_by_an_older_version_are_read_again_once():
             db.session.execute(text("UPDATE note_tag SET name = 'caf'"))
             db.session.execute(text(f"PRAGMA user_version = {version}"))
             db.session.commit()
-            migrate_notes_schema(app)
+            migrate_notes_schema()
             assert names() == want
 
 

@@ -11,17 +11,16 @@ from .models import Note, Project, Task
 from .note_tasks import detach_note_line, set_note_checkbox, update_note_line
 from .quickadd import RECURRENCES, parse_quick
 from .recurrence import advance, clean_rule, series
-from .scheduler import MAX_SESSIONS, to_minutes
+from .scheduler import MAX_SESSIONS, RANK, to_clock, to_minutes
 
 bp = Blueprint("tasks", __name__, url_prefix="/api/tasks")
-PRIORITIES = {"High", "Medium", "Low"}
+PRIORITIES = tuple(RANK)
 COLORS = {"", "blue", "emerald", "amber", "crimson", "plum", "teal"}
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 MAX_REMINDERS = 5
 MAX_REMINDER_MINUTES = 28 * 24 * 60
 MAX_SUBTASKS = 30
 MAX_ESTIMATE = 100 * 60
-PRIORITY_ORDER = {"High": 1, "Medium": 2, "Low": 3}
 
 
 def _parse_subtasks(raw):
@@ -120,11 +119,6 @@ def _parse_time(raw):
         raise ValueError("Time must use HH:MM.")
     hh, mm = int(match.group(1)), int(match.group(2))
     return hh * 60 + mm, f"{hh:02d}:{mm:02d}"
-
-
-def _format_minutes(total_minutes):
-    hh, mm = divmod(total_minutes, 60)
-    return f"{hh:02d}:{mm:02d}"
 
 
 def _payload(data, existing=None):
@@ -244,7 +238,7 @@ def _payload(data, existing=None):
         if end_min is None:
             start_min = min(start_min, 23 * 60 + 58)
             end_min = min(start_min + 60, 23 * 60 + 59)
-            start_str, end_str = _format_minutes(start_min), _format_minutes(end_min)
+            start_str, end_str = to_clock(start_min), to_clock(end_min)
         if end_min <= start_min:
             return None, "End time must be after start time."
 
@@ -327,7 +321,7 @@ def agenda(user_id, start, end):
         for number, slot in enumerate(base["sessions"], 2):
             if first <= slot["date"] <= last:
                 items.append({**base, "date": slot["date"], "start_time": slot["start"], "end_time": slot["end"], "session": number, **own})
-    items.sort(key=lambda t: (t["date"], not t["all_day"], t["start_time"] or "", PRIORITY_ORDER[t["priority"]], -t["id"]))
+    items.sort(key=lambda t: (t["date"], not t["all_day"], t["start_time"] or "", RANK[t["priority"]], -t["id"]))
     return items
 
 

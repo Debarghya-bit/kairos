@@ -46,6 +46,7 @@ export function tasksChanged() {
   emit('tasks-changed');
 }
 
+/** Returns the JSON of the answer. A refused request throws an Error with the reason, its `status` and its `data`. */
 export async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
   const method = (options.method || 'GET').toUpperCase();
@@ -59,7 +60,7 @@ export async function api(path, options = {}) {
   const data = isJson ? await response.json() : null;
   if (reloadIfAccountChanged(response, data)) throw new Error('Account changed. Reloading…');
   if (!response.ok) {
-    throw new Error(data?.error || `Request failed (${response.status})`);
+    throw Object.assign(new Error(data?.error || `Request failed (${response.status})`), { status: response.status, data });
   }
   return data;
 }

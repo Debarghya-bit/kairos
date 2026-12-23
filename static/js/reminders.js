@@ -153,9 +153,3 @@ export function lateNewNotices(before, after, now) {
   const known = new Set(dueNotices(before, now).flatMap(n => n.keys));
   return dueNotices(after, now).filter(n => now - n.at > 60000).flatMap(n => n.keys).filter(key => !known.has(key));
 }
-
-/** The same for the reminders of tasks alone. */
-export function lateNewReminders(before, after, now) {
-  const known = new Set(dueReminders(before, now, {}).map(r => r.key));
-  return dueReminders(after, now, {}).filter(r => !known.has(r.key) && now - r.at > 60000).map(r => r.key);
-}

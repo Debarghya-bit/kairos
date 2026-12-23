@@ -15,7 +15,7 @@ export const MORNING_HOUR = 5; // someone still working after midnight is not as
 export const TIMED_PRESETS = [0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080];
 export const ALL_DAY_PRESETS = [0, 1440, 2880, 10080];
 export { MAX_REMINDERS };
-export { dueReminders, lateNewReminders, reminderLabel } from './reminders.js';
+export { reminderLabel } from './reminders.js';
 
 const storeKey = () => accountKey('routine.notifications');
 const firedKey = () => accountKey('routine.notify.fired');

@@ -9,7 +9,7 @@ from sqlalchemy import or_
 from .extensions import db, json_body
 from .focus import focus_by_task
 from .models import Habit, HabitLog, ScheduleChange, Task, utcnow
-from .scheduler import HORIZON, Agenda, conflicts, length, nice_day, plan, preference_problems, slot_of, to_clock, to_minutes
+from .scheduler import HORIZON, RANK, Agenda, conflicts, length, nice_day, plan, preference_problems, slot_of, to_clock, to_minutes
 from .settings import get_settings
 from .tasks import _payload, _serialize as task_json, agenda, set_slot, spawn_next
 
@@ -93,7 +93,7 @@ class Situation:
             movable = [t for t in sides if t and not t["pinned"] and t["id"] not in why
                        and (not t["recurrence"] or problem["date"] == t["date"] and problem["type"] != "deadline")]
             if problem["type"] == "overlap" and len(sides) == 2 and not any(problem[side]["id"] in why for side in "ab") and movable:
-                loser = max(movable, key=lambda t: ({"High": 0, "Medium": 1, "Low": 2}[t["priority"]], t["id"]))
+                loser = max(movable, key=lambda t: (RANK[t["priority"]], t["id"]))
                 keeper = problem["b" if problem["a"]["id"] == loser["id"] else "a"]
                 why[loser["id"]] = f"Overlaps “{keeper['title']}”"
             elif problem["type"] == "deadline" and movable:

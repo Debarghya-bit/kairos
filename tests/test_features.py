@@ -14,7 +14,7 @@ from app.extensions import db
 from app.habits import streaks
 from app.models import Task, User
 from app.note_tasks import LINE_RE, _match
-from app.quickadd import next_occurrence, parse_quick
+from app.quickadd import parse_quick
 from tests.test_backend import make_app, signup
 from tests.test_notes_backend import TAGS
 
@@ -43,12 +43,6 @@ def test_parse_quick():
     assert parse_quick("Sync every monday", FRI)["date"] == "2026-12-21"
     assert parse_quick("x next fri", FRI)["date"] == "2026-12-25"
     assert parse_quick("tomorrow", FRI)["content"] == "tomorrow"  # never an empty title
-
-
-def test_next_occurrence():
-    assert next_occurrence("weekdays", FRI) == date(2026, 12, 21)
-    assert next_occurrence("monthly", date(2026, 1, 31)) == date(2026, 2, 28)
-    assert next_occurrence("yearly", date(2028, 2, 29)) == date(2029, 2, 28)
 
 
 def test_recurring_task_and_subtasks():
@@ -619,11 +613,8 @@ def test_frontend_logic():
         const got = c ? [c.kind, c.title, c.body].join('|') : '';
         if (got !== want) throw new Error(`callout ${html}: ${got}`);
       }
-      const { dueReminders, lateNewReminders } = await import('./static/js/notifications.js');
+      const { dueReminders } = await import('./static/js/reminders.js');
       const task = (id, start_time) => ({ id, date: '2026-12-18', start_time, all_day: false, reminders: [0] });
-      const now = new Date('2026-12-18T15:00:00').getTime();
-      const late = lateNewReminders([task(1, '09:00')], [task(1, '09:00'), task(2, '09:00'), task(3, '15:00')], now);
-      if (late.length !== 1 || !late[0].startsWith('2|')) throw new Error(JSON.stringify(late));
       const due = (change, at, fired = {}) => dueReminders([{ ...task(1, '15:00'), reminders: [30], ...change }], new Date(`2026-12-${at}`).getTime(), fired).length;
       same('30 minutes before', [due({}, '18T14:29'), due({}, '18T14:30')], [0, 1]);
       same('missed while closed, but not for longer than 12 hours', [due({}, '19T02:29'), due({}, '19T02:31')], [1, 0]);

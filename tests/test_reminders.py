@@ -35,8 +35,8 @@ def test_each_notice_comes_once_and_never_for_what_is_done_or_over():
       same('switched off', got(data({ tasks: [task(1)] }, { tasks: false, focus: false }), '15:00'), []);
       same('low priority muted', got(data({ tasks: [task(1)] }, { priority: 'High' }), '15:00'), []);
       same('high priority kept', got(data({ tasks: [task(1, { priority: 'High' })] }, { priority: 'High' }), '14:40'), ['tasks']);
-      const later = data({ tasks: [task(1), task(2, { start_time: '09:00', end_time: '09:30' })] });
-      same('planning the past does not ring', lateNewNotices(one, later, at('14:00')).length, 1);
+      const later = data({ tasks: [task(1), task(2, { start_time: '09:00', end_time: '09:30' }), task(3, { start_time: '14:30', end_time: '15:00' })] });
+      same('planning the past does not ring, only what is due now', lateNewNotices(one, later, at('14:00')).map(key => key.split('|')[0]), ['2']);
     """)
 
 

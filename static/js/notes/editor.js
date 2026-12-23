@@ -1,4 +1,4 @@
-import { ApiConflictError, getNote, resolveNoteByTitle, updateNote } from './api.js';
+import { getNote, resolveNoteByTitle, updateNote } from './api.js';
 import { renderPropertiesPanel, resolveEmbedsInContainer } from './editor_helpers.js';
 import { findHeading, renderMarkdownToElement } from './markdown.js';
 import {
@@ -103,8 +103,8 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
       onSaved(saved);
     } catch (err) {
       if (snap !== latestSnapshot) return; // newer text is about to be saved, or the note was let go
-      if (err instanceof ApiConflictError) {
-        conflictServerNote = err.serverNote;
+      if (err.status === 409) {
+        conflictServerNote = err.data.server_note;
         conflictBar.hidden = false;
         saveError = 'It was changed somewhere else.';
         setStatus('Save conflict detected', true);
