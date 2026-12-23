@@ -197,7 +197,7 @@ def _read_event(props, zones, today, changed=()):
         "kind": "task" if props.get("X-KAIROS-KIND", ({}, ""))[1].strip().upper() == "TASK" else "event",
     }
     if not all_day:
-        if end <= start:
+        if end < start + timedelta(minutes=1):
             end = start + timedelta(hours=1)
         begin, finish = start.strftime("%H:%M"), end.strftime("%H:%M") if end.date() == first else "23:59"
         fields.update({"start_time": min(begin, "23:58"), "end_time": finish})
@@ -262,7 +262,7 @@ def read_events(text, today):
         try:
             days = changed.get(props.get("UID", ({}, ""))[1], set()) if "RRULE" in props else set()
             found, dropped_repeat = _read_event(props, zones, today, days)
-        except (ValueError, KeyError, OverflowError, OSError):
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError, OSError):  # like a day as its start and a time as its end
             counts["unreadable"] += 1
             continue
         tasks += found

@@ -327,6 +327,44 @@ def test_only_the_day_that_clashes_moves_of_a_repeating_task():
     assert [start for _, start, _ in times()] == ["10:00"] * 3 and client.get(f"/api/tasks/{gym['id']}").get_json()["date"] == str(MON)
 
 
+def test_a_repeating_task_gets_a_time_that_fits_all_its_days():
+    _, client = client_for()
+    water = make(client, "Water the plants", recurrence="daily", estimate=30, priority="High")
+    timed(client, "Lecture", "09:00", "12:00", MON + timedelta(days=1), kind="event")
+    make(client, "Letter", MON + timedelta(days=2), estimate=60)
+    found = {s["task_id"]: s["after"] for s in get(client, f"/api/plan?now={NOW}")["suggestions"]}
+    assert (found[water["id"]]["date"], found[water["id"]]["start_time"]) == (str(MON), "12:00")
+    client.post("/api/plan/apply", json={"now": NOW, "items": get(client, f"/api/plan?now={NOW}")["suggestions"]})
+    after = get(client, f"/api/plan?now={NOW}")
+    assert after["conflicts"] == after["suggestions"] == after["moves"] == []
+    timed(client, "Every hour", "09:00", "18:00", MON + timedelta(days=3), kind="event")  # nothing is free on all days: its own day counts
+    make(client, "Stretch", recurrence="daily", estimate=15)
+    assert [s["after"]["date"] for s in get(client, f"/api/plan?now={NOW}")["suggestions"]] == [str(MON)]
+
+
+def test_a_deadline_that_has_passed_asks_for_one_move_only():
+    _, client = client_for()
+    make(client, "Late", MON - timedelta(days=3), deadline=str(MON - timedelta(days=3)), estimate=60)
+    [move] = get(client, f"/api/plan?now={NOW}")["moves"]
+    client.post("/api/plan/apply", json={"now": NOW, "source": "replan", "items": [move]})
+    after = get(client, f"/api/plan?now={NOW}")
+    assert after["moves"] == after["stuck"] == [] and [c["type"] for c in after["conflicts"]] == ["deadline"]  # still said, but no day can meet it
+
+
+def test_nothing_is_planned_over_a_task_that_finds_no_room():
+    _, client = client_for()
+    client.patch("/api/settings", json={"plan": {"split": False, "max_daily": 480}})
+    tuesday = MON + timedelta(days=1)
+    timed(client, "Course", "09:00", "18:00", kind="event")
+    big = timed(client, "Big", "09:00", "15:00", tuesday, deadline=str(tuesday), estimate=600)
+    timed(client, "Meeting", "14:00", "14:30", tuesday, kind="event")
+    timed(client, "Missed", "09:00", "10:00", MON - timedelta(days=3), deadline=str(tuesday))
+    found = get(client, f"/api/plan?now={NOW}")
+    assert [m["task_id"] for m in found["stuck"]] == [big["id"]]
+    assert [(m["title"], m["after"]["date"], m["after"]["start_time"]) for m in found["moves"]] == [("Missed", str(tuesday), "15:30")]
+    assert client.post("/api/plan/apply", json={"now": NOW, "source": "replan", "items": found["moves"]}).get_json()["skipped"] == []
+
+
 def test_a_pinned_time_is_never_offered_another_one():
     _, client = client_for()
     timed(client, "Pinned", "07:00", "08:00", pinned=True)

@@ -78,15 +78,15 @@ class Agenda:
     def works_on(self, day):
         return self.prefs["weekends"] or day.weekday() < 5
 
-    def free(self, day, hard=False, spaced=True):
-        """Free stretches of a day's working hours, with room for breaks around other tasks."""
+    def free(self, day, hard=False, spaced=True, also=()):
+        """Free stretches of a day's working hours, with room for breaks around other tasks. They are free on the days in `also` too."""
         if not self.works_on(day) or day < self.today:
             return []
         start, end = to_minutes(self.prefs["work_start"]), to_minutes(self.prefs["work_end"])
         if day == self.today:
             start = max(start, -(-self.now // STEP) * STEP)
         found = []
-        for begin, finish, item in sorted(self.blocks.get(day, []), key=lambda b: b[:2]):
+        for begin, finish, item in sorted((b for d in (day, *also) for b in self.blocks.get(d, [])), key=lambda b: b[:2]):
             pad = 0
             if spaced and item["kind"] == "task":
                 pad = max(self.prefs["break"], self.prefs["gap"] if hard and demanding(item, finish - begin) else 0)
@@ -100,7 +100,7 @@ class Agenda:
     def overlaps(self, day, start, end, ignore=()):
         return [item for a, b, item in self.blocks.get(day, []) if a < end and b > start and item["id"] not in ignore]
 
-    def best(self, first, last, minutes, hard, not_before=None):
+    def best(self, first, last, minutes, hard, not_before=None, also=()):
         """The best (score, day, start) for one session, or None."""
         focus = to_minutes(self.prefs["focus_start"]), to_minutes(self.prefs["focus_end"])
         limit, best = self.prefs["max_daily"], None
@@ -109,7 +109,7 @@ class Agenda:
             load = self.load.get(day, 0)
             if load + minutes > limit:
                 continue
-            for a, b in self.free(day, hard):
+            for a, b in self.free(day, hard, also=also):
                 if not_before and day == not_before[0]:
                     a = max(a, not_before[1])
                 for start in {a, max(a, focus[0])}:
@@ -123,7 +123,7 @@ class Agenda:
         return best
 
 
-def _pieces(agenda, first, last, minutes, hard, not_before, split):
+def _pieces(agenda, first, last, minutes, hard, not_before, split, also=()):
     """Place `minutes` of work, in one go or in sessions. Returns the slots and the minutes that found no room."""
     limit, slots, left, taken = agenda.prefs["session"], [], minutes, []
     least = min(SMALLEST, limit)
@@ -132,7 +132,7 @@ def _pieces(agenda, first, last, minutes, hard, not_before, split):
         if split and 0 < left - whole < least:  # no crumb at the end
             whole = left if left <= limit * 1.25 else left - least
         sizes = [whole] + ([size for size in (90, 60, 45, SMALLEST) if size < whole] if split else [])
-        found = next(((size, spot) for size in sizes if (spot := agenda.best(first, last, size, hard, not_before))), None)
+        found = next(((size, spot) for size in sizes if (spot := agenda.best(first, last, size, hard, not_before, also))), None)
         if not found:
             break
         size, (_, day, start) = found
@@ -220,11 +220,18 @@ def plan(tasks, items, prefs, now, spent=None, others=None):
 
         hard = demanding(task, minutes)
         split = prefs["split"] and not task["recurrence"]
-        slots, left = _pieces(agenda, first, last, minutes, hard, not_before, split) if first <= last else ([], minutes)
+        # A repeating task without a time gets one for all its days, so it should be free on the coming ones as well.
+        coming = [] if task["start_time"] else [date.fromisoformat(i["date"]) for i in items if i["id"] == task["id"]]
+        slots, left = [], minutes
+        for also in [[d for d in coming if d < first + timedelta(days=HORIZON)], []] if coming else [[]]:
+            if left and first <= last:
+                slots, left = _pieces(agenda, first, last, minutes, hard, not_before, split, also)
         if left:
             unplaced.append(_no_room(agenda, task, first, last, minutes, split))
             continue
         day, start, end = slots[0]
+        for later in coming:
+            agenda.add(later, start, end, {**task, "completed": False})
         if to_minutes(prefs["focus_start"]) <= start and end <= to_minutes(prefs["focus_end"]) and hard:
             why.append("In your focus period")
         if len(slots) > 1:

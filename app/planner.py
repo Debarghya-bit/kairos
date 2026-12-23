@@ -74,7 +74,15 @@ class Situation:
         return (last["date"], last["end"] or "24:00") <= (self.today.isoformat(), self.now.strftime("%H:%M"))
 
     def plan(self, tasks):
-        return plan(tasks, _others(self.items, {t["id"] for t in tasks}), self.prefs, self.now, self.spent, self.open)
+        """(new slots, tasks without one). A task that finds no room keeps the slot it has, so the others are planned again around it."""
+        stuck = []
+        while True:
+            placed, unplaced = plan(tasks, _others(self.items, {t["id"] for t in tasks}), self.prefs, self.now, self.spent, self.open)
+            stuck += unplaced
+            kept = {t["id"] for t in tasks} - {p["task_id"] for p in placed}
+            if not any(i["id"] in kept and i["start_time"] and not i.get("occurrence") for i in self.items):
+                return placed, stuck
+            tasks = [t for t in tasks if t["id"] not in kept]
 
     def unscheduled(self):
         """Open tasks from today on that have a day but no time."""
@@ -101,7 +109,7 @@ class Situation:
                 loser = max(movable, key=lambda t: (RANK[t["priority"]], t["id"]))
                 keeper = problem["b" if problem["a"]["id"] == loser["id"] else "a"]
                 why[loser["id"]] = f"Overlaps “{keeper['title']}”"
-            elif problem["type"] == "deadline" and movable:
+            elif problem["type"] == "deadline" and movable and movable[0]["deadline"] >= self.today.isoformat():  # else no day meets it
                 why[movable[0]["id"]] = "Planned after its deadline"
             elif problem["type"] == "order" and sides[0] in movable:
                 why[sides[0]["id"]] = f"Begins before “{problem['b']['title']}” is finished"

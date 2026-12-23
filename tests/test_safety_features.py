@@ -266,6 +266,8 @@ def test_calendar_repeats_text_and_past_events():
         "SUMMARY:Trip\nDTSTART;VALUE=DATE:20261220\nDTEND;VALUE=DATE:20261228\nDESCRIPTION:Bring<br>boots\nLOCATION:Oslo",
         "SUMMARY:Cancelled\nDTSTART:20270104T100000\nSTATUS:CANCELLED",
         "SUMMARY:Broken\nDTSTART:soon",
+        "SUMMARY:A day until a time\nDTSTART;VALUE=DATE:20270104\nDTEND:20270105T100000",
+        "SUMMARY:A time until a day\nDTSTART:20270104T100000\nDTEND;VALUE=DATE:20270105",
         "SUMMARY:Overnight\nDTSTART:20270104T220000\nDTEND:20270105T020000",
     )
     assert [(t["content"], t["date"], t["recurrence"]) for t in found] == [
@@ -273,7 +275,7 @@ def test_calendar_repeats_text_and_past_events():
         ("Birthday", "2027-02-28", "yearly"), ("Every second week", "2027-01-04", "weekly"), ("Trip", "2026-12-23", ""),
         ("Overnight", "2027-01-04", ""),
     ]
-    assert counts == {"past": 2, "once": 0, "missed": 0, "moved": 0, "unreadable": 1}
+    assert counts == {"past": 2, "once": 0, "missed": 0, "moved": 0, "unreadable": 3}  # one of them does not stop the others
     assert found[1]["repeat"] == {"days": ["MO", "TH"]} and found[3]["repeat"] == {"every": 2}  # one record for one series
     assert found[4]["description"] == "Until 2026-12-27\nOslo\nBring\nboots" and found[5]["end_time"] == "23:59"
 
