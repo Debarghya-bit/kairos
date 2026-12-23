@@ -1,10 +1,12 @@
-import { getBacklinks, linkUnlinkedMention } from './api.js';
+import { getBacklinks, getRelated, linkUnlinkedMention, listProjects } from './api.js';
 import { extractHeadings, extractLinks, plainText } from './markdown.js';
+import { api, emit } from '../api.js';
 import { escapeHtml } from '../text.js';
 
 export function createBacklinksPanel({
-  root, linkedEl, unlinkedEl, outgoingEl, outlineEl, getKnownTitles, onOpenNote, onOpenLink, onJumpHeading, onLinkedMention, onTab,
+  root, linkedEl, unlinkedEl, outgoingEl, outlineEl, getKnownTitles, onOpenNote, onOpenLink, onJumpHeading, onLinkedMention, onTab, onProject,
 }) {
+  const projectEl = root.querySelector('#note-project-select');
   let currentNoteId = null;
   let fetchToken = 0;
 
@@ -41,6 +43,12 @@ export function createBacklinksPanel({
     if (outBtn) {
       e.preventDefault();
       onOpenLink(outBtn.dataset.wikilinkTarget, '');
+      return;
+    }
+    const taskBtn = e.target.closest('[data-open-task]');
+    if (taskBtn) {
+      const task = await api(`/api/tasks/${taskBtn.dataset.openTask}`).catch(() => null);
+      if (task) emit('open-task-modal', { task });
       return;
     }
     const openBtn = e.target.closest('[data-open-source-note]');
@@ -99,18 +107,45 @@ export function createBacklinksPanel({
       : emptyStateHtml(MENTION_ICON, 'No unlinked mentions found.', 'Plain-text mentions of this note title appear here.');
   };
 
+  /** Notes with much in common and the tasks that belong to this note. A group without content stays away. */
+  const renderRelated = ({ related, tasks }) => {
+    const show = (name, html) => {
+      root.querySelector(`#note-${name}`).innerHTML = html;
+      root.querySelector(`#note-${name}-group`).hidden = !html;
+    };
+    show('related', related.map(n => `
+      <div class="backlink-card"><button type="button" class="backlink-title" data-open-source-note="${n.id}">${escapeHtml(n.title)}</button>
+        <p class="backlink-snippet">${escapeHtml(n.why)}</p></div>`).join(''));
+    show('tasks', tasks.map(t => `
+      <div class="backlink-card ${t.completed ? 'is-complete' : ''}"><button type="button" class="backlink-title" data-open-task="${t.id}">${escapeHtml(t.content)}</button>
+        <p class="backlink-snippet">${escapeHtml([t.date || 'No day', t.completed && 'done', t.written_here && 'written in this note'].filter(Boolean).join(' · '))}</p></div>`).join(''));
+  };
+
+  /** The project of the open note. */
+  const showProject = async note => {
+    const projects = await listProjects().catch(() => null);
+    if (!projects || note.id !== currentNoteId) return;
+    projectEl.innerHTML = `<option value="">No project</option>${projects.map(p => `<option value="${p.id}">${escapeHtml(p.title)}</option>`).join('')}`;
+    projectEl.value = note.project_id || '';
+    projectEl.disabled = false;
+  };
+  projectEl.addEventListener('change', () => onProject(currentNoteId, Number(projectEl.value) || null));
+
   const refreshBacklinks = async noteId => {
     currentNoteId = noteId;
     if (!noteId) {
       linkedEl.innerHTML = '';
       unlinkedEl.innerHTML = '';
+      renderRelated({ related: [], tasks: [] });
+      projectEl.disabled = true;
       return;
     }
     const tok = ++fetchToken;
     try {
-      const data = await getBacklinks(noteId);
+      const [data, related] = await Promise.all([getBacklinks(noteId), getRelated(noteId)]);
       if (tok !== fetchToken) return;
       renderBacklinks(data);
+      renderRelated(related);
     } catch {
       if (tok === fetchToken) linkedEl.innerHTML = '<p class="notes-empty">Could not load backlinks.</p>';
     }
@@ -132,5 +167,5 @@ export function createBacklinksPanel({
       : emptyStateHtml(OUTLINE_ICON, 'No headings in this note.', 'Start a line with # or ## to build an outline.');
   };
 
-  return { refreshBacklinks, refreshOutline, setTab };
+  return { refreshBacklinks, refreshOutline, setTab, showProject };
 }

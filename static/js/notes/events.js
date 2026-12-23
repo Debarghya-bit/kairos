@@ -4,7 +4,7 @@ import { DEFAULT_TEMPLATE, showActionPrompt, TEMPLATE_KEY } from './dialogs.js';
 /** Every notes command. `shortcut` is both what the palette shows and the keys that run it; `also` is a second one. */
 export function buildNotesCommands({
   root, editor, palette, toggleGraph, openToday, createAndOpen, newFolder, stepTrail, insertTemplate, openFind, closeTab,
-  openReview, openTrash,
+  openReview, openTrash, search,
 }) {
   return [
     { label: 'Open note…', shortcut: 'Ctrl+O', also: 'Ctrl+K', palette: true, run: () => palette.toggle('switcher') },
@@ -18,6 +18,8 @@ export function buildNotesCommands({
     { label: 'Find in this note', shortcut: 'Ctrl+F', run: openFind },
     { label: 'Switch between editing and reading', shortcut: 'Ctrl+E', run: editor.toggleReading },
     { label: 'Show source and preview side by side', run: () => editor.setMode('split') },
+    { label: 'Find notes that nothing links to', run: () => search('is:orphan') },
+    { label: 'Find notes with broken links', run: () => search('is:broken') },
     { label: 'Graph view', shortcut: 'Ctrl+G', run: () => toggleGraph() },
     { label: 'Back', shortcut: 'Alt+←', run: () => stepTrail(-1) },
     { label: 'Forward', shortcut: 'Alt+→', run: () => stepTrail(1) },

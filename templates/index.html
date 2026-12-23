@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/resizable.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/notifications.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/features.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/planning.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/sidebar-glass.css') }}">
   {% if gender == 'female' %}<link rel="stylesheet" href="{{ url_for('static', filename='css/cycle.css') }}">{% endif %}
 {% endblock %}
@@ -65,6 +66,15 @@
           </svg>
         </span>
         <span class="nav-text">Calendar</span>
+      </button>
+      <button type="button" class="nav-item" data-view="projects" title="Projects">
+        <span class="nav-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4l2 2.5h7A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/>
+            <line x1="7.5" y1="15.5" x2="13.5" y2="15.5"/>
+          </svg>
+        </span>
+        <span class="nav-text">Projects</span>
       </button>
       <button type="button" class="nav-item" data-view="habits" title="Habits">
         <span class="nav-icon" aria-hidden="true">
@@ -220,6 +230,7 @@
     <header class="page-top" id="page-top">
       <div id="view-heading">
         <h1 id="view-title">Overview</h1>
+        <p class="home-greeting" id="home-greeting" aria-live="polite"></p>
       </div>
       <div class="top-actions">
         <button type="button" class="keycap header-pill mobile-only-tool" data-modal="calculator">Calculator</button>
@@ -233,14 +244,15 @@
       </div>
     </header>
 
-    <section class="view is-active" id="view-home" data-resize-folder-root="overview" data-resize-active="false">
+    <section class="view is-active" id="view-home" data-resize-folder-root="overview" data-resize-active="false" data-loading>
       <div class="overview-layout-bar">
         <div class="layout-toolbar-group">
-          <button type="button" class="keycap layout-resize-btn" data-resize-folder="overview" aria-pressed="false" title="Resize Overview tabs">
+          <button type="button" class="keycap layout-resize-btn" data-resize-folder="overview" aria-pressed="false" title="Move, resize or hide the parts of this page">
             <span data-resize-label>Resize</span>
           </button>
           <button type="button" class="keycap layout-reset-btn" data-resize-reset="overview" hidden>Reset</button>
         </div>
+        <div class="layout-hidden" id="overview-hidden" role="group" aria-label="Hidden parts" hidden></div>
       </div>
 
       <div class="bento-grid overview-bento-grid" id="overview-bento-grid">
@@ -310,7 +322,7 @@
         <article class="surface overview-panel" data-resize-tab="panel-today">
           <div class="overview-panel-head">
             <div>
-              <h3>Tasks for today</h3>
+              <h3>Today</h3>
             </div>
             <div class="overview-head-actions">
               <span class="overview-pill-count" id="home-today-count">0 pending</span>
@@ -322,7 +334,7 @@
               <button type="button" class="text-button overview-link" data-view="tasks">Calendar</button>
             </div>
           </div>
-          <ul class="overview-task-list" id="home-today-list" aria-live="polite"></ul>
+          <ul class="overview-task-list" id="home-today-list"></ul>
         </article>
 
         <article class="surface overview-panel" data-resize-tab="panel-momentum">
@@ -395,9 +407,8 @@
 
         <article class="surface overview-panel" data-resize-tab="panel-tools">
           <div class="overview-panel-head">
-            <div>
-              <h3>Pomodoro</h3>
-            </div>
+            <h3>Focus</h3>
+            <span class="overview-pill-count" id="home-focus-today">0 min today</span>
           </div>
           <div class="overview-tools-grid">
             <button type="button" class="overview-tool-tile" data-home-action="open-pomo">
@@ -406,6 +417,48 @@
               <small id="home-pomo-sessions">0 completed today</small>
             </button>
           </div>
+          <div class="focus-trend" id="home-focus-days" role="img"></div>
+          <p class="overview-sublabel" id="home-focus-week"></p>
+          <ul class="focus-log" id="home-focus-sessions"></ul>
+        </article>
+
+        <article class="surface overview-panel" data-resize-tab="panel-attention">
+          <div class="overview-panel-head">
+            <h3>Needs attention</h3>
+            <button type="button" class="text-button overview-link" data-action="open-planner">Plan</button>
+          </div>
+          <ul class="overview-task-list" id="home-attention-list"></ul>
+        </article>
+
+        <article class="surface overview-panel" data-resize-tab="panel-habits">
+          <div class="overview-panel-head">
+            <h3>Habits today</h3>
+            <div class="overview-head-actions">
+              <span class="overview-pill-count" id="home-habits-count"></span>
+              <button type="button" class="text-button overview-link" data-view="habits">Habits</button>
+            </div>
+          </div>
+          <ul class="overview-task-list" id="home-habits-list"></ul>
+        </article>
+
+        <article class="surface overview-panel" data-resize-tab="panel-projects">
+          <div class="overview-panel-head">
+            <h3>Projects</h3>
+            <button type="button" class="text-button overview-link" data-view="projects">Projects</button>
+          </div>
+          <ul class="overview-task-list" id="home-projects-list"></ul>
+          <div class="overview-subblock" id="home-milestones-wrap" hidden>
+            <p class="overview-sublabel">Milestones in the next two weeks</p>
+            <ul class="overview-task-list" id="home-milestones-list"></ul>
+          </div>
+        </article>
+
+        <article class="surface overview-panel" data-resize-tab="panel-insights">
+          <div class="overview-panel-head">
+            <h3>Insights</h3>
+            <button type="button" class="text-button overview-link" data-view="analytics">Reports</button>
+          </div>
+          <ul class="insight-list" id="home-insights-list"></ul>
         </article>
       </div>
     </section>
@@ -439,7 +492,7 @@
       <div class="notes-workspace" id="notes-workspace" data-editor-mode="split">
         <aside class="surface notes-sidebar" id="notes-sidebar" aria-label="Notes explorer" data-resize-tab="notes-sidebar">
           <div class="notes-search-box">
-            <input id="notes-search" type="search" placeholder="Search notes" title="Also: tag:work, path:Projects, &quot;exact phrase&quot;, -word" aria-label="Search notes">
+            <input id="notes-search" type="search" placeholder="Search notes" title="Also: title:plan, tag:work, project:Website, path:Projects, is:orphan, is:broken, &quot;exact phrase&quot;, -word" aria-label="Search notes">
             <button type="button" class="icon-button" id="notes-search-clear" hidden aria-label="Clear search">×</button>
           </div>
           <div class="notes-explorer-controls">
@@ -667,12 +720,17 @@
             </button>
           </div>
           <div class="notes-right-pane" data-right-pane="backlinks">
+            <label class="event-field note-project"><span class="nav-label">Project</span><select id="note-project-select" disabled><option value="">No project</option></select></label>
+            <div id="note-tasks-group" hidden><p class="nav-label">Tasks</p>
+            <div id="note-tasks" class="backlinks-group"></div></div>
             <p class="nav-label">Linked mentions</p>
             <div id="backlinks-linked" class="backlinks-group"></div>
             <p class="nav-label">Outgoing links</p>
             <div id="outgoing-links" class="outgoing-links"></div>
             <p class="nav-label">Unlinked mentions</p>
             <div id="backlinks-unlinked" class="backlinks-group"></div>
+            <div id="note-related-group" hidden><p class="nav-label">Related notes</p>
+            <div id="note-related" class="backlinks-group"></div></div>
           </div>
           <div class="notes-right-pane" data-right-pane="outline" hidden>
             <div id="notes-outline-list" class="outline-list"></div>
@@ -723,6 +781,7 @@
             <button type="button" class="icon-button gcal-menu-btn" data-action="toggle-cal-sidebar" aria-label="Toggle calendar sidebar" aria-expanded="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
             <button type="button" class="keycap primary gcal-create-btn" data-action="new-event">Create</button>
             <button type="button" class="keycap gcal-today-btn" data-action="cal-today">Today</button>
+            <button type="button" class="keycap" data-action="open-planner" title="Find times for tasks and repair what slipped">Plan</button>
             <div class="gcal-nav-arrows">
               <button type="button" class="icon-button gcal-arrow-btn" data-action="prev-range" aria-label="Previous"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 6 9 12 15 18"/></svg></button>
               <button type="button" class="icon-button gcal-arrow-btn" data-action="next-range" aria-label="Next"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></button>
@@ -778,6 +837,17 @@
                 <span class="gcal-filter-dot is-done"></span>
                 <span>Show completed</span>
               </label>
+              <label class="gcal-filter-item">
+                <input type="checkbox" data-cal-filter="tasks" checked>
+                <span class="gcal-filter-dot is-task"></span>
+                <span>Tasks</span>
+              </label>
+              <label class="gcal-filter-item">
+                <input type="checkbox" data-cal-filter="events" checked>
+                <span class="gcal-filter-dot is-event"></span>
+                <span>Events</span>
+              </label>
+              <select id="cal-project-filter" class="gcal-project-filter" aria-label="Show one project"><option value="">All projects</option></select>
               <p class="nav-label">Calendar file (.ics)</p>
               <div class="control-row">
                 <button type="button" class="keycap mini-keycap" data-action="import-calendar" title="Add events from Google Calendar, Outlook or Apple Calendar">Import</button>
@@ -808,6 +878,16 @@
       </div>
     </section>
 
+    <section class="view" id="view-projects" aria-label="Projects">
+      <div class="projects-layout">
+        <aside class="surface projects-side">
+          <div class="projects-side-head"><h2>Projects</h2><button type="button" class="keycap primary" data-project-action="new">New project</button></div>
+          <ul class="project-list" id="project-list"></ul>
+        </aside>
+        <article class="surface project-detail" id="project-detail" aria-live="polite"></article>
+      </div>
+    </section>
+
     <section class="view" id="view-habits" aria-label="Habits">
       <div class="habits-layout">
         <article class="surface habits-card">
@@ -832,7 +912,36 @@
     </section>
 
     <section class="view" id="view-analytics" data-resize-folder-root="analytics" data-resize-active="false">
-      <div class="surface analytics-toolbar">
+      <div class="analytics-segmented analytics-tabs" role="group" aria-label="Part of analytics">
+        <button type="button" class="analytics-seg is-active" data-analytics-tab="overview" aria-pressed="true">Charts</button>
+        <button type="button" class="analytics-seg" data-analytics-tab="report" aria-pressed="false">Report</button>
+      </div>
+      <div id="report-root" hidden>
+        <div class="surface analytics-toolbar">
+          <div class="analytics-ctrl-group">
+            <div class="analytics-segmented" role="group" aria-label="Period">
+              <button type="button" class="analytics-seg" data-report-period="day">Day</button>
+              <button type="button" class="analytics-seg" data-report-period="week">Week</button>
+              <button type="button" class="analytics-seg" data-report-period="month">Month</button>
+              <button type="button" class="analytics-seg" data-report-period="custom">Custom</button>
+            </div>
+            <div class="analytics-nav-btns" id="report-nav">
+              <button type="button" class="icon-button" data-report-nav="-1" aria-label="Previous period">‹</button>
+              <button type="button" class="keycap analytics-today-btn" data-report-nav="0">Today</button>
+              <button type="button" class="icon-button" data-report-nav="1" aria-label="Next period">›</button>
+            </div>
+            <span class="event-inline" id="report-custom" hidden><input type="date" name="start" aria-label="From"> to <input type="date" name="end" aria-label="To"></span>
+            <span class="analytics-range-label" id="report-range"></span>
+          </div>
+          <div class="analytics-ctrl-group">
+            <select name="project" aria-label="Project"><option value="">All projects</option></select>
+            <select name="priority" aria-label="Priority"><option value="">All priorities</option><option>High</option><option>Medium</option><option>Low</option></select>
+            <button type="button" class="keycap" data-report-save disabled>Save as note</button>
+          </div>
+        </div>
+        <div class="report-body" id="report-body" aria-live="polite"></div>
+      </div>
+      <div class="surface analytics-toolbar" data-overview-part>
         <div class="analytics-ctrl-group">
           <div class="analytics-segmented" role="group" aria-label="Time range">
             <button type="button" class="analytics-seg is-active" data-analytics-range="7">7 days</button>
@@ -870,7 +979,7 @@
         </div>
       </div>
 
-      <div class="bento-grid analytics-bento-grid" id="analytics-bento-grid">
+      <div class="bento-grid analytics-bento-grid" id="analytics-bento-grid" data-overview-part>
         <article class="surface stat" data-resize-tab="stat-total"><span>Total</span><strong id="st-total">0</strong></article>
         <article class="surface stat" data-resize-tab="stat-completed"><span>Completed</span><strong id="st-completed">0</strong></article>
         <article class="surface stat" data-resize-tab="stat-pending"><span>Pending</span><strong id="st-pending">0</strong></article>
@@ -1080,6 +1189,7 @@
     <time id="pomo-display">25:00</time>
     <div class="time-bar" id="pomo-bar" role="progressbar" aria-label="Pomodoro progress" aria-valuemin="0" aria-valuemax="100"><span></span></div>
     <span class="pomo-status" id="pomo-status">Focus · Cycle 1/4</span>
+    <label class="pomo-subject">Working on <select id="pomo-subject"><option value="">Nothing in particular</option></select></label>
     <div class="control-row">
       <button type="button" class="keycap primary" id="pomo-toggle">Start</button>
       <button type="button" class="keycap" id="pomo-skip">Skip</button>
@@ -1227,6 +1337,62 @@
 </div>
 <div class="notify-toasts" id="notify-toasts" aria-live="assertive"></div>
 
+<dialog id="project-modal" class="modal event-modal" aria-modal="true" aria-labelledby="project-modal-title">
+  <header>
+    <h2 id="project-modal-title">New project</h2>
+    <button type="button" class="icon-button" data-action="close-modal" aria-label="Close">Close</button>
+  </header>
+  <form id="project-form" class="event-form">
+    <label class="event-field"><span class="eyebrow">Title</span><input name="title" maxlength="100" required></label>
+    <label class="event-field"><span class="eyebrow">Description</span><textarea name="description" rows="3" maxlength="5000"></textarea></label>
+    <div class="event-row-2">
+      <label class="event-field"><span class="eyebrow">Status</span><select name="status"><option value="planned">Planned</option><option value="active">Active</option><option value="paused">Paused</option><option value="done">Done</option></select></label>
+      <label class="event-field"><span class="eyebrow">Priority</span><select name="priority"><option>High</option><option>Medium</option><option>Low</option></select></label>
+      <label class="event-field"><span class="eyebrow">Start</span><input name="start_date" type="date"></label>
+      <label class="event-field"><span class="eyebrow">Deadline</span><input name="deadline" type="date"></label>
+    </div>
+    <p class="event-form-error" hidden></p>
+    <div class="event-modal-actions">
+      <div class="event-modal-left"><button type="button" class="keycap danger-btn" data-project-action="delete" hidden>Delete</button></div>
+      <div class="event-modal-right"><button type="button" class="keycap" data-action="close-modal">Cancel</button><button type="submit" class="keycap primary">Save</button></div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="plan-modal" class="modal plan-modal" aria-modal="true" aria-labelledby="plan-modal-title">
+  <header>
+    <h2 id="plan-modal-title">Plan</h2>
+    <button type="button" class="icon-button" data-action="close-modal" aria-label="Close">Close</button>
+  </header>
+  <div id="plan-body" aria-live="polite"></div>
+  <div class="event-modal-actions">
+    <p class="setting-copy">Nothing changes until you apply it. Deadlines never move.</p>
+    <div class="event-modal-right"><button type="button" class="keycap" data-action="close-modal">Cancel</button><button type="button" class="keycap primary" id="plan-apply" disabled>Apply</button></div>
+  </div>
+</dialog>
+
+<dialog id="habit-modal" class="modal event-modal" aria-modal="true" aria-labelledby="habit-modal-title">
+  <header>
+    <h2 id="habit-modal-title">Edit habit</h2>
+    <button type="button" class="icon-button" data-action="close-modal" aria-label="Close">Close</button>
+  </header>
+  <form id="habit-edit-form" class="event-form">
+    <label class="event-field"><span class="eyebrow">Name</span><input name="name" maxlength="60" required></label>
+    <div class="event-row-2">
+      <label class="event-field"><span class="eyebrow">Daily time</span><input name="at_time" type="time"></label>
+      <label class="event-field"><span class="eyebrow">Minutes it takes</span><input name="minutes" type="number" min="1" max="1440" placeholder="15"></label>
+      <label class="event-field"><span class="eyebrow">Tick after focus minutes</span><input name="focus_goal" type="number" min="1" max="1440" placeholder="Off"></label>
+      <label class="event-field"><span class="eyebrow">Project</span><select name="project_id"></select></label>
+    </div>
+    <p class="setting-copy">With a daily time the habit shows in today's schedule, planning keeps that time free, and you get a reminder.</p>
+    <p class="event-form-error" hidden></p>
+    <div class="event-modal-actions">
+      <div class="event-modal-left"></div>
+      <div class="event-modal-right"><button type="button" class="keycap" data-action="close-modal">Cancel</button><button type="submit" class="keycap primary">Save</button></div>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="event-modal" class="modal event-modal" aria-modal="true" aria-labelledby="event-modal-title">
   <header>
     <h2 id="event-modal-title">New event</h2>
@@ -1237,6 +1403,13 @@
       <span class="eyebrow">Title</span>
       <input id="event-content" maxlength="200" placeholder="Add title" required>
     </label>
+    <div class="analytics-segmented seg-radios" id="event-kind" role="radiogroup" aria-label="Kind">
+      <label class="analytics-seg"><input type="radio" class="sr-only" name="event-kind" id="event-kind-task" value="task" checked>Task</label>
+      <label class="analytics-seg"><input type="radio" class="sr-only" name="event-kind" id="event-kind-event" value="event">Event</label>
+    </div>
+    <p class="event-note-link" id="event-series-note" hidden><span id="event-series-text"></span>
+      <button type="button" class="text-button" data-occurrence="only">Change only this day</button> ·
+      <button type="button" class="text-button" data-occurrence="skip">Skip this day</button></p>
     <div class="event-row-2">
       <label class="event-field">
         <span class="eyebrow">Date</span>
@@ -1268,6 +1441,21 @@
         </select>
       </label>
     </div>
+    <div class="event-repeat-details" id="event-repeat-details" hidden>
+      <label class="event-inline" id="event-repeat-every-row">Every <input id="event-repeat-every" type="number" min="1" max="99" value="1"> <span id="event-repeat-unit"></span></label>
+      <div class="day-chips" id="event-repeat-days" role="group" aria-label="Repeat on"></div>
+      <select id="event-repeat-nth" aria-label="Which day of the month" hidden></select>
+      <div class="event-inline">
+        <select id="event-repeat-end" aria-label="End of the repeat">
+          <option value="">Without an end</option>
+          <option value="until">Until a date</option>
+          <option value="count">A number of times</option>
+        </select>
+        <input id="event-repeat-until" type="date" aria-label="Last day" hidden>
+        <input id="event-repeat-count" type="number" min="1" max="999" aria-label="Number of times" hidden>
+      </div>
+      <p class="event-note-link" id="event-repeat-skipped" hidden><span id="event-repeat-skipped-text"></span> <button type="button" class="text-button" id="event-repeat-restore">Bring them back</button></p>
+    </div>
     <p class="event-note-link" id="event-note-link" hidden>From a note. Changes here update that note too: <button type="button" class="text-button" id="event-open-note">open note</button></p>
     <div class="event-row-2" id="event-time-row" hidden>
       <label class="event-field">
@@ -1279,6 +1467,22 @@
         <input id="event-end-time" type="time" value="10:00">
       </label>
     </div>
+    <p class="event-conflict" id="event-conflict" role="status" hidden></p>
+    <details class="event-planning" id="event-planning">
+      <summary>Planning and links</summary>
+      <div class="event-row-2" data-task-only>
+        <label class="event-field"><span class="eyebrow">Deadline</span><input id="event-deadline" type="date"></label>
+        <label class="event-field"><span class="eyebrow">Estimate (minutes)</span><input id="event-estimate" type="number" min="1" max="6000" step="1" placeholder="e.g. 60"></label>
+        <label class="event-field"><span class="eyebrow">Not before</span><input id="event-earliest" type="date"></label>
+        <label class="event-field"><span class="eyebrow">Waits for</span><select id="event-after"></select></label>
+      </div>
+      <div class="event-row-2">
+        <label class="event-field"><span class="eyebrow">Project</span><select id="event-project"></select></label>
+        <label class="event-field"><span class="eyebrow">Related note</span><select id="event-ref-note"></select></label>
+      </div>
+      <label class="event-all-day" data-task-only><input id="event-pinned" type="checkbox"><span>Pin: planning never moves this time</span></label>
+      <div class="event-field" id="event-sessions-field" hidden><span class="eyebrow">More sessions</span><ul class="event-sessions" id="event-sessions"></ul></div>
+    </details>
     <div class="event-field">
       <span class="eyebrow">Color</span>
       <div class="event-colors" id="event-colors" role="radiogroup" aria-label="Event color">

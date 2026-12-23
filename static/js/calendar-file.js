@@ -28,7 +28,7 @@ export function initCalendarFile() {
         past && `${events(past)} in the past skipped`,
         once && `${events(once)} with a repeat Kairos does not have, added once`,
         missed && `${events(missed)} with such a repeat not added, because the first day is over or cancelled`,
-        moved && `${moved} later ${moved === 1 ? 'change' : 'changes'} to a repeating event not followed, so its usual day still shows`,
+        moved && `${moved} ${moved === 1 ? 'change' : 'changes'} to a repeating event not followed (an extra day, or a change to all later days)`,
         unreadable && `${events(unreadable)} could not be read`,
       ].filter(Boolean);
       notify({ title: `${events(added)} added to your calendar`, body: notes.join(' · '), sound: false });

@@ -1,4 +1,5 @@
 import { accountKey } from './account-storage.js';
+import { accountSettingsMarkup } from './account-settings.js';
 import { api } from './api.js';
 import { rafThrottle } from './frame.js';
 import { accents, applyPrefs, getPrefs, glassMaterial, GLASS_MAX, isDesktopShell, themes } from './prefs.js';
@@ -426,6 +427,7 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
       ${motionCard}
       ${transparencyCard}
       ${workspaceCard}
+      ${accountSettingsMarkup()}
       ${accountCard}
       <article class="surface setting-card backup-card" data-resize-tab="settings-backup">
         <h3>Backup</h3>
@@ -438,9 +440,19 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
         <form class="backup-form" data-backup="restore">
           <input type="file" name="file" accept=".kairos-backup,.routine-backup" required aria-label="Backup file">
           <input type="password" name="password" minlength="8" maxlength="256" required autocomplete="off" placeholder="Password of that backup" aria-label="Password of the backup">
-          <button type="submit" class="keycap">Restore…</button>
+          <button type="submit" class="keycap">Check this backup…</button>
         </form>
         <p class="backup-status" data-backup-status aria-live="polite"></p>
+        <div class="backup-preview" data-backup-preview hidden></div>
+        <details class="backup-help">
+          <summary>How to recover your data</summary>
+          <ol>
+            <li>Choose a backup file and type the password it was made with. Kairos checks the file and shows what is in it. Nothing changes yet.</li>
+            <li>Press Restore. Kairos first saves what you have now to a recovery file in its backups folder, locked with the same password, and tells you its name.</li>
+            <li>If the result is not what you wanted, restore that recovery file the same way.</li>
+            <li>On a new computer, install Kairos, make an account and restore the file there. The name and password of the account may differ.</li>
+          </ol>
+        </details>
         <h3>Automatic backups</h3>
         <p class="setting-copy">Makes one of these files every day you use Kairos and keeps the last 7. Windows keeps the password for you, but write it down too: you need it to restore on another computer.</p>
         <form class="backup-form" data-auto-backup>

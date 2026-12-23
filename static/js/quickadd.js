@@ -6,10 +6,10 @@ const REPEAT_LABEL = {
 };
 
 /** Create a task from typed text like "Gym fri 7am !high every week". */
-export function quickAdd(text, { date, priority } = {}) {
+export function quickAdd(text, { date, priority, project_id } = {}) {
   return api('/api/tasks/quick', {
     method: 'POST',
-    body: JSON.stringify({ text, date, priority, today: localDateString() }),
+    body: JSON.stringify({ text, date, priority, project_id, today: localDateString() }),
   });
 }
 

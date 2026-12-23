@@ -1,6 +1,8 @@
-import { api } from './api.js';
+import { api, emit } from './api.js';
 import { closeOpenModal, openModal } from './modal.js';
 import { ALL_DAY_PRESETS, MAX_REMINDERS, TIMED_PRESETS, reminderLabel } from './notifications.js';
+import { createPlanFields } from './task-plan-fields.js';
+import { formatRangeTime, localDateString, parseLocalDate } from './task-format.js';
 import { escapeHtml } from './text.js';
 
 /**
@@ -29,6 +31,10 @@ export function createTaskDialog({ eventForm, onSaved }) {
   let selectedColor = '';
   let subtasks = [];
   let openTask = null; // the task being edited, or null for a new one
+  let openDay = null; // the day that was clicked, when it is a later one of a repeating task
+  const plan = createPlanFields();
+  const conflictEl = document.querySelector('#event-conflict');
+  const seriesEl = document.querySelector('#event-series-note');
 
   const renderSubtasks = () => {
     if (!subtasksEl) return;
@@ -74,7 +80,7 @@ export function createTaskDialog({ eventForm, onSaved }) {
   document.querySelector('#event-open-note')?.addEventListener('click', () => {
     if (!openTask?.note_id) return;
     closeOpenModal();
-    document.dispatchEvent(new CustomEvent('routine:open-note', { detail: { id: openTask.note_id } }));
+    emit('open-note', { id: openTask.note_id });
   });
 
   const setColorSelection = color => {
@@ -132,19 +138,72 @@ export function createTaskDialog({ eventForm, onSaved }) {
 
   allDayInput?.addEventListener('change', syncTimeVisibility);
 
+  // Say so while a time is being chosen that something else already has.
+  let checkTimer = 0;
+  let checkSeq = 0;
+  const checkConflict = () => {
+    clearTimeout(checkTimer);
+    const mine = ++checkSeq;
+    conflictEl.hidden = true;
+    if (allDayInput.checked || !dateInput.value || !(startInput.value < endInput.value)) return;
+    const query = new URLSearchParams({
+      date: dateInput.value, start: startInput.value, end: endInput.value, ignore: openTask?.id || 0,
+      now: `${localDateString()}T${new Date().toTimeString().slice(0, 5)}`,
+    });
+    checkTimer = setTimeout(async () => {
+      const found = await api(`/api/plan/check?${query}`).catch(() => null);
+      if (mine !== checkSeq || !found?.overlaps.length || !modalEl.open) return;
+      const names = found.overlaps.slice(0, 3).map(o => `“${o.title}” (${formatRangeTime(o.start, o.end)})`).join(', ');
+      conflictEl.innerHTML = `Overlaps ${escapeHtml(names)}. ${found.free
+        ? `<button type="button" class="text-button" data-use-start="${found.free.start}" data-use-end="${found.free.end}">Use ${escapeHtml(formatRangeTime(found.free.start, found.free.end))}</button>` : 'Nothing of this length is free that day in your working hours.'}`;
+      conflictEl.hidden = false;
+    }, 250);
+  };
+  for (const input of [allDayInput, dateInput, startInput, endInput]) input.addEventListener('change', checkConflict);
+  conflictEl.addEventListener('click', event => {
+    const { useStart, useEnd } = event.target.dataset;
+    if (!useStart) return;
+    startInput.value = useStart;
+    endInput.value = useEnd;
+    checkConflict();
+  });
+
+  seriesEl.addEventListener('click', async event => {
+    const action = event.target.dataset.occurrence;
+    if (!action) return;
+    const body = { date: openDay };
+    if (action === 'only') body.move = {};
+    try {
+      const { moved } = await api(`/api/tasks/${openTask.id}/occurrence`, { method: 'POST', body: JSON.stringify(body) });
+      closeOpenModal();
+      await onSaved(openDay);
+      if (moved) open({ task: moved });
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.hidden = false;
+    }
+  });
+
   modalEl?.addEventListener('click', event => {
     const swatch = event.target.closest('[data-event-color]');
     if (swatch) setColorSelection(swatch.dataset.eventColor);
   });
 
   const open = (opts = {}) => {
-    const task = opts.task || null;
+    // A later day of a repeating task and a later session of a split one stand for the task itself.
+    const task = opts.task ? { ...opts.task, ...opts.task.base } : null;
     openTask = task;
+    openDay = task?.recurrence && !task.completed ? opts.task.date : null;
+    seriesEl.hidden = !openDay;
+    if (openDay) {
+      const day = parseLocalDate(openDay).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+      document.querySelector('#event-series-text').textContent = `This repeats, and you opened ${day}. Changes below apply to every day.`;
+    }
     errEl.hidden = true;
     errEl.textContent = '';
 
     if (task) {
-      modalTitleEl.textContent = 'Edit task';
+      modalTitleEl.textContent = task.kind === 'event' ? 'Edit event' : 'Edit task';
       contentInput.value = task.content || '';
       dateInput.value = task.date || opts.date;
       priorityInput.value = task.priority || 'Medium';
@@ -157,7 +216,7 @@ export function createTaskDialog({ eventForm, onSaved }) {
       reminders = Array.isArray(task.reminders) ? [...task.reminders] : [];
       subtasks = (task.subtasks || []).map(item => ({ ...item }));
       if (recurrenceInput) recurrenceInput.value = task.recurrence || '';
-      completeBtn.hidden = false;
+      completeBtn.hidden = task.kind === 'event';
       completeBtn.textContent = task.completed ? 'Mark incomplete' : 'Mark complete';
       deleteBtn.hidden = false;
     } else {
@@ -179,8 +238,10 @@ export function createTaskDialog({ eventForm, onSaved }) {
       deleteBtn.hidden = true;
     }
     if (noteLinkEl) noteLinkEl.hidden = !task?.note_id;
+    plan.load(task, opts);
     renderSubtasks();
     syncTimeVisibility();
+    checkConflict();
     openModal('event-modal');
     setTimeout(() => contentInput?.focus(), 20);
   };
@@ -198,6 +259,7 @@ export function createTaskDialog({ eventForm, onSaved }) {
       reminders: [...new Set(reminders)],
       recurrence: recurrenceInput?.value || '',
       subtasks: subtasks.filter(item => item.text.trim()),
+      ...plan.read(),
     };
     if (!payload.all_day) {
       payload.start_time = startInput.value;
@@ -237,7 +299,7 @@ export function createTaskDialog({ eventForm, onSaved }) {
   });
 
   deleteBtn?.addEventListener('click', async () => {
-    if (!openTask || !window.confirm(`Delete “${openTask.content}”?`)) return;
+    if (!openTask || !window.confirm(`Delete “${openTask.content}”${openTask.recurrence ? ' and all its later days' : ''}?`)) return;
     errEl.hidden = true;
     try {
       await api(`/api/tasks/${openTask.id}`, { method: 'DELETE' });

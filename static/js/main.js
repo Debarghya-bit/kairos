@@ -1,3 +1,4 @@
+import { initAccountSettings, syncAccountSettings } from './account-settings.js';
 import { applyPrefs, defaults, getPrefs, isMotionEnabled } from './prefs.js';
 import { bindPrefs, settingsMarkup, syncSettingsUI, syncWorkspaceSettingsUI } from './settings.js';
 import { initModals } from './modal.js';
@@ -18,10 +19,13 @@ import { initBackup, syncAutoBackup } from './backup.js';
 import { initCalendarFile } from './calendar-file.js';
 import { initDesktopOptions, syncDesktopOptions } from './desktop-options.js';
 import { initOverdue } from './overdue.js';
+import { initPlanner } from './planner.js';
+import { initProjects } from './projects.js';
+import { initReport } from './report.js';
 import { localDateString } from './task-format.js';
 import { initSidebarAnimations, initSidebarGlass } from './sprite-anim.js';
 
-const VIEWS = new Set(['home', 'notes', 'tasks', 'habits', 'analytics', 'cycle', 'settings']);
+const VIEWS = new Set(['home', 'notes', 'tasks', 'projects', 'habits', 'analytics', 'cycle', 'settings']);
 
 applyPrefs(getPrefs(), false);
 initModals();
@@ -38,6 +42,10 @@ initBackup();
 initCalendarFile();
 initDesktopOptions();
 initOverdue();
+initPlanner();
+initProjects();
+initAccountSettings();
+initReport();
 initSidebarAnimations(document.getElementById('app-sidebar'));
 initSidebarGlass(document.getElementById('app-sidebar'));
 
@@ -236,6 +244,7 @@ function showView(name) {
     syncWorkspaceSettingsUI(settingsRoot);
     syncAutoBackup();
     syncDesktopOptions();
+    syncAccountSettings();
   }
 }
 
@@ -262,6 +271,7 @@ document.addEventListener('click', event => {
     mountSettings(prefs);
     syncAutoBackup();
     syncDesktopOptions();
+    syncAccountSettings();
     recolorChart();
     return;
   }

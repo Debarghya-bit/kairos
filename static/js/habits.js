@@ -1,5 +1,6 @@
-import { api } from './api.js';
+import { api, emit } from './api.js';
 import { cssVars } from './analytics.js';
+import { closeOpenModal, openModal } from './modal.js';
 import { isMotionEnabled } from './prefs.js';
 import { addDaysToKey, localDateString } from './task-format.js';
 import { chartReady } from './vendor-loader.js';
@@ -74,6 +75,12 @@ export function initHabits() {
     });
   };
 
+  let projects = [];
+  const linkText = h => [
+    h.at_time && `at ${h.at_time}${h.minutes ? ` for ${h.minutes} min` : ''}`, h.focus_goal && `ticked after ${h.focus_goal} min of focus`,
+    projects.find(p => p.id === h.project_id)?.title,
+  ].filter(Boolean).join(' · ');
+
   const render = () => {
     const end = today();
     const days = Array.from({ length: DAYS_SHOWN }, (_, i) => addDaysToKey(end, i - DAYS_SHOWN + 1));
@@ -105,9 +112,11 @@ export function initHabits() {
                 <div class="habit-name">
                   <strong>${escapeHtml(h.name)}</strong>
                   <small>${h.streak}-day streak · best ${h.best} · ${Math.round((100 * counted) / Math.max(1, possible))}% last 30 days</small>
+                  ${linkText(h) ? `<small>${escapeHtml(linkText(h))}</small>` : ''}
                 </div>
                 <div class="habit-days">${cells}</div>
-                <button type="button" class="icon-button" data-delete-habit="${h.id}" aria-label="Delete ${escapeHtml(h.name)}">×</button>
+                <span class="habit-actions"><button type="button" class="text-button" data-edit-habit="${h.id}" aria-label="Edit ${escapeHtml(h.name)}">Edit</button>
+                  <button type="button" class="icon-button" data-delete-habit="${h.id}" aria-label="Delete ${escapeHtml(h.name)}">×</button></span>
               </div>`;
           })
           .join('')}`
@@ -120,6 +129,7 @@ export function initHabits() {
       habits = await api(withToday(path), options);
       setError('');
       render();
+      if (options) emit('habits-changed');
       return true;
     } catch (err) {
       setError(err.message);
@@ -145,6 +155,11 @@ export function initHabits() {
       });
       return;
     }
+    const edit = event.target.closest('[data-edit-habit]');
+    if (edit) {
+      openEditor(habits.find(h => h.id === Number(edit.dataset.editHabit)));
+      return;
+    }
     const del = event.target.closest('[data-delete-habit]');
     if (del) {
       const habit = habits.find(h => h.id === Number(del.dataset.deleteHabit));
@@ -154,7 +169,30 @@ export function initHabits() {
     }
   });
 
-  document.addEventListener('routine:view-changed', event => {
-    if (event.detail?.view === 'habits') load();
+  const editForm = document.querySelector('#habit-edit-form');
+  const editError = editForm.querySelector('.event-form-error');
+  const openEditor = habit => {
+    editForm.dataset.id = habit.id;
+    editForm.elements.project_id.innerHTML = `<option value="">No project</option>${projects.map(p => `<option value="${p.id}">${escapeHtml(p.title)}</option>`).join('')}`;
+    for (const key of ['name', 'at_time', 'minutes', 'focus_goal', 'project_id']) editForm.elements[key].value = habit[key] ?? '';
+    editError.hidden = true;
+    openModal('habit-modal');
+  };
+  editForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const raw = Object.fromEntries(new FormData(editForm));
+    const number = key => Number(raw[key]) || null;
+    const body = { name: raw.name, at_time: raw.at_time || null, minutes: number('minutes'), focus_goal: number('focus_goal'), project_id: number('project_id') };
+    if (await load(`/api/habits/${editForm.dataset.id}`, { method: 'PATCH', body: JSON.stringify(body) })) closeOpenModal();
+    else {
+      editError.textContent = errorEl.textContent;
+      editError.hidden = false;
+    }
+  });
+
+  document.addEventListener('routine:view-changed', async event => {
+    if (event.detail?.view !== 'habits') return;
+    projects = await api('/api/projects').catch(() => projects);
+    load();
   });
 }

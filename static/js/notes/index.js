@@ -139,6 +139,7 @@ export function initNotes() {
     sidebar.reveal(note.id);
     syncTabs(note);
     backlinks.refreshBacklinks(note.id);
+    backlinks.showProject(note);
     backlinks.refreshOutline(note.content);
     localGraph.refresh();
   });
@@ -328,6 +329,10 @@ export function initNotes() {
     getKnownTitles: knownTitles,
     onOpenNote: openNoteById,
     onOpenLink: editor.openLink,
+    onProject: async (id, project_id) => {
+      await changeNote(id, { project_id });
+      backlinks.refreshBacklinks(id);
+    },
     onTab: tab => (tab === 'graph' ? localGraph.show() : localGraph.hide()),
     onJumpHeading: (text, line) => editor.jumpToHeading(text, line),
     onLinkedMention: async sourceId => {
@@ -460,6 +465,10 @@ export function initNotes() {
   });
   const commands = buildNotesCommands({
     root, editor, palette, toggleGraph, openToday, createAndOpen, newFolder, stepTrail, insertTemplate, openReview, openTrash,
+    search: q => {
+      $('#notes-search').value = q;
+      $('#notes-search').dispatchEvent(new Event('input'));
+    },
     openFind: () => { if (!graphVisible) findBar.open(); },
     closeTab: () => { if (activeId()) closeTabById(activeId()); },
   });

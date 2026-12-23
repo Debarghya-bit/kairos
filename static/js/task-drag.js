@@ -18,15 +18,15 @@ export function initTaskDrag({ shell, grid, getTask, changeTask, selectDate, ope
 
   shell.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
-    if (event.target.closest('[data-quick-add], [data-more-date], [data-select-date], [data-edit-task], [data-delete-task]')) return;
+    if (event.target.closest('[data-quick-add], [data-more-date], [data-select-date], [data-delete-task]')) return;
+    if (event.target.closest('[data-edit-task]') && !event.target.closest('.task-content')) return;
     // The day list's title is a toggle button; let it start a drag but keep chip checkboxes clickable.
     if (event.target.closest('[data-toggle-task]') && !event.target.closest('.task-item')) return;
 
     // 1. Resize timed event bottom edge
     const resizeHandle = event.target.closest('[data-resize-task]');
     if (resizeHandle) {
-      const taskId = Number(resizeHandle.dataset.resizeTask);
-      const task = getTask(taskId);
+      const task = getTask(resizeHandle);
       const evEl = resizeHandle.closest('.gcal-event');
       const dayCol = resizeHandle.closest('.gcal-day-col');
       if (!task || !evEl || !dayCol) return;
@@ -63,7 +63,7 @@ export function initTaskDrag({ shell, grid, getTask, changeTask, selectDate, ope
         cleanupResize();
         const newEndStr = minutesToTime(currentEnd);
         if (newEndStr !== task.end_time) {
-          await changeTask(task.id, { end_time: newEndStr, all_day: false });
+          await changeTask(task, { end_time: newEndStr, all_day: false });
         }
       };
 
@@ -76,8 +76,7 @@ export function initTaskDrag({ shell, grid, getTask, changeTask, selectDate, ope
     // 2. Drag timed event OR chip (month / all-day)
     const itemEl = event.target.closest('.gcal-event[data-task-id], .gcal-chip[data-task-id], .task-item[data-task-id]');
     if (itemEl) {
-      const taskId = Number(itemEl.dataset.taskId);
-      const task = getTask(taskId);
+      const task = getTask(itemEl);
       if (!task) return;
 
       const startX = event.clientX;
@@ -247,7 +246,7 @@ export function initTaskDrag({ shell, grid, getTask, changeTask, selectDate, ope
 
           if (changed) {
             selectDate(dropResult.date);
-            await changeTask(task.id, dropResult);
+            await changeTask(task, dropResult);
           }
         }
       };

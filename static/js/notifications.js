@@ -1,29 +1,28 @@
 import { accountKey } from './account-storage.js';
 import { api } from './api.js';
 import { playAlarmChime } from './clock.js';
+import { dueNotices, isQuiet, lateNewNotices } from './reminders.js';
 import { localDateString } from './task-format.js';
 import { escapeHtml } from './text.js';
 
 const MAX_ITEMS = 60;
 const MAX_REMINDERS = 5;
 const TOAST_MS = 7000;
+const TOAST_ACTION_MS = 14000; // long enough to reach its buttons
 const CHECK_MS = 15000;
-// Reminders missed while the app was closed still show if they are less than this late.
-const LATE_LIMIT_MS = 12 * 3600 * 1000;
-const FETCH_DAYS_AHEAD = 29; // reminders can be up to 4 weeks before a task
 export const MORNING_HOUR = 5; // someone still working after midnight is not asked or told about the new day yet
 
 export const TIMED_PRESETS = [0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080];
 export const ALL_DAY_PRESETS = [0, 1440, 2880, 10080];
 export { MAX_REMINDERS };
+export { dueReminders, lateNewReminders, reminderLabel } from './reminders.js';
 
 const storeKey = () => accountKey('routine.notifications');
 const firedKey = () => accountKey('routine.notify.fired');
-const digestKey = () => accountKey('routine.notify.digest');
+const snoozedKey = () => accountKey('routine.notify.snoozed');
 
 let items = readJson(storeKey(), []);
-let tasks = [];
-let tasksLoaded = false;
+let data = null; // the last answer of /api/reminders
 let panel = null;
 let list = null;
 let toasts = null;
@@ -39,16 +38,6 @@ function readJson(key, fallback) {
 
 function save() {
   localStorage.setItem(storeKey(), JSON.stringify(items.slice(0, MAX_ITEMS)));
-}
-
-/** Human label for "minutes before"; all-day tasks are reminded relative to 09:00 on the day. */
-export function reminderLabel(minutes, allDay) {
-  if (!minutes) return allDay ? 'On the day at 09:00' : 'At time of task';
-  const [n, unit] = minutes % 10080 === 0 ? [minutes / 10080, 'week']
-    : minutes % 1440 === 0 ? [minutes / 1440, 'day']
-    : minutes % 60 === 0 ? [minutes / 60, 'hour'] : [minutes, 'minute'];
-  const phrase = `${n} ${unit}${n === 1 ? '' : 's'} before`;
-  return allDay ? `${phrase}${minutes % 1440 === 0 ? ' at 09:00' : ' 09:00'}` : phrase;
 }
 
 function relativeTime(ts) {
@@ -104,7 +93,8 @@ function positionToastHost() {
   }
 }
 
-function toast(item) {
+/** `actions` are buttons: [{ label, run }]. With `stay` the toast waits until it is closed. */
+function toast(item, actions = [], stay = false) {
   if (!toasts) return;
   positionToastHost();
   const el = document.createElement('div');
@@ -115,15 +105,23 @@ function toast(item) {
     <div class="notify-text">
       <strong>${escapeHtml(item.title)}</strong>
       ${item.body ? `<p>${escapeHtml(item.body)}</p>` : ''}
+      ${actions.length ? `<div class="notify-actions">${actions.map((a, i) => `<button type="button" class="keycap mini-keycap" data-toast-action="${i}">${escapeHtml(a.label)}</button>`).join('')}</div>` : ''}
     </div>
     <button type="button" class="icon-button notify-dismiss" aria-label="Close">×</button>`;
   const remove = () => {
     el.classList.add('is-leaving');
     setTimeout(() => el.remove(), 220);
   };
-  el.querySelector('button').addEventListener('click', event => {
+  el.querySelector('.notify-dismiss').addEventListener('click', event => {
     event.stopPropagation();
     remove();
+  });
+  el.querySelector('.notify-actions')?.addEventListener('click', event => {
+    event.stopPropagation();
+    const button = event.target.closest('[data-toast-action]');
+    if (!button) return;
+    remove();
+    actions[Number(button.dataset.toastAction)].run();
   });
   el.addEventListener('click', () => {
     remove();
@@ -131,7 +129,7 @@ function toast(item) {
   });
   toasts.prepend(el);
   while (toasts.children.length > 3) toasts.lastElementChild.remove();
-  setTimeout(remove, TOAST_MS);
+  if (!stay) setTimeout(remove, actions.length ? TOAST_ACTION_MS : TOAST_MS);
   const bell = bellButton();
   bell?.classList.remove('is-ringing');
   void bell?.offsetWidth; // restart the ring animation
@@ -144,20 +142,20 @@ export function allowNotifications() {
 }
 
 /** Tell Windows too. Nobody sees the page while its window is hidden, minimised or covered. */
-function notifySystem(title, body) {
+function notifySystem(title, body, stay) {
   const desktop = window.pywebview?.api;
   if (desktop?.notify) desktop.notify(title, body); // knows whether the window is in front
-  else if (!document.hasFocus() && window.Notification?.permission === 'granted') new Notification(title, { body });
+  else if (!document.hasFocus() && window.Notification?.permission === 'granted') new Notification(title, { body, requireInteraction: stay });
 }
 
 /** Push a notification into the panel and pop it out as a toast. */
-export function notify({ title, body = '', kind = 'info', sound = true }) {
+export function notify({ title, body = '', kind = 'info', sound = true, actions = [], stay = false }) {
   const item = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, title, body, kind, at: Date.now(), read: false };
   items = [item, ...items].slice(0, MAX_ITEMS);
   save();
   render();
-  if (panel?.hidden !== false) toast(item); // an open panel already shows it
-  notifySystem(title, body);
+  if (panel?.hidden !== false) toast(item, actions, stay); // an open panel already shows it
+  notifySystem(title, body, stay);
   if (sound) playAlarmChime();
   return item;
 }
@@ -208,90 +206,73 @@ function closePanel() {
   render();
 }
 
-function reminderText(task, minutes) {
-  const today = localDateString();
-  const tomorrow = localDateString(new Date(Date.now() + 86400000));
-  const day = task.date === today ? 'Today' : task.date === tomorrow ? 'Tomorrow'
-    : new Date(`${task.date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  const when = task.all_day || !task.start_time ? `${day} · all day` : `${day} at ${task.start_time}`;
-  const prio = task.priority === 'High' ? ' · High priority' : '';
-  return {
-    title: minutes ? task.content : `Now: ${task.content}`,
-    body: `${when}${prio} (${reminderLabel(minutes, task.all_day || !task.start_time).toLowerCase()})`,
-    kind: task.priority === 'High' ? 'urgent' : 'reminder',
-  };
+/** Snoozed notices are kept in storage, so they survive a restart. */
+function snooze(notice) {
+  const { title, body, kind, task, focus } = notice;
+  const later = { at: Date.now() + data.settings.snooze * 60000, title, body, kind, focus, task: task && { id: task.id, date: task.date } };
+  localStorage.setItem(snoozedKey(), JSON.stringify([...Object.values(readJson(snoozedKey(), [])), later]));
 }
 
-/** Fire due task reminders. Exported for tests. */
-export function dueReminders(taskList, now, fired) {
-  const due = [];
-  for (const task of taskList) {
-    if (task.completed || !task.date || !Array.isArray(task.reminders) || !task.reminders.length) continue;
-    const timed = !task.all_day && task.start_time;
-    const base = new Date(`${task.date}T${timed ? task.start_time : '09:00'}:00`).getTime();
-    for (const minutes of task.reminders) {
-      const at = base - minutes * 60000;
-      const key = `${task.id}|${task.date}|${timed ? task.start_time : ''}|${minutes}`;
-      if (at <= now && now - at < LATE_LIMIT_MS && !fired[key]) due.push({ task, minutes, key, at });
-    }
-  }
-  return due;
+/** Snoozed notices whose time has come. Those of a task that was finished, moved or deleted are dropped. */
+function takeSnoozed(now) {
+  const all = Object.values(readJson(snoozedKey(), []));
+  const due = all.filter(n => n.at <= now);
+  if (due.length) localStorage.setItem(snoozedKey(), JSON.stringify(all.filter(n => n.at > now)));
+  return due.filter(n => !n.task || data.tasks.some(t => t.id === n.task.id && t.date === n.task.date && !t.completed));
+}
+
+const send = (name, detail) => document.dispatchEvent(new CustomEvent(name, { detail }));
+
+function show(notice, sound) {
+  const { settings } = data;
+  const actions = [{ label: `Snooze ${settings.snooze} min`, run: () => snooze(notice) }];
+  if (notice.focus) actions.unshift({ label: 'Focus timer', run: () => send('routine:open-pomo', { task_id: notice.task.id }) });
+  if (notice.conflict) actions.unshift({ label: 'View', run: () => send('routine:open-planner') });
+  if (notice.review) actions.unshift({ label: 'Daily note', run: () => send('routine:open-daily-note') });
+  notify({ title: notice.title, body: notice.body, kind: notice.kind, sound, actions, stay: settings.stay });
 }
 
 function checkReminders() {
-  if (!tasksLoaded) return;
+  if (!data) return;
   const now = Date.now();
+  if (data.today !== localDateString()) {
+    refreshReminders(); // the day changed since the data was read
+    return;
+  }
+  if (isQuiet(data.settings, now)) return;
   const fired = readJson(firedKey(), {});
-  for (const { task, minutes, key } of dueReminders(tasks, now, fired)) {
-    fired[key] = now;
-    notify(reminderText(task, minutes));
+  const due = [...takeSnoozed(now), ...dueNotices(data, now, fired)];
+  // Several at once, as after a start, ring once.
+  let ring = data.settings.sound;
+  for (const notice of due) {
+    for (const key of notice.keys || []) fired[key] = now;
+    show(notice, ring && !notice.silent);
+    if (!notice.silent) ring = false;
   }
   for (const [key, ts] of Object.entries(fired)) {
     if (now - ts > 40 * 86400000) delete fired[key];
   }
   localStorage.setItem(firedKey(), JSON.stringify(fired));
-  checkDigest();
 }
 
-function checkDigest() {
-  const today = localDateString();
-  if (localStorage.getItem(digestKey()) === today || new Date().getHours() < MORNING_HOUR) return;
-  const todays = tasks.filter(t => t.date === today && !t.completed);
-  if (!todays.length) return; // try again once today has tasks
-  localStorage.setItem(digestKey(), today);
-  const high = todays.filter(t => t.priority === 'High');
-  const names = (high.length ? high : todays).slice(0, 3).map(t => t.content).join(', ');
-  notify({
-    title: `Today: ${todays.length} task${todays.length === 1 ? '' : 's'} to do`,
-    body: high.length ? `${high.length} high priority: ${names}` : names,
-    kind: high.length ? 'urgent' : 'digest',
-    sound: false,
-  });
-}
-
-/** Keys of due reminders that did not exist before an edit and were already past when it was made. */
-export function lateNewReminders(before, after, now) {
-  const known = new Set(dueReminders(before, now, {}).map(r => r.key));
-  return dueReminders(after, now, {}).filter(r => !known.has(r.key) && now - r.at > 60000).map(r => r.key);
-}
-
-async function refreshTasks({ edited = false } = {}) {
-  const start = localDateString(new Date(Date.now() - 86400000));
-  const end = localDateString(new Date(Date.now() + FETCH_DAYS_AHEAD * 86400000));
+let readSeq = 0;
+async function refreshReminders({ edited = false } = {}) {
+  const seq = ++readSeq;
+  let next;
   try {
-    const previous = tasks;
-    tasks = await api(`/api/tasks?start=${start}&end=${end}`);
-    if (edited && tasksLoaded) {
-      // Planning something for this morning in the afternoon should not ring right away.
-      const now = Date.now();
-      const fired = readJson(firedKey(), {});
-      for (const key of lateNewReminders(previous, tasks, now)) fired[key] ??= now;
-      localStorage.setItem(firedKey(), JSON.stringify(fired));
-    }
-    tasksLoaded = Array.isArray(tasks);
+    next = await api(`/api/reminders?today=${localDateString()}`);
   } catch {
-    return;
+    return; // read again in five minutes
   }
+  if (seq !== readSeq) return;
+  if (edited && data) {
+    // Planning something for this morning in the afternoon should not ring right away.
+    const now = Date.now();
+    const fired = readJson(firedKey(), {});
+    for (const key of lateNewNotices(data, next, now)) fired[key] ??= now;
+    localStorage.setItem(firedKey(), JSON.stringify(fired));
+  }
+  data = next;
   checkReminders();
 }
 
@@ -347,10 +328,12 @@ export function initNotifications() {
     }
   });
 
-  document.addEventListener('routine:tasks-changed', () => refreshTasks({ edited: true }));
+  for (const name of ['tasks-changed', 'habits-changed', 'projects-changed', 'settings-changed']) {
+    document.addEventListener(`routine:${name}`, () => refreshReminders({ edited: true }));
+  }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkReminders(); });
   setInterval(checkReminders, CHECK_MS);
-  setInterval(refreshTasks, 5 * 60000);
+  setInterval(refreshReminders, 5 * 60000);
   setInterval(render, 60000); // keep "x min ago" fresh
-  refreshTasks();
+  refreshReminders();
 }

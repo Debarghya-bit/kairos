@@ -52,6 +52,15 @@ export function formatRangeTime(start, end) {
   return e ? `${s} – ${e}` : s;
 }
 
+/** "45 min" or "2 h 30 min". */
+export function formatDuration(minutes) {
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
+}
+
+/** An event is attended, not done, and a later day of a repeating task can't be done yet: neither has a tick box. */
+export const canTick = task => task.kind !== 'event' && !task.occurrence;
+
 export function colorTokenClass(task) {
   if (task.color) return `gcal-color-${task.color}`;
   return `gcal-prio-${(task.priority || 'Medium').toLowerCase()}`;

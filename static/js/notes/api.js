@@ -57,6 +57,8 @@ export const updateNote = (id, payload, expectedUpdatedAt = null, { keepalive = 
 
 export const deleteNote = id => notesApi(`/api/notes/${id}`, { method: 'DELETE' });
 export const getBacklinks = id => notesApi(`/api/notes/${id}/backlinks`);
+export const getRelated = id => notesApi(`/api/notes/${id}/related`);
+export const listProjects = () => notesApi('/api/projects');
 export const linkUnlinkedMention = (targetId, sourceId, occurrenceIndex) =>
   notesApi(`/api/notes/${targetId}/link-mention`, {
     method: 'POST',

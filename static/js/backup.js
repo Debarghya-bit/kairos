@@ -1,4 +1,5 @@
 import { api, redirectIfLoggedOut, withAuthHeaders } from './api.js';
+import { escapeHtml } from './text.js';
 
 /** Settings → Backup: the daily automatic copy. Called with an answer from the server, or to ask for one. */
 export async function syncAutoBackup(state) {
@@ -83,21 +84,44 @@ export function initBackup() {
 
     const file = form.elements.file.files[0];
     if (!file) return;
-    const ok = window.confirm(
-      'Restoring replaces ALL your current tasks, notes, habits and cycle log with the ones in the backup. '
-      + 'Anything added since that backup will be lost. Continue?',
-    );
-    if (!ok) return;
-    const body = new FormData();
-    body.append('file', file);
-    body.append('password', password);
-    status(form, 'Restoring…');
+    chosen = new FormData();
+    chosen.append('file', file);
+    chosen.append('password', password);
+    const preview = form.parentElement.querySelector('[data-backup-preview]');
+    preview.hidden = true;
+    status(form, 'Checking the backup…');
     try {
-      const counts = await api('/api/backup/restore', { method: 'POST', body });
-      status(form, `Restored ${counts.tasks} tasks, ${counts.notes} notes and ${counts.habits} habits. Reloading…`);
-      setTimeout(() => window.location.reload(), 1200);
+      const found = await api('/api/backup/preview', { method: 'POST', body: chosen });
+      const rows = [['tasks', 'Tasks'], ['notes', 'Notes'], ['habits', 'Habits'], ['projects', 'Projects']];
+      preview.innerHTML = `
+        <p>${found.made ? `Made on ${escapeHtml(new Date(found.made).toLocaleString())}` : 'Date unknown'}${found.account ? ` by ${escapeHtml(found.account)}` : ''}, backup version ${escapeHtml(String(found.version))}.</p>
+        <table class="report-table"><thead><tr><th></th><th>In the backup</th><th>Now in Kairos</th></tr></thead><tbody>
+          ${rows.map(([key, label]) => `<tr><th scope="row">${label}</th><td>${found.backup[key]}</td><td>${found.current[key]}</td></tr>`).join('')}</tbody></table>
+        ${found.ignored.length ? `<p>Not restored, because this version of Kairos does not know it: ${escapeHtml(found.ignored.join(', '))}.</p>` : ''}
+        <p><strong>Restoring replaces all your current tasks, notes, habits, projects, focus history and cycle log.</strong> What you have now is saved to a recovery file first.</p>
+        <button type="button" class="keycap danger-btn" data-restore-now>Replace everything with this backup</button>`;
+      preview.hidden = false;
+      status(form, 'The backup is complete and the password is right. Nothing has changed yet.');
     } catch (err) {
       status(form, err.message);
+    }
+  });
+
+  let chosen = null; // the checked file and its password, until it is restored
+  document.addEventListener('click', async event => {
+    const button = event.target.closest('[data-restore-now]');
+    if (!button || !window.confirm('Replace everything in this account with the backup?')) return;
+    const preview = button.closest('[data-backup-preview]');
+    button.disabled = true;
+    status(preview, 'Restoring…');
+    try {
+      const done = await api('/api/backup/restore', { method: 'POST', body: chosen });
+      preview.innerHTML = `<p>Your earlier data is in <code>${escapeHtml(done.recovery)}</code>, locked with the password you just used.</p><button type="button" class="keycap primary" data-reload>Show the restored data</button>`;
+      preview.querySelector('[data-reload]').addEventListener('click', () => window.location.reload());
+      status(preview, `Restored. Tasks: ${done.tasks}, notes: ${done.notes}, habits: ${done.habits}, projects: ${done.projects}.`);
+    } catch (err) {
+      status(preview, err.message);
+      button.disabled = false;
     }
   });
 }

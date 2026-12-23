@@ -37,6 +37,15 @@ export function withAuthHeaders(headers, method) {
   return headers;
 }
 
+/** Tell the other parts of the page that something happened. */
+export const emit = (name, detail) => document.dispatchEvent(new CustomEvent(`routine:${name}`, { detail }));
+
+/** After tasks changed anywhere but in the view that shows them. */
+export function tasksChanged() {
+  emit('drilldown-changed');
+  emit('tasks-changed');
+}
+
 export async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
   const method = (options.method || 'GET').toUpperCase();

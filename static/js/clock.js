@@ -1,9 +1,10 @@
 import { accountKey } from './account-storage.js';
-import { api } from './api.js';
+import { api, emit } from './api.js';
 import { setText } from './frame.js';
 import { openModal } from './modal.js';
 import { allowNotifications, notify } from './notifications.js';
 import { localDateString } from './task-format.js';
+import { escapeHtml } from './text.js';
 
 export function playAlarmChime() {
   try {
@@ -308,6 +309,8 @@ export function initClock() {
     savedMs: 25 * 60000, // what remained when focus time was last saved
     endAt: 0,
     timeout: 0,
+    session: null, // promise of the id the server gave this focus session, or of null
+    subject: '', // "task:5" or "project:2": what the focus time is for
   };
 
   const savePomoPrefs = () => {
@@ -346,9 +349,48 @@ export function initClock() {
     const minutes = Math.floor((pomo.savedMs - pomo.remainingMs + 500) / 60000);
     if (minutes < 1) return;
     pomo.savedMs -= minutes * 60000;
-    api('/api/stats/focus', { method: 'POST', body: JSON.stringify({ date: localDateString(), minutes }) })
+    const date = localDateString();
+    Promise.resolve(pomo.session)
+      .then(session_id => api('/api/stats/focus', { method: 'POST', body: JSON.stringify({ date, minutes, session_id }) }))
+      .then(() => emit('focus-changed'))
       .catch(() => {}); // only this minute is lost
   };
+
+  const pomoSubject = $('#pomo-subject');
+
+  /** A session begins with the first start of a focus phase; pausing and going on stay in it. */
+  const beginSession = () => {
+    if (pomo.phase !== 'focus' || pomo.session) return;
+    const [kind, id] = pomo.subject.split(':');
+    const body = { date: localDateString(), planned: Math.round(pomo.totalMs / 60000), ...(id && { [`${kind}_id`]: Number(id) }) };
+    pomo.session = api('/api/focus', { method: 'POST', body: JSON.stringify(body) }).then(s => s.id, () => null);
+    pomo.session.then(() => emit('focus-changed'));
+    if (pomoSubject) pomoSubject.disabled = true;
+  };
+
+  const endSession = (status, options = {}) => {
+    const { session } = pomo;
+    if (!session) return;
+    pomo.session = null;
+    if (pomoSubject) pomoSubject.disabled = false;
+    session.then(id => id && api(`/api/focus/${id}`, { method: 'PATCH', body: JSON.stringify({ status }), ...options }))
+      .catch(() => {}) // the server closes it as interrupted when the next one begins
+      .then(() => emit('focus-changed'));
+  };
+  window.addEventListener('pagehide', () => endSession('interrupted', { keepalive: true }));
+
+  let subjectSeq = 0;
+  const loadSubjects = async () => {
+    if (!pomoSubject) return;
+    const mine = ++subjectSeq;
+    const options = await api('/api/tasks/options').catch(() => null);
+    if (!options || mine !== subjectSeq) return;
+    const group = (label, kind, rows) => (rows.length ? `<optgroup label="${label}">${rows.map(r => `<option value="${kind}:${r.id}">${escapeHtml(r.title)}</option>`).join('')}</optgroup>` : '');
+    pomoSubject.innerHTML = `<option value="">Nothing in particular</option>${group('Tasks', 'task', options.tasks)}${group('Projects', 'project', options.projects)}`;
+    pomoSubject.value = pomo.subject;
+    if (pomoSubject.value !== pomo.subject && !pomo.session) pomoSubject.value = pomo.subject = ''; // it was finished or deleted
+  };
+  pomoSubject?.addEventListener('change', () => { pomo.subject = pomoSubject.value; });
 
   let lastDispatchedSec = -1;
   const emitPomoState = (force = false) => {
@@ -364,6 +406,7 @@ export function initClock() {
           sessions: pomo.sessions,
           running,
           remainingMs: pomo.remainingMs,
+          subject: pomo.subject ? pomoSubject?.selectedOptions[0]?.textContent : '',
         },
       })
     );
@@ -397,6 +440,7 @@ export function initClock() {
   };
 
   const setPomoPhase = (phase, stopRunning = true) => {
+    endSession('interrupted'); // one that ran to its end was closed before
     if (stopRunning) {
       stopPomoLoops();
       pomo.endAt = 0;
@@ -415,6 +459,7 @@ export function initClock() {
   const advancePomoPhase = completedNaturally => {
     if (pomo.phase === 'focus') {
       if (completedNaturally) {
+        endSession('completed');
         renderPomo(); // rolls the count over first when midnight has passed
         pomo.sessions += 1;
         savePomoPrefs();
@@ -451,6 +496,7 @@ export function initClock() {
     navigator.vibrate?.([180, 90, 180]);
     advancePomoPhase(true);
     if (pomo.auto) {
+      beginSession();
       pomo.endAt = performance.now() + pomo.remainingMs;
       if (pomoToggle) pomoToggle.textContent = 'Pause';
       pomoTick();
@@ -468,6 +514,7 @@ export function initClock() {
     }
     if (pomo.remainingMs <= 0) refillPomo();
     allowNotifications();
+    beginSession();
     pomo.endAt = performance.now() + pomo.remainingMs;
     pomoToggle.textContent = 'Pause';
     pomoTick();
@@ -510,7 +557,10 @@ export function initClock() {
   });
   document.addEventListener('routine:day-changed', () => renderPomo(true)); // the count of today starts at zero
 
-  document.addEventListener('routine:open-pomo', () => {
+  document.addEventListener('routine:open-pomo', ({ detail }) => {
+    const wanted = detail?.task_id ? `task:${detail.task_id}` : detail?.project_id ? `project:${detail.project_id}` : null;
+    if (wanted && !pomo.session) pomo.subject = wanted;
+    loadSubjects();
     modal.querySelectorAll('[data-clock-tab]').forEach(btn => {
       btn.classList.toggle('is-active', btn.dataset.clockTab === 'pomodoro');
     });
@@ -529,6 +579,7 @@ export function initClock() {
       modal.querySelectorAll('[data-clock-pane]').forEach(pane => {
         pane.classList.toggle('is-active', pane.dataset.clockPane === tab.dataset.clockTab);
       });
+      if (tab.dataset.clockTab === 'pomodoro') loadSubjects();
       return;
     }
 

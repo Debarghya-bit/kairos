@@ -11,11 +11,15 @@ const BENTO_DEFAULTS = {
     'kpi-streak': { cols: 3, rows: 1, minCols: 2, maxCols: 12, minRows: 1, maxRows: 3 },
     'hero-next': { cols: 7, rows: 2, minCols: 4, maxCols: 12, minRows: 2, maxRows: 4 },
     'hero-capture': { cols: 5, rows: 2, minCols: 4, maxCols: 12, minRows: 2, maxRows: 4 },
-    'panel-today': { cols: 7, rows: 3, minCols: 4, maxCols: 12, minRows: 2, maxRows: 6 },
-    'panel-momentum': { cols: 5, rows: 2, minCols: 4, maxCols: 12, minRows: 2, maxRows: 5 },
+    'panel-today': { cols: 7, rows: 4, minCols: 4, maxCols: 12, minRows: 2, maxRows: 8 },
+    'panel-attention': { cols: 5, rows: 2, minCols: 3, maxCols: 12, minRows: 1, maxRows: 6 },
+    'panel-habits': { cols: 5, rows: 2, minCols: 3, maxCols: 12, minRows: 1, maxRows: 6 },
     'panel-radar': { cols: 7, rows: 3, minCols: 4, maxCols: 12, minRows: 2, maxRows: 6 },
+    'panel-tools': { cols: 5, rows: 3, minCols: 3, maxCols: 12, minRows: 1, maxRows: 5 },
+    'panel-projects': { cols: 7, rows: 2, minCols: 3, maxCols: 12, minRows: 1, maxRows: 6 },
+    'panel-momentum': { cols: 5, rows: 2, minCols: 4, maxCols: 12, minRows: 2, maxRows: 5 },
+    'panel-insights': { cols: 7, rows: 2, minCols: 3, maxCols: 12, minRows: 1, maxRows: 5 },
     'panel-notes': { cols: 5, rows: 2, minCols: 3, maxCols: 12, minRows: 2, maxRows: 5 },
-    'panel-tools': { cols: 5, rows: 2, minCols: 3, maxCols: 12, minRows: 1, maxRows: 4 },
     'panel-cycle': { cols: 7, rows: 2, minCols: 4, maxCols: 12, minRows: 1, maxRows: 4 },
   },
   analytics: {
@@ -40,6 +44,8 @@ const BENTO_DEFAULTS = {
     'settings-motion': { cols: 7, rows: 3, minCols: 4, maxCols: 12, minRows: 2, maxRows: 5 },
     'settings-transparency': { cols: 7, rows: 2, minCols: 4, maxCols: 12, minRows: 1, maxRows: 4 },
     'settings-workspace': { cols: 7, rows: 4, minCols: 4, maxCols: 12, minRows: 2, maxRows: 6 },
+    'settings-plan': { cols: 6, rows: 4, minCols: 4, maxCols: 12, minRows: 2, maxRows: 7 },
+    'settings-notify': { cols: 6, rows: 4, minCols: 4, maxCols: 12, minRows: 2, maxRows: 8 },
     'settings-account': { cols: 5, rows: 3, minCols: 4, maxCols: 12, minRows: 1, maxRows: 5 },
     'settings-password': { cols: 5, rows: 3, minCols: 4, maxCols: 12, minRows: 1, maxRows: 5 },
     'settings-backup': { cols: 7, rows: 4, minCols: 4, maxCols: 12, minRows: 1, maxRows: 6 },
@@ -220,6 +226,7 @@ function isBentoCustomized(folder, store) {
   if (windowSize?.width || windowSize?.height) return true;
   const saved = store[folder];
   if (!saved) return false;
+  if (saved.order || saved.hidden?.length) return true;
   const defs = BENTO_DEFAULTS[folder];
   return Object.keys(defs).some(id => {
     const s = saved[id];
@@ -257,11 +264,73 @@ function applyBentoLayout(folder, gridEl, store) {
     setTileSpan(tab, tileSpan(folder, id, store));
     ensureAllHandles(tab);
   });
+  if (folder === ARRANGED) applyArrangement(gridEl, store[folder] || {});
+}
+
+// The parts of the home page can also be moved and hidden, all with ordinary buttons so that the keyboard can do it.
+const ARRANGED = 'overview';
+const tilesOf = gridEl => [...gridEl.querySelectorAll(':scope > [data-resize-tab]')];
+const tileName = tab => tab.querySelector('h3, .overview-kpi-label, .eyebrow').textContent;
+
+function applyArrangement(gridEl, { order = [], hidden = [] }) {
+  const known = Object.keys(BENTO_DEFAULTS[ARRANGED]);
+  // Parts that are newer than the saved order go to their usual place at the end.
+  const rank = new Map([...order.filter(id => known.includes(id)), ...known.filter(id => !order.includes(id))].map((id, i) => [id, i]));
+  const tabs = tilesOf(gridEl);
+  const sorted = [...tabs].sort((a, b) => rank.get(a.dataset.resizeTab) - rank.get(b.dataset.resizeTab));
+  if (sorted.some((tab, i) => tab !== tabs[i])) gridEl.append(...sorted);
+  for (const tab of sorted) {
+    tab.hidden = hidden.includes(tab.dataset.resizeTab);
+    if (tab.querySelector(':scope > .tile-tools')) continue;
+    const name = tileName(tab);
+    const tools = document.createElement('div');
+    tools.className = 'tile-tools';
+    tools.innerHTML = [['earlier', '←', `Move ${name} earlier`], ['later', '→', `Move ${name} later`], ['hide', 'Hide', `Hide ${name}`]]
+      .map(([action, label, title]) => `<button type="button" class="keycap mini-keycap" data-tile="${action}" aria-label="${title}" title="${title}">${label}</button>`).join('');
+    tab.append(tools);
+  }
+  const bar = document.querySelector('#overview-hidden');
+  const gone = sorted.filter(tab => tab.hidden);
+  bar.hidden = !gone.length;
+  bar.innerHTML = gone.map(tab => `<button type="button" class="keycap mini-keycap" data-tile-show="${tab.dataset.resizeTab}">Show ${tileName(tab)}</button>`).join('');
+}
+
+function bindArrangement(gridEl, getStore, persistStore) {
+  const save = (change, focus) => {
+    const store = getStore();
+    store[ARRANGED] = { ...store[ARRANGED], ...change };
+    persistStore(store);
+    flipReflow(tilesOf(gridEl), () => applyBentoLayout(ARRANGED, gridEl, store));
+    syncFolderButtons(ARRANGED, isBentoCustomized(ARRANGED, store));
+    focus?.focus();
+  };
+  const hiddenNow = () => getStore()[ARRANGED]?.hidden || [];
+  gridEl.addEventListener('click', event => {
+    const button = event.target.closest('[data-tile]');
+    if (!button) return;
+    const tab = button.closest('[data-resize-tab]');
+    const id = tab.dataset.resizeTab;
+    if (button.dataset.tile === 'hide') {
+      save({ hidden: [...hiddenNow(), id] }, document.querySelector('[data-resize-folder="overview"]'));
+      return;
+    }
+    const shown = tilesOf(gridEl).filter(t => !t.hidden);
+    const other = shown[shown.indexOf(tab) + (button.dataset.tile === 'later' ? 1 : -1)];
+    if (!other) return;
+    const order = tilesOf(gridEl).map(t => t.dataset.resizeTab).filter(x => x !== id);
+    order.splice(order.indexOf(other.dataset.resizeTab) + (button.dataset.tile === 'later' ? 1 : 0), 0, id);
+    save({ order }, button);
+  });
+  document.querySelector('#overview-hidden').addEventListener('click', event => {
+    const id = event.target.dataset.tileShow;
+    if (id) save({ hidden: hiddenNow().filter(x => x !== id) }, document.querySelector('[data-resize-folder="overview"]'));
+  });
 }
 
 function bindBentoGrid(folder, gridEl, getStore, persistStore) {
   if (!gridEl || gridEl.dataset.bentoBound === '1') return;
   gridEl.dataset.bentoBound = '1';
+  if (folder === ARRANGED) bindArrangement(gridEl, getStore, persistStore);
 
   bindDrag(gridEl, (tab, horiz, vert) => {
     const id = tab.dataset.resizeTab;

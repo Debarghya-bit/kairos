@@ -1,12 +1,12 @@
 import { accountKey } from './account-storage.js';
-import { api } from './api.js';
+import { api, emit } from './api.js';
 import { notify } from './notifications.js';
 import { bindQuickPreview, quickAdd } from './quickadd.js';
 import { reapplyFolderResize } from './resizable.js';
 import { createTaskDialog } from './task-dialog.js';
 import { initTaskDrag } from './task-drag.js';
 import {
-  addDaysToKey, colorTokenClass, formatRangeTime, formatShortTime, HOUR_HEIGHT, localDateString, minutesToTime,
+  addDaysToKey, canTick, colorTokenClass, formatRangeTime, formatShortTime, HOUR_HEIGHT, localDateString, minutesToTime,
   parseLocalDate, timeToMinutes,
 } from './task-format.js';
 import { escapeHtml } from './text.js';
@@ -26,12 +26,30 @@ function formatHourGutter(hour) {
   return `${hour - 12} PM`;
 }
 
-/** Small "↻" and "2/5" markers for repeating tasks and subtask progress. */
+const repeatBadge = task => (task.recurrence ? '<span class="task-badge" title="Repeats">↻</span>' : '');
+
+/** Small "↻", "2/5" and similar markers for what a task is about. */
 function taskBadges(task) {
   const subs = task.subtasks || [];
   const done = subs.filter(s => s.done).length;
-  return `${task.recurrence ? '<span class="task-badge" title="Repeats">↻</span>' : ''}${
+  const parts = (task.base || task).sessions.length + 1;
+  return `${task.pinned ? '<span class="task-badge" title="Planning never moves it">pinned</span>' : ''}${
+    parts > 1 ? `<span class="task-badge" title="Session of a split task">${task.session || 1} of ${parts}</span>` : ''}${
+    task.deadline && !task.completed ? `<span class="task-badge is-deadline" title="Deadline">due ${escapeHtml(shortDay(task.deadline))}</span>` : ''}${
+    repeatBadge(task)}${
     subs.length ? `<span class="task-badge" title="Subtasks done">${done}/${subs.length}</span>` : ''}`;
+}
+
+const shortDay = key => parseLocalDate(key).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+
+function checkButton(task) {
+  return canTick(task)
+    ? `<button type="button" class="gcal-chip-check" data-toggle-task="${task.id}" aria-label="${task.completed ? 'Mark incomplete' : 'Mark complete'}: ${escapeHtml(task.content)}" aria-pressed="${task.completed}"></button>`
+    : `<span class="gcal-kind-mark" aria-hidden="true">${task.kind === 'event' ? '◆' : ''}</span>`;
+}
+
+function itemClasses(task) {
+  return [colorTokenClass(task), task.completed && 'is-complete', task.kind === 'event' && 'is-event', task.occurrence && 'is-occurrence'].filter(Boolean).join(' ');
 }
 
 function layoutTimedEvents(tasks) {
@@ -104,11 +122,13 @@ export function initTasks() {
     Medium: true,
     Low: true,
     completed: true,
+    tasks: true,
+    events: true,
+    project: '',
   };
+  const projectFilter = document.querySelector('#cal-project-filter');
 
-  const notifyTasksChanged = () => {
-    document.dispatchEvent(new CustomEvent('routine:tasks-changed'));
-  };
+  const notifyTasksChanged = () => emit('tasks-changed');
 
   const getVisibleRange = () => {
     let mainStart;
@@ -142,7 +162,8 @@ export function initTasks() {
   };
 
   const visibleTasks = () =>
-    tasksCache.filter(t => filters[t.priority] !== false && (filters.completed || !t.completed));
+    tasksCache.filter(t => filters[t.priority] !== false && (filters.completed || !t.completed)
+      && filters[t.kind === 'event' ? 'events' : 'tasks'] && (!filters.project || t.project_id === Number(filters.project)));
 
   const tasksByDateMap = list => {
     const map = new Map();
@@ -161,7 +182,7 @@ export function initTasks() {
       day: 'numeric',
     }).format(parseLocalDate(selectedDate));
 
-    const dayTasks = tasksCache.filter(t => t.date === selectedDate);
+    const dayTasks = visibleTasks().filter(t => t.date === selectedDate);
     listEl.innerHTML =
       dayTasks
         .map(task => {
@@ -169,8 +190,8 @@ export function initTasks() {
             ? `<span class="task-time">${escapeHtml(formatShortTime(task.start_time))}</span>`
             : '';
           return `
-            <li class="task-item ${task.completed ? 'is-complete' : ''}" data-task-id="${task.id}" title="Drag onto the Day or Week grid to schedule">
-              <button type="button" class="task-content" data-toggle-task="${task.id}">${timeBadge}${escapeHtml(task.content)}${taskBadges(task)}</button>
+            <li class="task-item ${task.completed ? 'is-complete' : ''}" data-task-id="${task.id}" data-item="${task.item}" title="Drag onto the Day or Week grid to schedule">
+              <button type="button" class="task-content" ${canTick(task) ? `data-toggle-task="${task.id}" aria-pressed="${task.completed}"` : `data-edit-task="${task.id}"`}>${timeBadge}${escapeHtml(task.content)}${taskBadges(task)}</button>
               <span class="priority priority-${task.priority.toLowerCase()}">${task.priority}</span>
               <button type="button" class="icon-button" data-edit-task="${task.id}" aria-label="Edit ${escapeHtml(task.content)}">Edit</button>
               <button type="button" class="icon-button" data-delete-task="${task.id}" aria-label="Delete ${escapeHtml(task.content)}">Delete</button>
@@ -238,12 +259,12 @@ export function initTasks() {
   const renderChip = (task, compact = false) => {
     const timeText = !task.all_day && task.start_time ? `<span class="gcal-chip-time">${formatShortTime(task.start_time)}</span>` : '';
     return `
-      <div class="gcal-chip ${colorTokenClass(task)} ${task.completed ? 'is-complete' : ''} ${
+      <div class="gcal-chip ${itemClasses(task)} ${
         task.all_day || !task.start_time ? 'is-allday' : 'is-timed'
-      }" data-task-id="${task.id}" data-task-date="${task.date}">
-        <button type="button" class="gcal-chip-check" data-toggle-task="${task.id}" aria-label="Toggle ${escapeHtml(task.content)}"></button>
+      }" data-task-id="${task.id}" data-item="${task.item}">
+        ${checkButton(task)}
         ${compact ? '' : timeText}
-        <span class="gcal-chip-title">${escapeHtml(task.content)}</span>${compact ? '' : taskBadges(task)}
+        <button type="button" class="gcal-chip-title" data-open-item>${escapeHtml(task.content)}</button>${compact ? '' : taskBadges(task)}
       </div>`;
   };
 
@@ -352,17 +373,18 @@ export function initTasks() {
             const width = (1 / cols) * 100;
             const showDesc = height >= 56 && task.description;
             return `
-              <div class="gcal-event ${colorTokenClass(task)} ${task.completed ? 'is-complete' : ''}"
+              <div class="gcal-event ${itemClasses(task)}"
                    data-task-id="${task.id}"
-                   data-task-date="${task.date}"
+                   data-item="${task.item}"
                    data-start-min="${start}"
                    data-end-min="${end}"
                    style="top:${top}px;height:${height}px;left:calc(${left}% + 2px);width:calc(${width}% - 4px);">
                 <div class="gcal-event-head">
-                  <button type="button" class="gcal-chip-check" data-toggle-task="${task.id}" aria-label="Toggle ${escapeHtml(task.content)}"></button>
-                  <span class="gcal-event-title">${escapeHtml(task.content)}</span>${taskBadges(task)}
+                  ${checkButton(task)}
+                  <button type="button" class="gcal-event-title" data-open-item>${escapeHtml(task.content)}</button>${repeatBadge(task)}
                 </div>
-                <div class="gcal-event-time">${escapeHtml(formatRangeTime(task.start_time, task.end_time || minutesToTime(end)))}</div>
+                <div class="gcal-event-time">${escapeHtml(formatRangeTime(task.start_time, task.end_time || minutesToTime(end)))}${
+                  taskBadges({ ...task, recurrence: '' }) /* in a narrow day they would leave no room for the title */}</div>
                 ${showDesc ? `<div class="gcal-event-desc">${escapeHtml(task.description)}</div>` : ''}
                 <div class="gcal-event-resize" data-resize-task="${task.id}" title="Drag to resize"></div>
               </div>`;
@@ -438,11 +460,11 @@ export function initTasks() {
                   ? 'All day'
                   : formatRangeTime(task.start_time, task.end_time);
                 return `
-                  <div class="gcal-agenda-row ${task.completed ? 'is-complete' : ''}" data-task-id="${task.id}">
+                  <div class="gcal-agenda-row ${itemClasses(task)}" data-task-id="${task.id}" data-item="${task.item}">
                     <span class="gcal-agenda-dot ${colorTokenClass(task)}"></span>
                     <span class="gcal-agenda-time">${escapeHtml(when)}</span>
-                    <button type="button" class="gcal-chip-check" data-toggle-task="${task.id}" aria-label="Toggle ${escapeHtml(task.content)}"></button>
-                    <button type="button" class="gcal-agenda-title" data-edit-task="${task.id}">${escapeHtml(task.content)}</button>
+                    ${checkButton(task)}
+                    <button type="button" class="gcal-agenda-title" data-edit-task="${task.id}">${escapeHtml(task.content)}</button>${taskBadges(task)}
                     <span class="priority priority-${task.priority.toLowerCase()}">${task.priority}</span>
                   </div>`;
               })
@@ -454,7 +476,7 @@ export function initTasks() {
     grid.innerHTML = rows.length
       ? `<div class="gcal-schedule">${rows.join('')}</div>`
       : `<div class="gcal-schedule-empty">
-           <p>No tasks scheduled in the next 30 days.</p>
+           <p>Nothing is planned in these 30 days${filters.project ? ' for this project' : ''}.</p>
            <button type="button" class="keycap primary" data-action="new-event">+ Create event</button>
          </div>`;
   };
@@ -487,13 +509,16 @@ export function initTasks() {
     const { fetchStart, fetchEnd } = getVisibleRange();
     let fetched;
     try {
-      fetched = await api(`/api/tasks?start=${fetchStart}&end=${fetchEnd}`);
-    } catch {
+      fetched = await api(`/api/tasks?start=${fetchStart}&end=${fetchEnd}&expand=1`);
+    } catch (err) {
+      if (seq === loadSeq && !tasksCache.length) {
+        grid.innerHTML = `<div class="gcal-schedule-empty"><p>The calendar could not be loaded: ${escapeHtml(err.message)}</p><button type="button" class="keycap" data-action="reload-calendar">Try again</button></div>`;
+      }
       return;
     }
     // Ignore responses that arrive after a newer navigation started (prevents stale weeks/months).
     if (seq !== loadSeq) return;
-    tasksCache = fetched;
+    tasksCache = fetched.map((task, item) => ({ ...task, item })); // one task can stand on several days: `item` tells them apart
     renderMiniCalendar();
     renderMainCalendar();
     renderSidebarTasks();
@@ -546,10 +571,42 @@ export function initTasks() {
     notifyTasksChanged();
   };
 
+  const itemOf = el => tasksCache[Number(el.closest('[data-item]')?.dataset.item)];
+
+  /** Give an item another day or time. Of a repeating task only the day that was dragged moves, of a split one only that session. */
+  const moveItem = async (task, change) => {
+    if (task.session) {
+      if (change.all_day) {
+        notify({ title: 'A session needs a time', body: 'Drop it onto the Day or Week grid.', sound: false });
+        renderMainCalendar();
+        return;
+      }
+      const sessions = task.base.sessions.map((s, i) => (i === task.session - 2
+        ? { date: change.date || s.date, start: change.start_time || s.start, end: change.end_time || s.end } : s));
+      await changeTask(task.id, { method: 'PATCH', body: JSON.stringify({ sessions }) });
+      return;
+    }
+    if (task.recurrence && !task.completed) {
+      try {
+        await api(`/api/tasks/${task.id}/occurrence`, { method: 'POST', body: JSON.stringify({ date: task.date, move: change }) });
+        await loadAndRender();
+        notifyTasksChanged();
+        notify({ title: `Only this day of “${task.content}” was moved`, body: 'Open it to change every day.', sound: false });
+        return;
+      } catch (err) {
+        if (task.occurrence) {
+          notify({ title: 'Could not save the change', body: err.message, sound: false });
+          renderMainCalendar();
+          return;
+        } // the last day of a series is an ordinary task: it moves below
+      }
+    }
+    await changeTask(task.id, { method: 'PATCH', body: JSON.stringify(change) });
+  };
   const isDragEnding = initTaskDrag({
     shell, grid, openDialog,
-    getTask: id => tasksCache.find(t => t.id === id),
-    changeTask: (id, change) => changeTask(id, { method: 'PATCH', body: JSON.stringify(change) }),
+    getTask: itemOf,
+    changeTask: moveItem,
     selectDate: key => { selectedDate = key; },
     redraw: () => renderMainCalendar(),
   });
@@ -562,22 +619,28 @@ export function initTasks() {
     if (toggleBtn) {
       event.stopPropagation();
       const id = toggleBtn.dataset.toggleTask;
-      const done = tasksCache.find(t => t.id === Number(id))?.completed;
+      const done = itemOf(toggleBtn)?.completed;
       await changeTask(id, { method: 'PATCH', body: JSON.stringify({ completed: !done }) });
       return;
     }
 
     const deleteBtnRow = event.target.closest('[data-delete-task]');
     if (deleteBtnRow) {
-      const id = deleteBtnRow.dataset.deleteTask;
-      const name = tasksCache.find(t => t.id === Number(id))?.content || 'this task';
-      if (window.confirm(`Delete “${name}”?`)) await changeTask(id, { method: 'DELETE' });
+      const task = itemOf(deleteBtnRow);
+      if (task.occurrence) {
+        if (window.confirm(`Skip “${task.content}” on this day? Its other days stay.`)) {
+          await changeTask(`${task.id}/occurrence`, { method: 'POST', body: JSON.stringify({ date: task.date }) });
+        }
+      } else if (window.confirm(`Delete “${task.content}”${task.recurrence ? ' and all its later days' : ''}?`)) {
+        await changeTask(task.id, { method: 'DELETE' });
+      }
       return;
     }
 
-    const editBtn = event.target.closest('[data-edit-task]');
+    // A mouse opens a chip when it is let go (task-drag.js); this is for the keyboard, whose clicks have no detail.
+    const editBtn = event.target.closest('[data-edit-task]') || (event.detail === 0 && event.target.closest('[data-open-item]'));
     if (editBtn) {
-      const task = tasksCache.find(t => t.id === Number(editBtn.dataset.editTask));
+      const task = itemOf(editBtn);
       if (task) openDialog({ task, date: selectedDate });
       return;
     }
@@ -603,6 +666,8 @@ export function initTasks() {
         actionEl.setAttribute('aria-expanded', String(!collapsed));
       } else if (action === 'new-event') {
         openDialog({ date: selectedDate, all_day: viewMode === 'month' || viewMode === 'schedule' });
+      } else if (action === 'reload-calendar') {
+        await loadAndRender();
       } else if (action === 'cal-today') {
         showDay(localDateString());
         await loadAndRender();
@@ -687,10 +752,27 @@ export function initTasks() {
 
   shell.addEventListener('change', event => {
     const filterBox = event.target.closest('[data-cal-filter]');
-    if (!filterBox) return;
-    filters[filterBox.dataset.calFilter] = filterBox.checked;
+    if (filterBox) filters[filterBox.dataset.calFilter] = filterBox.checked;
+    else if (event.target === projectFilter) filters.project = projectFilter.value;
+    else return;
     renderMainCalendar();
+    renderSidebarTasks();
   });
+
+  const loadProjects = async () => {
+    const projects = await api('/api/projects').catch(() => null);
+    if (!projects) return;
+    projectFilter.innerHTML = `<option value="">All projects</option>${projects.map(p => `<option value="${p.id}">${escapeHtml(p.title)}</option>`).join('')}`;
+    if (!projects.some(p => p.id === Number(filters.project))) filters.project = '';
+    projectFilter.value = filters.project;
+  };
+  document.addEventListener('routine:projects-changed', loadProjects);
+  document.addEventListener('routine:open-project-calendar', async event => {
+    filters.project = String(event.detail.id);
+    await loadProjects();
+    document.querySelector('[data-view="tasks"]').click();
+  });
+  loadProjects();
 
   // Refresh current-time line once a minute when in day/week view
   setInterval(() => {
