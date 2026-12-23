@@ -5,7 +5,7 @@
 <h1 align="center">Kairos</h1>
 
 <p align="center">
-  A private productivity app for Windows: calendar, notes, habits, focus tools and analytics in one window.
+  A private productivity app for Windows: calendar, planner, projects, notes, habits, focus tools and analytics in one window.
 </p>
 
 <p align="center">
@@ -60,8 +60,10 @@ Kairos runs entirely on your own computer. Your data is stored in an encrypted l
 - Time-blocking by dragging tasks from the day list onto the grid
 - Plain-text quick add with a live preview: `Pay rent fri 5pm !high every month`
 - **Quick add from any program:** while you are signed in, press `Ctrl+Alt+K` and type a task
-- Repeating tasks, subtask checklists, priorities and colours
-- **Reminders:** up to five per task, plus a daily summary. When the Kairos window is not in front, they appear as Windows notifications.
+- Tasks and events, told apart at a glance. A slot that overlaps something else is pointed out, with the nearest free time.
+- **Repeats:** every day, week, month or year, on chosen weekdays, every second or third time, until a date or a number of times. Any single day can be moved, changed or skipped.
+- Deadlines, time estimates, subtask checklists, priorities and colours
+- **Reminders:** up to five per task. Deadlines, milestones, planned focus time, habits, overlaps and a morning and evening overview have their own switches, with quiet hours and snooze. When the Kairos window is not in front, they appear as Windows notifications.
 - **Overdue tasks:** once each morning, Kairos offers to move them to today, move them to another date or drop them, all at once. A repeating task keeps its usual days.
 - **Calendar files:** import `.ics` files from Google Calendar, Outlook or Apple Calendar, and export your tasks as one
 
@@ -69,11 +71,23 @@ Kairos runs entirely on your own computer. Your data is stored in an encrypted l
 <summary>What a calendar import does</summary>
 
 - Events from today onward are added, and past ones are skipped. Importing the same file again adds nothing twice.
-- Tasks in Kairos repeat daily, on weekdays, weekly, monthly or yearly. An event with any other rule, such as every second week, is added once, on its first day. If that day is over, it is not added.
-- End dates and skipped days of a repeating event are not imported, and neither is a later change to one of its days.
-- After the import, Kairos tells you how many events it did not add and how many later changes it could not follow.
+- Repeating events keep their rule, end, skipped days and moved days. The export writes them in the same way.
+- An event with a rule Kairos does not have, such as every two hours, is added once, on its first day. If that day is over, it is not added.
+- After the import, Kairos tells you how many events it could not repeat or add, and how many changes it could not follow.
 
 </details>
+
+### Planning
+
+- **Plan** (in the calendar) suggests a time for every task that has a day but no time. It looks at deadlines, estimates, priorities, what a task waits for, your working and focus hours, breaks and the most work you want in a day, and says why it chose each time.
+- When something slips or a new event gets in the way, it suggests new times for just those tasks. You accept all, some or none of them.
+- Events, pinned times and deadlines are never moved. Every applied plan can be undone.
+- In **Settings → Planning** you choose whether Kairos only shows problems, suggests times, or also fills in times by itself for tasks with an estimate. It never moves a time that is already set.
+
+### Projects
+
+- Tasks, milestones, notes, habits and focus time in one place, as an overview, list, board, timeline or calendar
+- Progress is counted from finished tasks and milestones
 
 ### Notes
 
@@ -85,7 +99,8 @@ Kairos runs entirely on your own computer. Your data is stored in an encrypted l
 - **Calendar sync in both directions:** `- [ ] Book flights @2026-12-20 !high` also appears on the calendar. Editing the line keeps the task's time, reminders, subtasks and repeat.
 - **Weekly review:** a note with the week's finished and slipped tasks, habit streaks and focus time, with a layout you can change
 - **Trash:** deleted notes can be restored for 30 days
-- Full-text search with `tag:`, `path:`, `"exact"` and `-exclude` filters
+- Full-text search with `title:`, `tag:`, `path:`, `project:`, `is:orphan`, `is:broken`, `"exact"` and `-exclude` filters
+- Each note shows its project, its tasks and related notes
 - Foldable callouts, lists that continue on `Enter`, and right-click menus for notes and folders
 - Import `.md` files or a `.zip` of them, and export all notes as a Markdown `.zip`
 
@@ -93,13 +108,16 @@ Titles can't contain `#`, `|`, `[` or `]`, because links use them. Imported file
 
 ### Habits and analytics
 
-- Daily habit tracking with streaks and a 30-day completion chart
+- Daily habit tracking with streaks and a 30-day completion chart. A habit can have a time of day, a project and a focus goal that ticks it.
+- **Reports** for a day, week, month or any period, by project and priority: tasks, deadlines, planned and measured time, and habits. They can be kept as a note.
+- Insights appear only when there is enough data, and each one says what it is based on
 - Completion trends, priority breakdown, peak hours and a 12-week heatmap
 - Menstrual cycle tracker with predictions and planning insights, for accounts whose gender is set to Female
 
 ### Tools and appearance
 
-- Clock, stopwatch, timer and Pomodoro timer, with a bar that fills as time passes. Open them from **Tools** in the sidebar or the time at the top right.
+- Clock, stopwatch, timer and Pomodoro timer, with a bar that fills as time passes. Pomodoro sessions can count towards a task or project. Open them from **Tools** in the sidebar or the time at the top right.
+- A home page whose parts can be moved, resized and hidden
 - Calculator with standard, scientific, programmer (32-bit) and BMI modes, by mouse or keyboard
 - Four themes plus one that follows Windows, four accent colours or your own, and frosted or clear glass
 - Tray icon, with an option to keep Kairos running when you close its window
@@ -147,14 +165,14 @@ In Notes:
 | Sessions | Held by the server and revocable. The desktop app signs you out when you quit it and each time it starts. Closing its window to the tray keeps you signed in, also overnight and after the computer slept. In a web browser you are signed out when you close the page, after 12 hours, or when the computer slept for more than 5 minutes. |
 | Sign-in | Failed attempts are counted per account and per client, with progressively longer lockouts. |
 | Password changes | Require the current password and sign out the account's other open sessions. |
-| Requests | CSRF protection, a strict Content Security Policy, rate limits on sensitive routes, and no caching of signed-in pages. |
+| Requests | Only requests addressed to this computer are answered. CSRF protection, a strict Content Security Policy, rate limits on sensitive routes, and no caching of signed-in pages. |
 | Accounts | Several people can share one installation, each with separate data. |
 
 ### Backups
 
 Under **Settings → Backup** you can download a backup or turn on automatic ones. Automatic backups are made once a day while you use Kairos, and the last seven are kept. You can pause them at any time.
 
-Restoring a backup replaces all current data in the account. If you forget your account password, create a new account and restore a backup into it.
+Before a restore, Kairos checks the file and shows what it holds next to what you have now. Restoring replaces all current data in the account; that data is first saved as a `kairos-before-restore-…` file with the same password, which can be restored like any other. If you forget your account password, create a new account and restore a backup into it.
 
 ## Data storage
 
@@ -168,6 +186,8 @@ Restoring a backup replaces all current data in the account. If you forget your 
 Each location has an `instance` folder with the encrypted database and its keys. Do not share or commit it. The keys work only with your Windows account on this computer, so use a backup to move to another one.
 
 Automatic backups are saved in `Documents\Kairos Backups`. Portable, development and custom setups use `instance\backups` instead.
+
+When a new version changes the database, Kairos first saves a checked, encrypted copy next to it as `productivity.db.before-upgrade-<date>.bak` and keeps the last three. To go back to the older version, close Kairos and rename the copy to `productivity.db`.
 
 <details>
 <summary>Upgrading from Routine</summary>
@@ -265,9 +285,18 @@ app/                  Flask backend
   tasks.py            Task API
   quickadd.py         Plain-text task parser
   note_tasks.py       Sync between notes and calendar tasks
+  recurrence.py       Repeat rules
+  scheduler.py        Finds times for tasks and names conflicts (no database access)
+  planner.py          Plan API: suggestions, new times for what slipped, undo
+  projects.py         Projects and milestones
+  focus.py            Focus sessions
   habits.py           Habits API
   cycle.py            Cycle tracker
   stats.py            Analytics API and focus time
+  reports.py          Reports and insights
+  dashboard.py        Everything the home page shows
+  reminders.py        What the page needs to know to remind you
+  settings.py         Planning and notification settings
   calendar_file.py    Calendar (.ics) import and export
   backup.py           Encrypted backup, automatic backups and restore
   blocker.py          Website blocker API
