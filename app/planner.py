@@ -9,12 +9,11 @@ from sqlalchemy import or_
 from .extensions import db, json_body
 from .focus import focus_by_task
 from .models import Habit, HabitLog, ScheduleChange, Task, utcnow
-from .scheduler import HORIZON, RANK, Agenda, conflicts, length, nice_day, plan, preference_problems, slot_of, to_clock, to_minutes
+from .scheduler import HORIZON, LOOK_AHEAD, RANK, Agenda, conflicts, last_slot, length, nice_day, plan, preference_problems, slot_of, to_clock, to_minutes
 from .settings import get_settings
 from .tasks import _payload, _serialize as task_json, agenda, set_slot, spawn_next
 
 bp = Blueprint("planner", __name__, url_prefix="/api/plan")
-LOOK_AHEAD = 60  # days of commitments the engine sees; later deadlines are planned within them
 KEEP_CHANGES = 50
 OFTEN = 3  # moves in two weeks after which a task needs a decision instead of another slot
 
@@ -30,6 +29,12 @@ def client_now():
 def _others(items, moving):
     """The items that stay while the tasks with these ids get a new slot. Of a repeating task only its own day moves."""
     return [i for i in items if i["id"] not in moving or i.get("occurrence")]
+
+
+def commitments(user_id, today):
+    """Everything planned in the days the engine sees."""
+    last = today + timedelta(days=LOOK_AHEAD)
+    return agenda(user_id, today, last) + habit_items(user_id, today, last)
 
 
 def habit_items(user_id, start, end):
@@ -54,8 +59,7 @@ class Situation:
     def __init__(self, user, now):
         self.user, self.now, self.today = user, now, now.date()
         self.prefs = get_settings(user)["plan"]
-        self.items = agenda(user.id, self.today, self.today + timedelta(days=LOOK_AHEAD))
-        self.items += habit_items(user.id, self.today, self.today + timedelta(days=HORIZON))
+        self.items = commitments(user.id, self.today)
         rows = Task.query.filter(Task.user_id == user.id, Task.completed.is_(False), Task.kind == "task", or_(
             Task.due_date <= self.today + timedelta(days=HORIZON), Task.due_date.is_(None),
             Task.deadline <= self.today + timedelta(days=HORIZON), Task.after_id.isnot(None),
@@ -66,7 +70,7 @@ class Situation:
     def ended(self, task):
         if not task["date"]:
             return False
-        last = task["sessions"][-1] if task["sessions"] else {"date": task["date"], "end": task["end_time"]}
+        last = last_slot(task)
         return (last["date"], last["end"] or "24:00") <= (self.today.isoformat(), self.now.strftime("%H:%M"))
 
     def plan(self, tasks):
@@ -79,7 +83,8 @@ class Situation:
                 and min(t["date"] or "", t["deadline"] or "9") <= limit]
 
     def problems(self):
-        return conflicts(self.items, self.prefs, self.now, self.open)
+        near = (self.today + timedelta(days=HORIZON)).isoformat()  # a daily habit would name the same clash for two months
+        return conflicts([i for i in self.items if i["kind"] != "habit" or i["date"] <= near], self.prefs, self.now, self.open)
 
     def slipped(self):
         """{task id: why it needs a new slot}. Events, pinned slots and everything that still works stay where they are."""
@@ -168,8 +173,7 @@ def _apply(user, now, wanted, source):
             continue
         skipped.append({"title": task.content if task else str(item.get("title") or "A task")[:200], "why": why})
 
-    items = agenda(user.id, now.date(), now.date() + timedelta(days=LOOK_AHEAD)) + habit_items(user.id, now.date(), now.date() + timedelta(days=HORIZON))
-    refused = True
+    items, refused = commitments(user.id, now.date()), True
     while refused:  # a task that is skipped keeps its old slot, which can be in the way of another one
         calendar, refused = Agenda(_others(items, moving), prefs, now), []
         for task, _, spans in moving.values():

@@ -11,7 +11,7 @@ from .notes.models import NoteTag
 from .planner import Situation, client_now
 from .projects import milestone_json, project_list
 from .reports import build_report
-from .scheduler import RANK, Agenda, nice_day, preference_problems, to_clock
+from .scheduler import RANK, Agenda, last_slot, nice_day, preference_problems, to_clock
 
 bp = Blueprint("dashboard", __name__, url_prefix="/api/dashboard")
 AHEAD = 7  # days of upcoming items
@@ -23,12 +23,16 @@ def _when(day, today):
     return {0: "today", 1: "tomorrow", -1: "yesterday"}.get((day - today).days) or f"on {nice_day(day)}"
 
 
+def _late(task, today):
+    return bool(task["date"]) and last_slot(task)["date"] < today.isoformat()
+
+
 def _attention(s):
     """Open tasks that need a decision or an early start, most urgent first. Late tasks have a list of their own."""
     found = []
     for t in s.open.values():
         why, urgent = [], 9
-        if t["deadline"] and not (t["date"] and t["date"] < s.today.isoformat()):
+        if t["deadline"] and not _late(t, s.today):
             left = (date.fromisoformat(t["deadline"]) - s.today).days
             if left <= SOON:
                 urgent = left
@@ -49,8 +53,7 @@ def dashboard():
     user, now = current_user._get_current_object(), client_now()
     s, uid = Situation(user, now), user.id
     today, last = s.today, (s.today + timedelta(days=AHEAD)).isoformat()
-    late = sorted((t for t in s.open.values() if t["date"] and max([t["date"], *(x["date"] for x in t["sessions"])]) < today.isoformat()),
-                  key=lambda t: (t["date"], t["id"]))
+    late = sorted((t for t in s.open.values() if _late(t, today)), key=lambda t: (t["date"], t["id"]))
     problems, slipped = s.problems(), s.slipped()
     day = Agenda(s.items, s.prefs, now)
 

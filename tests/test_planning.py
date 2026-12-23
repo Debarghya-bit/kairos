@@ -234,6 +234,8 @@ def test_dependencies_come_in_order():
     assert (first["task_id"], second["task_id"]) == (2, 1) and "After “T2”" in second["why"]
     placed, missing = run([job(1, after_id=2), job(2, 5000, deadline=str(MON))])
     assert not placed and any("waits for" in m["why"] for m in missing)
+    placed, [missing] = plan([job(1, after_id=2)], [], PREFS, datetime.fromisoformat(NOW), others={2: {**job(2), "date": None}})  # from an old database
+    assert not placed and "waits for “T2”" in missing["why"]
 
 
 def test_conflicts_are_named():
@@ -349,6 +351,36 @@ def test_a_task_that_is_skipped_keeps_its_slot():
     result = client.post("/api/plan/apply", json={"now": NOW, "items": list(slots.values())}).get_json()
     assert result["applied"] == [] and [s["why"] for s in result["skipped"]] == ["It changed after this plan was made.", "“A” is there now.", "“B” is there now."]
     assert get(client, f"/api/plan?now={NOW}")["conflicts"] == []
+
+
+def test_a_split_task_ends_with_its_latest_session():
+    _, client = client_for()
+    essay = timed(client, "Essay", "10:00", "11:00", deadline="2026-12-24", sessions=[{"date": "2026-12-22", "start": "09:00", "end": "10:00"}])
+    timed(client, "Send", "12:00", "12:30", "2026-12-23", after_id=essay["id"])
+    home = get(client, "/api/dashboard?now=2026-12-22T08:00")
+    assert [(t["content"], t["why"]) for t in home["attention"]] == [("Essay", "Deadline on Thu 24 Dec")]  # begun on Monday, but not late
+    client.patch(f"/api/tasks/{essay['id']}", json={"date": "2026-12-24"})  # its first session is dragged behind the other one
+    found = get(client, "/api/plan?now=2026-12-23T09:00")
+    assert [(m["title"], m["after"]["date"], m["why"][0]) for m in found["moves"]] == [("Send", "2026-12-24", "Begins before “Essay” is finished")]
+    client.patch(f"/api/tasks/{essay['id']}", json={"date": "2026-12-25"})
+    assert "Planned after its deadline" in {m["why"][0] for m in get(client, "/api/plan?now=2026-12-23T09:00")["moves"]}
+
+
+def test_the_engine_looks_as_far_as_it_plans():
+    _, client = client_for()
+    client.post("/api/habits", json={"name": "Gym", "at_time": "09:00", "minutes": 60})
+    timed(client, "Course", "09:00", "18:00", "2027-03-01", kind="event")
+    make(client, "In three weeks", estimate=60, earliest="2027-01-11", deadline="2027-01-20")
+    make(client, "In spring", estimate=60, earliest="2027-03-01", deadline="2027-04-01")  # what else happens then is not known yet
+    make(client, "Some day", estimate=60, deadline="9999-12-31")
+    found = get(client, f"/api/plan?now={NOW}")
+    assert {s["title"]: (s["after"]["date"], s["after"]["start_time"]) for s in found["suggestions"]} == {
+        "In three weeks": ("2027-01-11", "10:00"), "Some day": (str(MON), "10:00")}
+    assert not found["unplaced"] and not found["conflicts"]
+    [late] = [s for s in found["suggestions"] if s["title"] == "In three weeks"]
+    late["after"].update(start_time="09:00", end_time="10:00")
+    skipped = client.post("/api/plan/apply", json={"now": NOW, "items": [late]}).get_json()["skipped"]
+    assert skipped == [{"title": "In three weeks", "why": "“Gym” is there now."}]
 
 
 def test_automatic_mode_follows_its_rules():

@@ -14,6 +14,7 @@ a habit's time, over the daily limit, or after a deadline that can still be met.
 from datetime import date, timedelta
 
 HORIZON = 14  # days a task without a deadline may move
+LOOK_AHEAD = 60  # days of commitments the engine sees; later deadlines are planned within them
 ASSUMED = 30  # minutes for a task without an estimate or a time
 SMALLEST = 30  # minutes of the smallest session a task is split into
 MAX_SESSIONS = 200  # more sessions of one task: enough for the longest estimate, 100 hours, in the smallest ones
@@ -46,6 +47,12 @@ def needed(task):
     """Minutes to plan: the estimate, or else the length of the time the task already had."""
     had = [(task["start_time"], task["end_time"])] + [(s["start"], s["end"]) for s in task["sessions"]]
     return task["estimate"] or sum(to_minutes(end) - to_minutes(start) for start, end in had if start) or ASSUMED
+
+
+def last_slot(task):
+    """The latest of a task's slots. That can be its first one: each of them can be dragged to another day."""
+    own = {"date": task["date"], "start": task["start_time"], "end": task["end_time"]}
+    return max([own, *task["sessions"]], key=lambda slot: (slot["date"] or "", slot["end"] or "24:00"))
 
 
 class Agenda:
@@ -157,6 +164,7 @@ def plan(tasks, items, prefs, now, spent=None, others=None):
     """
     agenda, today, spent, others = Agenda(items, prefs, now), now.date(), spent or {}, others or {}
     by_id, order, placements, unplaced = {t["id"]: t for t in tasks}, [], {}, []
+    known = today + timedelta(days=LOOK_AHEAD)
 
     def visit(task):
         if task in order:
@@ -195,23 +203,26 @@ def plan(tasks, items, prefs, now, spent=None, others=None):
         if waits_for in others:
             other = others[waits_for]
             slots = placements[waits_for]["slots"] if waits_for in placements else None
-            if slots is None and waits_for in by_id:
+            if slots is None and (waits_for in by_id or not other["date"]):
                 unplaced.append({"task_id": task["id"], "title": task["content"], "why": f"It waits for “{other['content']}”, which has no slot either.",
                                  "options": [f"Find time for “{other['content']}” first"]})
                 continue
             if slots:
                 not_before = slots[-1][0], slots[-1][2]
             else:
-                end = other["sessions"][-1] if other["sessions"] else {"date": other["date"], "end": other["end_time"]}
+                end = last_slot(other)
                 not_before = date.fromisoformat(end["date"]), to_minutes(end["end"]) if end["end"] else 24 * 60
             first = max(first, not_before[0])
             why.append(f"After “{other['content']}”")
+        if first > known:
+            continue  # its days are too far off to know what else happens then
+        last = min(last, known)
 
         hard = demanding(task, minutes)
         split = prefs["split"] and not task["recurrence"]
         slots, left = _pieces(agenda, first, last, minutes, hard, not_before, split) if first <= last else ([], minutes)
         if left:
-            unplaced.append(_no_room(agenda, task, first, last, minutes, split, deadline))
+            unplaced.append(_no_room(agenda, task, first, last, minutes, split))
             continue
         day, start, end = slots[0]
         if to_minutes(prefs["focus_start"]) <= start and end <= to_minutes(prefs["focus_end"]) and hard:
@@ -233,17 +244,17 @@ def plan(tasks, items, prefs, now, spent=None, others=None):
     return [{k: v for k, v in p.items() if k != "slots"} for p in placements.values()], unplaced
 
 
-def _no_room(agenda, task, first, last, minutes, split, deadline):
+def _no_room(agenda, task, first, last, minutes, split):
     days = [first + timedelta(days=n) for n in range((last - first).days + 1)]
     room = sum(min(sum(b - a for a, b in agenda.free(day)), max(0, agenda.prefs["max_daily"] - agenda.load.get(day, 0))) for day in days)
-    when = f"by {nice_day(deadline)}" if deadline and deadline >= agenda.today else f"until {nice_day(last)}"
+    when = f"{'by' if task['deadline'] == last.isoformat() else 'until'} {nice_day(last)}"
     options = []
     if not split and not task["recurrence"] and room >= minutes:
         why = f"It needs {length(minutes)} in one go. No free stretch {when} is that long."
         options.append("Allow tasks to be split into sessions")
     else:
         why = f"It needs {length(minutes)}, and {length(room) if room else 'nothing'} is free {when}."
-    if deadline:
+    if task["deadline"]:
         options.append("Agree on a later deadline")
     if not agenda.prefs["weekends"] and any(day.weekday() > 4 for day in days):
         options.append("Allow weekends")
@@ -282,13 +293,13 @@ def conflicts(items, prefs, now, others=None):
     for item in items:
         if item["completed"] or item["kind"] != "task" or item.get("occurrence") or item.get("session"):
             continue
-        end = item["sessions"][-1] if item["sessions"] else {"date": item["date"], "start": item["start_time"]}
+        end = last_slot(item)
         if item["deadline"] and end["date"] > item["deadline"]:
             found.append({"type": "deadline", "date": item["date"], "a": _entry(item),
                           "text": f"“{item['content']}” is planned for {nice_day(date.fromisoformat(end['date']))}, after its deadline on {nice_day(date.fromisoformat(item['deadline']))}."})
         other = others.get(item["after_id"])
         if other and item["start_time"]:
-            done = other["sessions"][-1] if other["sessions"] else {"date": other["date"], "end": other["end_time"]}
+            done = last_slot(other)
             if (item["date"], item["start_time"]) < (done["date"] or "", done["end"] or "24:00"):
                 found.append({"type": "order", "date": item["date"], "a": _entry(item), "b": _entry(other),
                               "text": f"“{item['content']}” begins before “{other['content']}”, which it waits for, is finished."})
