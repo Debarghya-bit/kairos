@@ -2,7 +2,9 @@ import ctypes
 import hashlib
 import os
 import secrets
+import shutil
 import sys
+from datetime import date
 from pathlib import Path
 
 from flask import Flask
@@ -150,6 +152,9 @@ def create_app(test_config=None):
         WTF_CSRF_TIME_LIMIT=None,
         RATELIMIT_STORAGE_URI=os.environ.get("RATELIMIT_STORAGE_URI", "memory://"),
         BACKUP_DIR=_backup_dir(app.instance_path),
+        # Kairos serves this computer only: a web page that points its own domain at 127.0.0.1 is refused.
+        # Set TRUSTED_HOSTS to a comma-separated list when serving it from anywhere else.
+        TRUSTED_HOSTS=os.environ.get("TRUSTED_HOSTS", "127.0.0.1,localhost").split(","),
     )
     if test_config:
         app.config.update(test_config)
@@ -197,8 +202,15 @@ def create_app(test_config=None):
     from .blocker import bp as blocker_bp, restore_file
     from .calendar_file import bp as calendar_file_bp
     from .cycle import bp as cycle_bp
+    from .dashboard import bp as dashboard_bp
+    from .focus import bp as focus_bp, close_open_sessions
     from .habits import bp as habits_bp
     from .notes import bp as notes_bp, migrate_notes_schema
+    from .planner import bp as planner_bp
+    from .projects import bp as projects_bp
+    from .reminders import bp as reminders_bp
+    from .reports import bp as reports_bp
+    from .settings import bp as settings_bp
     from .stats import bp as stats_bp
     from .tasks import bp as tasks_bp
 
@@ -207,10 +219,17 @@ def create_app(test_config=None):
     app.register_blueprint(tasks_bp)
     app.register_blueprint(stats_bp)
     app.register_blueprint(cycle_bp)
+    app.register_blueprint(dashboard_bp)
     app.register_blueprint(habits_bp)
     app.register_blueprint(backup_bp)
     app.register_blueprint(blocker_bp)
     app.register_blueprint(calendar_file_bp)
+    app.register_blueprint(focus_bp)
+    app.register_blueprint(planner_bp)
+    app.register_blueprint(projects_bp)
+    app.register_blueprint(reminders_bp)
+    app.register_blueprint(reports_bp)
+    app.register_blueprint(settings_bp)
 
     # A block that outlived the last run (power cut, or its helper was killed too).
     try:
@@ -221,13 +240,42 @@ def create_app(test_config=None):
     with app.app_context():
         if db_key is not None:
             attach_engine_encryption(db.engine, db_key)
+            _backup_before_upgrade(app, db_key)
         db.create_all()
         _migrate_task_columns()
         migrate_notes_schema(app)
+        close_open_sessions()
         # Every start of the app begins signed out: sessions from a previous run
         # cannot be resumed without entering the password again.
         purge_all_sessions()
     return app
+
+
+def _backup_before_upgrade(app, db_key):
+    """Copy a database that is about to get new tables or columns, and check the copy. Without one, nothing is changed.
+
+    To go back, quit Kairos and rename the copy to productivity.db.
+    """
+    from .db_crypto import resolve_sqlite_path, verify_encrypted_sqlite
+
+    db_file = resolve_sqlite_path(app)
+    have = {}
+    for table, column in db.session.execute(text(
+            "SELECT m.name, c.name FROM sqlite_schema m JOIN pragma_table_info(m.name) c WHERE m.type = 'table'")):
+        have.setdefault(table, set()).add(column)
+    db.session.remove()
+    if db_file is None or "user" not in have:
+        return
+    if all({c.name for c in table.columns} <= have.get(table.name, set()) for table in db.metadata.sorted_tables):
+        return
+    copy = db_file.with_name(f"{db_file.name}.before-upgrade-{date.today().isoformat()}.bak")
+    if not copy.exists():
+        partial = copy.with_suffix(".tmp")
+        shutil.copy2(db_file, partial)
+        verify_encrypted_sqlite(partial, db_key)
+        os.replace(partial, copy)
+    for old in sorted(db_file.parent.glob(f"{db_file.name}.before-upgrade-*.bak"))[:-3]:
+        old.unlink()
 
 
 def _migrate_task_columns():
@@ -258,12 +306,25 @@ def _migrate_task_columns():
         ("repeat_day", "ALTER TABLE task ADD COLUMN repeat_day INTEGER"),
         ("subtasks", "ALTER TABLE task ADD COLUMN subtasks TEXT NOT NULL DEFAULT '[]'"),
         ("note_id", "ALTER TABLE task ADD COLUMN note_id INTEGER REFERENCES note(id) ON DELETE SET NULL"),
+        ("kind", "ALTER TABLE task ADD COLUMN kind VARCHAR(5) NOT NULL DEFAULT 'task'"),
+        ("deadline", "ALTER TABLE task ADD COLUMN deadline DATE"),
+        ("earliest", "ALTER TABLE task ADD COLUMN earliest DATE"),
+        ("estimate", "ALTER TABLE task ADD COLUMN estimate INTEGER"),
+        ("pinned", "ALTER TABLE task ADD COLUMN pinned BOOLEAN NOT NULL DEFAULT 0"),
+        ("project_id", "ALTER TABLE task ADD COLUMN project_id INTEGER REFERENCES project(id) ON DELETE SET NULL"),
+        ("after_id", "ALTER TABLE task ADD COLUMN after_id INTEGER REFERENCES task(id) ON DELETE SET NULL"),
+        ("ref_note_id", "ALTER TABLE task ADD COLUMN ref_note_id INTEGER REFERENCES note(id) ON DELETE SET NULL"),
+        ("sessions", "ALTER TABLE task ADD COLUMN sessions TEXT NOT NULL DEFAULT '[]'"),
+        ("repeat_rule", "ALTER TABLE task ADD COLUMN repeat_rule TEXT NOT NULL DEFAULT '{}'"),
+        ("created_at", "ALTER TABLE task ADD COLUMN created_at DATETIME"),
+        ("completed_at", "ALTER TABLE task ADD COLUMN completed_at DATETIME"),
     ]
     for col_name, ddl in migrations:
         if col_name not in columns:
             db.session.execute(text(ddl))
     db.session.execute(text("CREATE INDEX IF NOT EXISTS ix_task_user_date ON task (user_id, date)"))
-    db.session.execute(text("CREATE INDEX IF NOT EXISTS ix_task_note_id ON task (note_id)"))
+    for column in ("note_id", "project_id", "after_id", "ref_note_id"):
+        db.session.execute(text(f"CREATE INDEX IF NOT EXISTS ix_task_{column} ON task ({column})"))
     user_columns = {row[1] for row in db.session.execute(text('PRAGMA table_info("user")'))}
     for col_name, ddl in [
         ("gender", 'ALTER TABLE "user" ADD COLUMN gender VARCHAR(10)'),
@@ -272,7 +333,17 @@ def _migrate_task_columns():
         ("blocked_sites", 'ALTER TABLE "user" ADD COLUMN blocked_sites TEXT NOT NULL DEFAULT \'\''),
         ("auto_backup_key", 'ALTER TABLE "user" ADD COLUMN auto_backup_key BLOB'),
         ("auto_backup_on", 'ALTER TABLE "user" ADD COLUMN auto_backup_on BOOLEAN NOT NULL DEFAULT 0'),
+        ("settings", 'ALTER TABLE "user" ADD COLUMN settings TEXT NOT NULL DEFAULT \'{}\''),
     ]:
         if user_columns and col_name not in user_columns:
+            db.session.execute(text(ddl))
+    habit_columns = {row[1] for row in db.session.execute(text("PRAGMA table_info(habit)"))}
+    for col_name, ddl in [
+        ("project_id", "ALTER TABLE habit ADD COLUMN project_id INTEGER REFERENCES project(id) ON DELETE SET NULL"),
+        ("at_time", "ALTER TABLE habit ADD COLUMN at_time VARCHAR(5)"),
+        ("minutes", "ALTER TABLE habit ADD COLUMN minutes INTEGER"),
+        ("focus_goal", "ALTER TABLE habit ADD COLUMN focus_goal INTEGER"),
+    ]:
+        if habit_columns and col_name not in habit_columns:
             db.session.execute(text(ddl))
     db.session.commit()

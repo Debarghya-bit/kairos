@@ -4,7 +4,8 @@ from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 
 from .extensions import db, json_body
-from .models import Habit, HabitLog
+from .models import Habit, HabitLog, Project
+from .tasks import _parse_time
 
 bp = Blueprint("habits", __name__, url_prefix="/api/habits")
 MAX_HABITS = 30
@@ -43,6 +44,10 @@ def _serialize(habit, days, today):
         "days": sorted(d.isoformat() for d in days),
         "streak": current,
         "best": best,
+        "project_id": habit.project_id,
+        "at_time": habit.at_time,
+        "minutes": habit.minutes,
+        "focus_goal": habit.focus_goal,
     }
 
 
@@ -60,6 +65,23 @@ def _clean_name(value):
     return name[:60] or None
 
 
+def _links(data, habit):
+    """Set what connects a habit to the rest of Kairos: a project, a daily time and a focus goal."""
+    if "project_id" in data:
+        value = data["project_id"]
+        if value is not None and (type(value) is not int or not Project.query.filter_by(id=value, user_id=current_user.id).first()):
+            raise ValueError("Project not found.")
+        habit.project_id = value
+    if "at_time" in data:
+        habit.at_time = _parse_time(data["at_time"])[1]
+    for key, name in (("minutes", "The duration"), ("focus_goal", "The focus goal")):
+        if key in data:
+            value = data[key]
+            if value is not None and (type(value) is not int or not 1 <= value <= 24 * 60):
+                raise ValueError(f"{name} must be 1 to 1440 minutes.")
+            setattr(habit, key, value)
+
+
 def _owned(habit_id):
     return Habit.query.filter_by(id=habit_id, user_id=current_user.id).first()
 
@@ -69,12 +91,18 @@ def _owned(habit_id):
 def collection():
     if request.method == "GET":
         return jsonify(_all(_today()))
-    name = _clean_name(json_body().get("name"))
+    body = json_body()
+    name = _clean_name(body.get("name"))
     if not name:
         return jsonify({"error": "Give the habit a name."}), 400
     if Habit.query.filter_by(user_id=current_user.id).count() >= MAX_HABITS:
         return jsonify({"error": f"You can track up to {MAX_HABITS} habits."}), 400
-    db.session.add(Habit(user_id=current_user.id, name=name, created_at=_today()))
+    habit = Habit(user_id=current_user.id, name=name, created_at=_today())
+    try:
+        _links(body, habit)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    db.session.add(habit)
     db.session.commit()
     return jsonify(_all(_today())), 201
 
@@ -89,10 +117,16 @@ def detail(habit_id):
         HabitLog.query.filter_by(habit_id=habit.id).delete()
         db.session.delete(habit)
     else:
-        name = _clean_name(json_body().get("name"))
+        body = json_body()
+        name = _clean_name(body.get("name", habit.name))
         if not name:
             return jsonify({"error": "Give the habit a name."}), 400
         habit.name = name
+        try:
+            _links(body, habit)
+        except ValueError as exc:
+            db.session.rollback()
+            return jsonify({"error": str(exc)}), 400
     db.session.commit()
     return jsonify(_all(_today()))
 

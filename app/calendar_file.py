@@ -1,6 +1,7 @@
 """Calendar import and export as .ics files (RFC 5545), which Google Calendar, Outlook and Apple Calendar all use."""
 
 import html
+import json
 import re
 from datetime import date, datetime, timedelta, timezone
 
@@ -9,7 +10,7 @@ from flask_login import current_user, login_required
 
 from .extensions import db
 from .models import Task
-from .quickadd import next_occurrence
+from .recurrence import NTH_RE, WEEKDAYS, advance
 from .tasks import _payload
 
 bp = Blueprint("calendar_file", __name__, url_prefix="/api/calendar")
@@ -19,7 +20,6 @@ RULES = {
     "daily": "FREQ=DAILY", "weekdays": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "weekly": "FREQ=WEEKLY",
     "monthly": "FREQ=MONTHLY", "yearly": "FREQ=YEARLY",
 }
-WEEKDAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 MONTH_ENDS = ["28", "29", "30", "31"]
 
 
@@ -59,6 +59,8 @@ def _components(text):
         elif name == "END":
             if len(stack) > 1:
                 stack.pop()
+        elif name in ("EXDATE", "RDATE"):  # the two that may come on several lines, each with its own zone
+            stack[-1][1].setdefault(name, []).extend((params, part) for part in value.split(",") if part.strip())
         else:
             stack[-1][1].setdefault(name, (params, value))
     return root[2]
@@ -127,20 +129,43 @@ def _duration(value):
     return timedelta(weeks=weeks, days=days, hours=hours, minutes=minutes, seconds=seconds)
 
 
-def _repeats(rule, raw, shift):
-    """[(Kairos repeat rule, weekday or None)] for an RRULE, or [] when Kairos has no such rule.
+def _repeat(rule, raw, shift):
+    """(Kairos repeat, its details) for an RRULE, or None when Kairos has no such rule.
 
     `raw` is the first day as written in the file and `shift` the days added by converting it to local time.
     """
-    freq, codes = rule.get("FREQ"), [d for d in rule.get("BYDAY", "").split(",") if d]
-    if rule.get("INTERVAL", "1") != "1" or any(k in rule for k in ("COUNT", "BYSETPOS", "BYYEARDAY", "BYWEEKNO")):
-        return []
-    if freq == "WEEKLY" and all(code in WEEKDAYS for code in codes):
-        days = [(WEEKDAYS.index(code) + shift) % 7 for code in codes]
-        return [("weekdays", None)] if set(days) == {0, 1, 2, 3, 4} else [("weekly", day) for day in days or [None]]
+    freq, codes = rule.get("FREQ"), [d.lstrip("+") for d in rule.get("BYDAY", "").split(",") if d]
+    every, position = int(rule.get("INTERVAL") or 1), rule.get("BYSETPOS")
+    if position and len(codes) == 1 and codes[0] in WEEKDAYS and freq in ("MONTHLY", "YEARLY"):  # Outlook's way to write 2TU
+        codes, position = [position + codes[0]], None
+    if position or not 1 <= every <= 99 or any(k in rule for k in ("BYYEARDAY", "BYWEEKNO", "BYHOUR", "BYMINUTE", "BYSECOND")):
+        return None
+    details = {"every": every} if every > 1 else {}
+    if "COUNT" in rule:
+        if not 1 <= int(rule["COUNT"]) <= 999:
+            return None
+        details["count"] = int(rule["COUNT"])
+    if freq == "WEEKLY" or (freq == "DAILY" and codes and every == 1):
+        if any(code not in WEEKDAYS for code in codes) or "BYMONTH" in rule or "BYMONTHDAY" in rule:
+            return None
+        moved = [WEEKDAYS.index(code) + shift for code in codes]
+        # Which week a Sunday belongs to only matters when weeks are left out.
+        if every > 1 and (any(not 0 <= day < 7 for day in moved) or (len(codes) > 1 and "SU" in codes and rule.get("WKST", "MO") != "MO")):
+            return None
+        days = sorted({day % 7 for day in moved})
+        if days == [0, 1, 2, 3, 4] and every == 1:
+            return "weekdays", details
+        if days and days != [(raw.weekday() + shift) % 7]:
+            details["days"] = [WEEKDAYS[day] for day in days]
+        return "weekly", details
+    if freq in ("MONTHLY", "YEARLY") and codes:  # "every second Tuesday"
+        month_fits = rule.get("BYMONTH", "") == str(raw.month) if freq == "YEARLY" else "BYMONTH" not in rule
+        if shift or "BYMONTHDAY" in rule or not month_fits or not all(NTH_RE.fullmatch(code) for code in codes):
+            return None
+        return freq.lower(), {**details, "days": codes}
     same_day = rule.get("BYMONTHDAY", str(raw.day)) == str(raw.day) and rule.get("BYMONTH", str(raw.month)) == str(raw.month)
     simple = {"DAILY": "daily", "MONTHLY": "monthly", "YEARLY": "yearly"}.get(freq)
-    return [(simple, None)] if simple and not codes and same_day and (freq == "YEARLY" or "BYMONTH" not in rule) else []
+    return (simple, details) if simple and not codes and same_day and (freq == "YEARLY" or "BYMONTH" not in rule) else None
 
 
 def _describe(props, start, last_day):
@@ -153,9 +178,9 @@ def _describe(props, start, last_day):
 
 
 def _read_event(props, zones, today, changed=()):
-    """Task fields for one VEVENT (several when it repeats on several weekdays), and whether its repeat was dropped.
+    """Task fields for one VEVENT in a list, empty when it is over, and whether its repeat was dropped.
 
-    `changed` holds the days on which this series was moved or cancelled: it never starts on one of them.
+    `changed` holds the days on which this series was moved or cancelled: it skips them.
     """
     start = _moment(props["DTSTART"], zones)
     all_day = not isinstance(start, datetime)
@@ -169,6 +194,7 @@ def _read_event(props, zones, today, changed=()):
     fields = {
         "content": " ".join(_unescape(props.get("SUMMARY", ({}, ""))[1]).split())[:200] or "Untitled event",
         "description": _describe(props, first, last_day), "all_day": all_day,
+        "kind": "task" if props.get("X-KAIROS-KIND", ({}, ""))[1].strip().upper() == "TASK" else "event",
     }
     if not all_day:
         if end <= start:
@@ -184,21 +210,26 @@ def _read_event(props, zones, today, changed=()):
     if rule.get("BYSETPOS") == "-1" and month_days == MONTH_ENDS[:len(month_days)] and rule.get("FREQ") == "MONTHLY":  # see write_events
         repeat_day = int(month_days[-1])
         del rule["BYSETPOS"], rule["BYMONTHDAY"]
-    repeats = _repeats(rule, raw, (first - raw).days) if rule else []
-    # shortcut: skipped dates (EXDATE) and end dates (UNTIL) of a series are ignored, because a repeating
-    # Kairos task has neither. Give Task both first if they matter.
-    tasks = []
-    for repeat, weekday in repeats:
-        due = first if weekday is None else first + timedelta(days=(weekday - first.weekday()) % 7)
-        if repeat in ("daily", "weekdays", "weekly") and due < today:
-            due += timedelta(days=(today - due).days // 7 * 7)  # whole weeks at once: a series can be decades old
-        while due < today or due in changed:
-            due = next_occurrence(repeat, due, repeat_day)
-        tasks.append({**fields, "date": due.isoformat(), "recurrence": repeat,
-                      "repeat_day": repeat_day if repeat in ("monthly", "yearly") else None})
-    if not repeats and last_day >= today and first not in changed:
-        tasks.append({**fields, "date": max(first, today).isoformat(), "recurrence": "", "repeat_day": None})
-    return tasks, bool(rule and not repeats)
+    repeat = _repeat(rule, raw, (first - raw).days) if rule else None
+    if repeat:
+        recurrence, details = repeat
+        if "UNTIL" in rule:
+            until = _moment(({}, rule["UNTIL"]), zones)
+            details["until"] = (until.date() if isinstance(until, datetime) else until).isoformat()
+        gone = {_moment(prop, zones) for prop in props.get("EXDATE", [])}
+        details["skip"] = sorted({(day.date() if isinstance(day, datetime) else day).isoformat() for day in gone | set(changed)})
+        due = first
+        if recurrence in ("daily", "weekdays", "weekly") and "count" not in details and due < today:
+            step = details.get("every", 1) * (1 if recurrence == "daily" else 7)
+            due += timedelta(days=(today - due).days // step * step)  # a series can be decades old
+        coming = advance(recurrence, details, due, today - timedelta(days=1), repeat_day)
+        if not coming:
+            return [], False
+        return [{**fields, "date": coming[0].isoformat(), "recurrence": recurrence, "repeat": coming[1],
+                 "repeat_day": repeat_day if recurrence in ("monthly", "yearly") else None}], False
+    if last_day >= today and first not in changed:
+        return [{**fields, "date": max(first, today).isoformat(), "recurrence": "", "repeat_day": None}], bool(rule)
+    return [], bool(rule)
 
 
 def read_events(text, today):
@@ -207,7 +238,8 @@ def read_events(text, today):
     if not calendars:
         raise CalendarError("This is not a calendar (.ics) file.")
     blocks = [block for calendar in calendars for block in calendar[2]]
-    events = [props for name, props, _ in blocks if name == "VEVENT"]
+    events = [props for name, props, _ in blocks
+              if name == "VEVENT" and props.get("X-KAIROS-KIND", ({}, ""))[1] != "SESSION"]  # part of a task that is in the file too
     if len(events) > MAX_EVENTS:
         raise CalendarError(f"This file has more than {MAX_EVENTS} events. Export a shorter period and try again.")
     tasks, counts = [], {"past": 0, "once": 0, "missed": 0, "moved": 0, "unreadable": 0}
@@ -223,6 +255,7 @@ def read_events(text, today):
             except (ValueError, KeyError, OverflowError, OSError):
                 continue
             changed.setdefault(props.get("UID", ({}, ""))[1], set()).add(day.date() if isinstance(day, datetime) else day)
+            counts["moved"] += "RANGE" in props["RECURRENCE-ID"][0]  # "this and all later days": only this one is moved
     for props in events:
         if props.get("STATUS", ({}, ""))[1].strip().upper() == "CANCELLED":
             continue
@@ -237,10 +270,7 @@ def read_events(text, today):
             counts["once" if found else "missed"] += 1
         elif not found:
             counts["past"] += 1
-        # A repeating Kairos task has no exceptions, so a change further on cannot be followed; the user is told.
-        for task in (t for t in found if t["recurrence"]):
-            due = date.fromisoformat(task["date"])
-            counts["moved"] += sum(day > due and (task["recurrence"] != "weekly" or day.weekday() == due.weekday()) for day in days)
+        counts["moved"] += len(props.get("RDATE", [])) if found else 0  # extra days outside the rule
     return tasks, counts
 
 
@@ -264,6 +294,32 @@ def _fold(line):
     return "".join(out)
 
 
+def _repeat_lines(task):
+    """RRULE and EXDATE of a repeating task."""
+    details, repeat_day = json.loads(task.repeat_rule or "{}"), task.repeat_day or task.due_date.day
+    if task.recurrence == "weekly" and details.get("days"):
+        rule = f"FREQ=WEEKLY;BYDAY={','.join(details['days'])}"
+    elif details.get("days"):
+        month = f";BYMONTH={task.due_date.month}" if task.recurrence == "yearly" else ""
+        rule = f"FREQ={task.recurrence.upper()}{month};BYDAY={','.join(details['days'])}"
+    else:
+        rule = RULES[task.recurrence]
+        if task.recurrence == "monthly" and repeat_day > 28:  # in a shorter month: its last day
+            rule += f";BYMONTHDAY={','.join(map(str, range(28, repeat_day + 1)))};BYSETPOS=-1"
+    timed = not task.all_day and task.start_time
+    if details.get("every"):
+        rule += f";INTERVAL={details['every']}"
+    if details.get("count"):
+        rule += f";COUNT={details['count']}"
+    if details.get("until"):
+        rule += f";UNTIL={details['until'].replace('-', '')}" + ("T235959" if timed else "")
+    lines = [f"RRULE:{rule}"]
+    for day in details.get("skip", []):
+        day = day.replace("-", "")
+        lines.append(f"EXDATE:{day}T{task.start_time.replace(':', '')}00" if timed else f"EXDATE;VALUE=DATE:{day}")
+    return lines
+
+
 def write_events(tasks):
     now = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Kairos//Calendar//EN", "CALSCALE:GREGORIAN"]
@@ -277,13 +333,17 @@ def write_events(tasks):
             end = task.end_time or task.start_time
             lines += [f"DTSTART:{day}T{task.start_time.replace(':', '')}00", f"DTEND:{day}T{end.replace(':', '')}00"]
         if task.recurrence:
-            rule, repeat_day = RULES[task.recurrence], task.repeat_day or task.due_date.day
-            if task.recurrence == "monthly" and repeat_day > 28:  # in a shorter month: its last day
-                rule += f";BYMONTHDAY={','.join(map(str, range(28, repeat_day + 1)))};BYSETPOS=-1"
-            lines.append(f"RRULE:{rule}")
+            lines += _repeat_lines(task)
         if task.description:
             lines.append(f"DESCRIPTION:{_escape(task.description)}")
+        if task.kind == "task":
+            lines.append("X-KAIROS-KIND:TASK")
         lines.append("END:VEVENT")
+        for number, slot in enumerate(json.loads(task.sessions or "[]"), 2):  # later sessions, for the other calendar's eyes only
+            day = slot["date"].replace("-", "")
+            lines += ["BEGIN:VEVENT", f"UID:task-{task.id}-{number}@kairos.local", f"DTSTAMP:{now}", f"SUMMARY:{_escape(task.content)} ({number})",
+                      f"DTSTART:{day}T{slot['start'].replace(':', '')}00", f"DTEND:{day}T{slot['end'].replace(':', '')}00",
+                      "X-KAIROS-KIND:SESSION", "END:VEVENT"]
     return "\r\n".join(map(_fold, [*lines, "END:VCALENDAR", ""]))
 
 
@@ -295,15 +355,18 @@ def export_calendar():
                     headers={"Content-Disposition": 'attachment; filename="kairos-calendar.ics"'})
 
 
-def _known_by(title, due, start, description, recurrence, repeat_day):
+def _known_by(title, due, start, description, recurrence, repeat_day, rule):
     """What an event is recognised by in a later import: its title, day and start time.
 
     The day of a series, or of an event that is going on now, moves along with today, so those have a second mark.
     """
     marks = {(title, start, due)}
     if recurrence:
-        day = repeat_day or due.day
-        marks.add((title, start, recurrence, {"weekly": due.weekday(), "monthly": day, "yearly": (due.month, day)}.get(recurrence)))
+        day, days = repeat_day or due.day, json.loads(rule or "{}").get("days")
+        if recurrence == "weekly":  # Kairos used to keep one task for each weekday
+            marks |= {(title, start, recurrence, weekday) for weekday in map(WEEKDAYS.index, days or [WEEKDAYS[due.weekday()]])}
+        else:
+            marks.add((title, start, recurrence, tuple(days or ()) or {"monthly": day, "yearly": (due.month, day)}.get(recurrence)))
     if re.match(r"Until \d{4}-", description):
         marks.add((title, start, description))
     return marks
@@ -332,14 +395,14 @@ def import_calendar():
     # Importing the same file again adds nothing.
     existing = set()
     for t in Task.query.filter(Task.user_id == current_user.id, Task.due_date.isnot(None)):
-        existing |= _known_by(t.content, t.due_date, t.start_time, t.description or "", t.recurrence, t.repeat_day)
+        existing |= _known_by(t.content, t.due_date, t.start_time, t.description or "", t.recurrence, t.repeat_day, t.repeat_rule)
     added = 0
     for event in events:
         fields, error = _payload(event)
         if error:
             continue
         known_by = _known_by(fields["content"], fields["due_date"], fields["start_time"], fields["description"],
-                             fields["recurrence"], event["repeat_day"])
+                             fields["recurrence"], event["repeat_day"], fields["repeat_rule"])
         if known_by & existing:
             continue
         existing |= known_by

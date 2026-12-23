@@ -3,9 +3,10 @@ from datetime import datetime, timezone
 
 from sqlalchemy import func, or_
 
-from ..models import Note
+from ..extensions import db
+from ..models import Note, Task
 from .links import sync_note_metadata
-from .models import NoteLink, note_aliases_list
+from .models import NoteLink, NoteTag, note_aliases_list
 from .parser import mask_code_and_escapes, parse_frontmatter, parse_links
 
 
@@ -114,6 +115,44 @@ def get_backlinks_data(note):
                 break
 
     return {"linked": linked, "unlinked": unlinked}
+
+
+def related_notes(note, limit=8):
+    """Notes that share tags, link targets or the project with this one, most in common first. Linked ones are left out."""
+    mine = db.session.query(NoteLink.target_id).filter(NoteLink.source_id == note.id, NoteLink.target_id.isnot(None))
+    linked = {row[0] for row in mine} | {row[0] for row in db.session.query(NoteLink.source_id).filter(NoteLink.target_id == note.id)} | {note.id}
+    shared = {}
+
+    def count(rows, reason):
+        for note_id, name in rows:
+            if note_id not in linked:
+                shared.setdefault(note_id, {}).setdefault(reason, set()).add(name)
+
+    tags = db.session.query(NoteTag.name).filter(NoteTag.note_id == note.id)
+    count(db.session.query(NoteTag.note_id, NoteTag.name).filter(NoteTag.user_id == note.user_id, NoteTag.name.in_(tags)), "tags")
+    count(db.session.query(NoteLink.source_id, NoteLink.target_title).filter(NoteLink.user_id == note.user_id, NoteLink.target_id.in_(mine)), "links")
+    if note.project_id:
+        count(db.session.query(Note.id, Note.project_id).filter(Note.user_id == note.user_id, Note.project_id == note.project_id), "project")
+
+    def why(found):
+        parts = [f"#{name}" for name in sorted(found.get("tags", ()))[:3]]
+        if "project" in found:
+            parts.append("same project")
+        if "links" in found:
+            parts.append("both link to " + ", ".join(sorted(found["links"])[:2]))
+        return " · ".join(parts)
+
+    # Notes in the trash have no title here, so they drop out.
+    titles = dict(db.session.query(Note.id, Note.title).filter(Note.id.in_(shared), Note.deleted_at.is_(None)).tuples()) if shared else {}
+    best = sorted(titles, key=lambda i: (-sum(map(len, shared[i].values())), titles[i].lower(), i))[:limit]
+    return [{"id": i, "title": titles[i], "why": why(shared[i])} for i in best]
+
+
+def linked_tasks(note):
+    """Tasks written in this note, and tasks that point to it."""
+    tasks = Task.query.filter(Task.user_id == note.user_id, or_(Task.note_id == note.id, Task.ref_note_id == note.id))
+    return [{"id": t.id, "content": t.content, "date": t.due_date.isoformat() if t.due_date else None, "completed": t.completed,
+             "written_here": t.note_id == note.id} for t in tasks.order_by(Task.completed, Task.due_date, Task.id).limit(50)]
 
 
 def link_unlinked_mention(source_note, target_note, occurrence_index=0):

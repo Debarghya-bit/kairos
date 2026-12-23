@@ -61,7 +61,7 @@ def _habit_lines(user_id, start, last):
 def build_review(user_id, start, today):
     """Markdown for the week beginning on `start`. Tasks count in the week they were due, as in Analytics."""
     end = start + timedelta(days=6)
-    tasks = Task.query.filter(Task.user_id == user_id, Task.due_date.between(start, end)).order_by(Task.due_date, Task.id).all()
+    tasks = Task.query.filter(Task.user_id == user_id, Task.kind == "task", Task.due_date.between(start, end)).order_by(Task.due_date, Task.id).all()
     done = [t for t in tasks if t.completed]
     # Plain bullets: a dated checkbox here would become a second copy of the task.
     line = "{0.content} ({0.due_date:%a} {0.due_date.day})".format

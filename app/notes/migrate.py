@@ -138,6 +138,7 @@ def migrate_notes_schema(app):
         ("legacy_html", "ALTER TABLE note ADD COLUMN legacy_html TEXT"),
         ("migrated_md", "ALTER TABLE note ADD COLUMN migrated_md BOOLEAN NOT NULL DEFAULT 0"),
         ("deleted_at", "ALTER TABLE note ADD COLUMN deleted_at DATETIME"),
+        ("project_id", "ALTER TABLE note ADD COLUMN project_id INTEGER REFERENCES project(id) ON DELETE SET NULL"),
     ]
     missing_cols = [ddl for col_name, ddl in added if col_name not in cols]
     if missing_cols or db.session.execute(text("SELECT 1 FROM note WHERE migrated_md = 0 LIMIT 1")).first():
@@ -148,6 +149,7 @@ def migrate_notes_schema(app):
         db.session.execute(text("UPDATE note SET created_at = COALESCE(updated_at, datetime('now')) WHERE created_at IS NULL"))
         db.session.commit()
 
+    db.session.execute(text("CREATE INDEX IF NOT EXISTS ix_note_project_id ON note (project_id)"))
     ensure_fts_table()
     purge_trash()
 

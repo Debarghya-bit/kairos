@@ -4,13 +4,16 @@ from sqlalchemy import text
 from sqlalchemy.orm import defer
 
 from ..extensions import db
-from ..models import Note
-from .models import NoteTag, ensure_fts_table, folder_paths
+from ..models import Note, Project
+from .models import NoteLink, NoteTag, ensure_fts_table, folder_paths
 
-TOKEN_RE = re.compile(r'((?:-|tag:|path:)?"[^"]*"|\S+)', re.I)
+TOKEN_RE = re.compile(r'((?:-|tag:|path:|project:|title:)?"[^"]*"|\S+)', re.I)
 
 
 def _parse_search_query(raw_q):
+    projects = []
+    titles = []
+    states = []
     tags = []
     paths = []
     excludes = []
@@ -25,6 +28,14 @@ def _parse_search_query(raw_q):
             p = tok[5:].strip("\"'").strip("/").lower()
             if p:
                 paths.append(p)
+        elif tok.lower().startswith("project:") and len(tok) > 8:
+            if p := tok[8:].strip("\"'").strip():
+                projects.append(p)
+        elif tok.lower().startswith("title:") and len(tok) > 6:
+            if t := tok[6:].strip("\"'").strip():
+                titles.append(t)
+        elif tok.lower() in ("is:orphan", "is:broken"):
+            states.append(tok[3:].lower())
         elif tok.startswith("-") and len(tok) > 1:
             term = tok[1:].strip('"')
             if term:
@@ -37,7 +48,7 @@ def _parse_search_query(raw_q):
             cleaned = tok.strip()
             if cleaned:
                 positives.append(("term", cleaned))
-    return tags, paths, positives, excludes
+    return tags, paths, projects, titles, states, positives, excludes
 
 
 def _fts_quote(val):
@@ -105,7 +116,7 @@ def _make_snippet(note, positives):
 
 def search_notes(user_id, raw_q="", folder_id=None, tag=None, sort="modified"):
     ensure_fts_table()
-    q_tags, q_paths, positives, excludes = _parse_search_query(raw_q)
+    q_tags, q_paths, q_projects, q_titles, states, positives, excludes = _parse_search_query(raw_q)
     if tag:
         q_tags.append(tag.lstrip("#").strip().lower())
 
@@ -160,6 +171,19 @@ def search_notes(user_id, raw_q="", folder_id=None, tag=None, sort="modified"):
             .filter(NoteTag.user_id == user_id, (NoteTag.name == t) | NoteTag.name.startswith(f"{t}/", autoescape=True))
         )
         query = query.filter(Note.id.in_(sub))
+
+    for title in q_titles:
+        query = query.filter(Note.title.icontains(title, autoescape=True))
+    for title in q_projects:
+        query = query.filter(Note.project_id.in_(
+            db.session.query(Project.id).filter(Project.user_id == user_id, Project.title.icontains(title, autoescape=True))))
+
+    links = NoteLink.query.filter(NoteLink.user_id == user_id)
+    if "broken" in states:  # links to a note that does not exist
+        query = query.filter(Note.id.in_(links.filter(NoteLink.target_id.is_(None)).with_entities(NoteLink.source_id)))
+    if "orphan" in states:  # nothing links to it, and it links to no other note
+        real = links.filter(NoteLink.target_id.isnot(None), NoteLink.target_id != NoteLink.source_id)
+        query = query.filter(Note.id.notin_(real.with_entities(NoteLink.source_id)), Note.id.notin_(real.with_entities(NoteLink.target_id)))
 
     notes = query.all()
     if excludes:

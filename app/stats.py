@@ -4,9 +4,9 @@ from datetime import date, timedelta
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 
-from .extensions import db, json_body
+from .extensions import db
 from .habits import streaks
-from .models import FocusDay, Task
+from .models import Task
 
 bp = Blueprint("stats", __name__, url_prefix="/api/stats")
 PRIORITIES = ("High", "Medium", "Low")
@@ -48,27 +48,6 @@ def _resolve_range(anchor, raw_range):
         span = int(raw_range)
         return anchor - timedelta(days=span - 1), anchor
     return None, None
-
-
-@bp.route("/focus", methods=["POST"])
-@login_required
-def log_focus():
-    """Add finished Pomodoro focus minutes to a day."""
-    body = json_body()
-    minutes = body.get("minutes")
-    try:
-        day = date.fromisoformat(str(body.get("date")))
-    except ValueError:
-        return jsonify({"error": "Date must use YYYY-MM-DD."}), 400
-    if type(minutes) is not int or not 1 <= minutes <= 24 * 60:
-        return jsonify({"error": "Minutes must be 1 to 1440."}), 400
-    row = FocusDay.query.filter_by(user_id=current_user.id, day=day).first()
-    if row is None:
-        row = FocusDay(user_id=current_user.id, day=day, minutes=0)
-        db.session.add(row)
-    row.minutes = min(24 * 60, row.minutes + minutes)
-    db.session.commit()
-    return jsonify({"minutes": row.minutes})
 
 
 @bp.route("")
@@ -131,6 +110,9 @@ def stats():
         todo_count = 0
         day_hours = 0.0
         for t in day_items:
+            day_hours += _duration_hours(t)
+            if t.kind == "event":  # a commitment takes time but is not work to finish
+                continue
             p = t.priority if t.priority in priority_stats else "Medium"
             priority_stats[p]["total"] += 1
             if t.completed:
@@ -139,7 +121,6 @@ def stats():
             else:
                 todo_count += 1
                 priority_stats[p]["pending"] += 1
-            day_hours += _duration_hours(t)
             peak_hours[_time_bucket(t)] += 1
 
         day_total = done_count + todo_count
@@ -158,8 +139,9 @@ def stats():
     for offset in range(84):
         day = heatmap_start + timedelta(days=offset)
         day_items = by_day.get(day, [])
-        d_done = sum(1 for t in day_items if t.completed)
-        d_total = len(day_items)
+        d_tasks = [t for t in day_items if t.kind == "task"]
+        d_done = sum(1 for t in d_tasks if t.completed)
+        d_total = len(d_tasks)
         d_hours = round(sum(_duration_hours(t) for t in day_items), 1)
         heatmap.append(
             {
@@ -174,7 +156,7 @@ def stats():
 
     # Streaks count every finished day, not only the 12 weeks of the heatmap.
     done_days = db.session.query(Task.due_date).filter(
-        Task.user_id == current_user.id, Task.completed.is_(True), Task.due_date <= anchor, Task.priority.in_(selected_priorities),
+        Task.user_id == current_user.id, Task.completed.is_(True), Task.kind == "task", Task.due_date <= anchor, Task.priority.in_(selected_priorities),
     ).distinct()
     current_streak, best_streak = streaks([day for (day,) in done_days], anchor)
 

@@ -4,12 +4,13 @@ from datetime import date, timedelta
 
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
-from sqlalchemy import case
+from sqlalchemy import and_, case, or_
 
 from .extensions import db, json_body
-from .models import Note, Task
+from .models import Note, Project, Task
 from .note_tasks import detach_note_line, set_note_checkbox, update_note_line
-from .quickadd import RECURRENCES, next_occurrence, parse_quick
+from .quickadd import RECURRENCES, parse_quick
+from .recurrence import advance, clean_rule, series
 
 bp = Blueprint("tasks", __name__, url_prefix="/api/tasks")
 PRIORITIES = {"High", "Medium", "Low"}
@@ -18,6 +19,9 @@ TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 MAX_REMINDERS = 5
 MAX_REMINDER_MINUTES = 28 * 24 * 60
 MAX_SUBTASKS = 30
+MAX_SESSIONS = 20
+MAX_ESTIMATE = 100 * 60
+PRIORITY_ORDER = {"High": 1, "Medium": 2, "Low": 3}
 
 
 def _parse_subtasks(raw):
@@ -42,6 +46,50 @@ def _parse_reminders(raw):
             raise ValueError("Notification times must be 0–40320 minutes before the task.")
         offsets.add(value)
     return json.dumps(sorted(offsets))
+
+
+def _parse_day(data, key, existing):
+    """An optional date; without the key, what the task has."""
+    if key not in data:
+        return getattr(existing, key, None)
+    try:
+        return date.fromisoformat(data[key]) if data[key] else None
+    except (TypeError, ValueError):
+        raise ValueError(f"{key.capitalize()} must use YYYY-MM-DD.") from None
+
+
+def _parse_sessions(raw):
+    if not isinstance(raw, list) or len(raw) > MAX_SESSIONS:
+        raise ValueError(f"Split a task into at most {MAX_SESSIONS} more sessions.")
+    sessions = []
+    for item in raw:
+        try:
+            day = date.fromisoformat(item["date"]).isoformat()
+            (begin, start), (finish, end) = _parse_time(item["start"]), _parse_time(item["end"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError("Each session needs a date, a start and an end.") from None
+        if begin is None or finish is None or finish <= begin:
+            raise ValueError("A session must end after it starts.")
+        sessions.append({"date": day, "start": start, "end": end})
+    return json.dumps(sorted(sessions, key=lambda s: (s["date"], s["start"])))
+
+
+def _links(data, task=None):
+    """The project, note and earlier task a task points at, or an error. Each must belong to the same account."""
+    found = {}
+    for key, model, name in (("project_id", Project, "Project"), ("ref_note_id", Note, "Note"), ("after_id", Task, "Task")):
+        if key not in data:
+            continue
+        value = data[key]
+        if value is not None and (type(value) is not int or not model.query.filter_by(id=value, user_id=current_user.id).first()):
+            return None, f"{name} not found."
+        found[key] = value
+    waits_for = found.get("after_id")
+    while waits_for and task:
+        if waits_for == task.id:
+            return None, "These tasks would wait for each other."
+        waits_for = db.session.get(Task, waits_for).after_id
+    return found, None
 
 
 def _task(task_id):
@@ -136,6 +184,28 @@ def _payload(data, existing=None):
     else:
         subtasks = existing.subtasks if partial else "[]"
 
+    kind = data.get("kind", existing.kind if partial else "task") or "task"
+    if kind not in ("task", "event"):
+        return None, "Kind must be task or event."
+    pinned = data.get("pinned", existing.pinned if partial else False)
+    if not isinstance(pinned, bool):
+        return None, "Pinned must be true or false."
+    estimate = data.get("estimate", existing.estimate if partial else None)
+    if estimate is not None and (type(estimate) is not int or not 1 <= estimate <= MAX_ESTIMATE):
+        return None, "The estimate must be 1 minute to 100 hours."
+    if "repeat" in data:
+        rule = data["repeat"]
+    else:  # another repeat needs other days, so the old rule goes with the old repeat
+        rule = json.loads(existing.repeat_rule or "{}") if partial and recurrence == existing.recurrence else {}
+    try:
+        deadline, earliest = _parse_day(data, "deadline", existing), _parse_day(data, "earliest", existing)
+        rule = json.dumps(clean_rule(recurrence, rule))
+        sessions = _parse_sessions(data["sessions"]) if "sessions" in data else (existing.sessions if partial else "[]")
+    except ValueError as exc:
+        return None, str(exc)
+    if deadline and earliest and earliest > deadline:
+        return None, "The earliest start is after the deadline."
+
     # Time & all-day resolution
     if "all_day" in data and not isinstance(data["all_day"], bool):
         return None, "all_day must be true or false."
@@ -190,6 +260,13 @@ def _payload(data, existing=None):
         "reminders": reminders,
         "recurrence": recurrence,
         "subtasks": subtasks,
+        "kind": kind,
+        "pinned": pinned,
+        "estimate": estimate,
+        "deadline": deadline,
+        "earliest": earliest,
+        "repeat_rule": rule,
+        "sessions": "[]" if all_day else sessions,
     }, None
 
 
@@ -210,7 +287,48 @@ def _serialize(task):
         "repeat_day": task.repeat_day,
         "subtasks": json.loads(task.subtasks or "[]"),
         "note_id": task.note_id,
+        "kind": task.kind,
+        "pinned": bool(task.pinned),
+        "estimate": task.estimate,
+        "deadline": task.deadline.isoformat() if task.deadline else None,
+        "earliest": task.earliest.isoformat() if task.earliest else None,
+        "project_id": task.project_id,
+        "after_id": task.after_id,
+        "ref_note_id": task.ref_note_id,
+        "repeat": json.loads(task.repeat_rule or "{}"),
+        "sessions": json.loads(task.sessions or "[]"),
+        "created_at": task.created_at.isoformat() + "Z" if task.created_at else None,
+        "completed_at": task.completed_at.isoformat() + "Z" if task.completed_at else None,
     }
+
+
+def agenda(user_id, start, end):
+    """All that falls between two days, as JSON: also the coming days of repeating tasks ("occurrence") and the later
+    sessions of split ones ("session"). Those are shown, not stored: they carry the id of the one task they belong to, and
+    what it says itself about its day in `base`.
+    """
+    rows = Task.query.filter(
+        Task.user_id == user_id,
+        or_(Task.due_date.between(start, end), Task.sessions != "[]",
+            and_(Task.recurrence != "", Task.completed.is_(False), Task.due_date <= end)),
+    )
+    items, first, last = [], start.isoformat(), end.isoformat()
+    for task in rows:
+        base = _serialize(task)
+        own = {"base": {key: base[key] for key in ("date", "start_time", "end_time", "deadline", "sessions")}}
+        if base["date"] and first <= base["date"] <= last:
+            items.append(base)
+        if task.recurrence and not task.completed and task.due_date:
+            for number, due in series(task.recurrence, base["repeat"], task.due_date, task.repeat_day):
+                if due > end:
+                    break
+                if number and due >= start:
+                    items.append({**base, "date": due.isoformat(), "deadline": None, "sessions": [], "occurrence": True, **own})
+        for number, slot in enumerate(base["sessions"], 2):
+            if first <= slot["date"] <= last:
+                items.append({**base, "date": slot["date"], "start_time": slot["start"], "end_time": slot["end"], "session": number, **own})
+    items.sort(key=lambda t: (t["date"], not t["all_day"], t["start_time"] or "", PRIORITY_ORDER[t["priority"]], -t["id"]))
+    return items
 
 
 @bp.route("", methods=["GET", "POST"])
@@ -236,6 +354,10 @@ def collection():
                 end_d = date.fromisoformat(raw_end)
             except ValueError:
                 return jsonify({"error": "Start and end must use YYYY-MM-DD."}), 400
+            if request.args.get("expand"):
+                if (end_d - start_d).days > 400:
+                    return jsonify({"error": "Ask for at most 400 days."}), 400
+                return jsonify(agenda(current_user.id, start_d, end_d))
             query = query.filter(Task.due_date.between(start_d, end_d))
 
         prio_order = case((Task.priority == "High", 1), (Task.priority == "Medium", 2), else_=3)
@@ -249,21 +371,36 @@ def collection():
         ).all()
         return jsonify([_serialize(task) for task in tasks])
 
-    data, error = _payload(json_body())
-    if error:
-        return jsonify({"error": error}), 400
-    task = Task(**data, user_id=current_user.id)
+    body = json_body()
+    data, error = _payload(body)
+    links, link_error = _links(body)
+    if error or link_error:
+        return jsonify({"error": error or link_error}), 400
+    task = Task(**data, **links, user_id=current_user.id)
     db.session.add(task)
     db.session.commit()
     return jsonify(_serialize(task)), 201
 
 
-@bp.route("/<int:task_id>", methods=["PATCH", "DELETE"])
+@bp.route("/options")
+@login_required
+def options():
+    """What a task or a focus session can be linked to: names only."""
+    mine = {"user_id": current_user.id}
+    open_tasks = db.session.query(Task.id, Task.content).filter_by(**mine, completed=False, kind="task").order_by(Task.due_date, Task.id)
+    projects = db.session.query(Project.id, Project.title).filter_by(**mine).filter(Project.status != "done").order_by(Project.title)
+    notes = db.session.query(Note.id, Note.title).filter_by(**mine).filter(Note.deleted_at.is_(None)).order_by(Note.updated_at.desc())
+    return jsonify({name: [{"id": row[0], "title": row[1]} for row in rows] for name, rows in (("tasks", open_tasks), ("projects", projects), ("notes", notes))})
+
+
+@bp.route("/<int:task_id>", methods=["GET", "PATCH", "DELETE"])
 @login_required
 def detail(task_id):
     task = _task(task_id)
     if not task:
         return jsonify({"error": "Task not found."}), 404
+    if request.method == "GET":
+        return jsonify(_serialize(task))
     note = _note_of(task)
     if request.method == "DELETE":
         _delete(task, note)
@@ -275,8 +412,13 @@ def detail(task_id):
 
     editable_keys = (
         "content", "priority", "date", "start_time", "end_time", "all_day", "description", "color",
-        "reminders", "recurrence", "subtasks",
+        "reminders", "recurrence", "subtasks", "kind", "pinned", "estimate", "deadline", "earliest", "repeat", "sessions",
     )
+    links, error = _links(body, task)
+    if error:
+        return jsonify({"error": error}), 400
+    for key, value in links.items():
+        setattr(task, key, value)
     if any(key in body for key in editable_keys):
         data, error = _payload(body, existing=task)
         if error:
@@ -298,23 +440,95 @@ def detail(task_id):
     return jsonify(_serialize(task))
 
 
+def last_day(task):
+    """The day of a task's last session: until then a split task is not late."""
+    return max([task.due_date, *(date.fromisoformat(s["date"]) for s in json.loads(task.sessions or "[]"))])
+
+
 def spawn_next(task, after=None):
     """Completing a repeating task schedules the next one (later than `after`, if given); the series moves to the copy."""
     subtasks = [{**item, "done": False} for item in json.loads(task.subtasks or "[]")]
     day = task.repeat_day or task.due_date.day
-    due = next_occurrence(task.recurrence, task.due_date, day)
-    while after and due <= after:
-        due = next_occurrence(task.recurrence, due, day)
-    db.session.add(Task(
-        content=task.content, due_date=due,
-        repeat_day=day if task.recurrence in ("monthly", "yearly") else None,
-        start_time=task.start_time, end_time=task.end_time, all_day=task.all_day,
-        description=task.description, color=task.color, priority=task.priority,
-        reminders=task.reminders, recurrence=task.recurrence, subtasks=json.dumps(subtasks),
-        user_id=task.user_id,
-    ))
+    coming = advance(task.recurrence, json.loads(task.repeat_rule or "{}"), task.due_date, max(after or task.due_date, task.due_date), day)
+    if coming:
+        due, rule = coming
+        db.session.add(Task(
+            content=task.content, due_date=due,
+            repeat_day=day if task.recurrence in ("monthly", "yearly") else None,
+            start_time=task.start_time, end_time=task.end_time, all_day=task.all_day,
+            description=task.description, color=task.color, priority=task.priority,
+            reminders=task.reminders, recurrence=task.recurrence, subtasks=json.dumps(subtasks),
+            repeat_rule=json.dumps(rule), kind=task.kind, pinned=task.pinned, estimate=task.estimate,
+            deadline=task.deadline + (due - task.due_date) if task.deadline else None,
+            project_id=task.project_id, ref_note_id=task.ref_note_id, user_id=task.user_id,
+        ))
     # Un-ticking this one later must not create a second copy.
-    task.recurrence = ""
+    task.recurrence, task.repeat_rule = "", "{}"
+
+
+def set_slot(task, slot):
+    """Move a task to {date, start_time, end_time, sessions} (no start: all day). Its deadline stays as it is."""
+    note, old_due = _note_of(task), task.due_date
+    task.due_date = date.fromisoformat(slot["date"])
+    task.start_time, task.end_time, task.all_day = slot["start_time"], slot["end_time"], slot["start_time"] is None
+    task.sessions = json.dumps(slot.get("sessions") or [])
+    if task.due_date != old_due:
+        task.repeat_day = None
+        if note:
+            update_note_line(note, task.content, old_due, task.priority, task)
+
+
+@bp.route("/<int:task_id>/occurrence", methods=["POST"])
+@login_required
+def occurrence(task_id):
+    """Skip one day of a repeating task, or with `move` give that day a time and date of its own."""
+    task = _task(task_id)
+    if not task:
+        return jsonify({"error": "Task not found."}), 404
+    body = json_body()
+    rule = json.loads(task.repeat_rule or "{}")
+    try:
+        day = date.fromisoformat(str(body.get("date")))
+    except ValueError:
+        return jsonify({"error": "Date must use YYYY-MM-DD."}), 400
+    if not task.recurrence or not task.due_date or day < task.due_date or not any(
+            due == day for _, due in _until(series(task.recurrence, rule, task.due_date, task.repeat_day), day)):
+        return jsonify({"error": "The task does not repeat on that day."}), 400
+
+    copy = None
+    if "move" in body:
+        moved = body["move"] if isinstance(body["move"], dict) else {}
+        slot = {key: moved[key] for key in ("date", "start_time", "end_time", "all_day") if key in moved}
+        fields, error = _payload({**_serialize(task), "sessions": [], "recurrence": "", "repeat": {}, "deadline": None, "earliest": None, **slot})
+        if error:
+            return jsonify({"error": error}), 400
+        copy = Task(**fields, project_id=task.project_id, ref_note_id=task.ref_note_id, user_id=task.user_id)
+        db.session.add(copy)
+
+    if day == task.due_date:  # the task itself stands on this day: the series goes on from the next one
+        coming = advance(task.recurrence, rule, day, day, task.repeat_day)
+        if not coming:
+            db.session.rollback()
+            return jsonify({"error": "This is the last time it repeats. Delete the task instead."}), 400
+        repeat_day = task.repeat_day or (day.day if task.recurrence in ("monthly", "yearly") else None)
+        set_slot(task, {**_serialize(task), "date": coming[0].isoformat(), "sessions": []})
+        task.repeat_day, rule = repeat_day, coming[1]
+    else:
+        rule["skip"] = [*rule.get("skip", []), day.isoformat()]
+    try:
+        task.repeat_rule = json.dumps(clean_rule(task.recurrence, rule))
+    except ValueError as exc:
+        db.session.rollback()
+        return jsonify({"error": str(exc)}), 400
+    db.session.commit()
+    return jsonify({"task": _serialize(task), "moved": _serialize(copy) if copy else None})
+
+
+def _until(days, last):
+    for number, due in days:
+        if due > last:
+            return
+        yield number, due
 
 
 def _client_today():
@@ -329,9 +543,9 @@ def _client_today():
 def overdue():
     """List unfinished tasks from before today, or move some of them to a date (null drops them)."""
     today = _client_today()
-    late = Task.query.filter(Task.user_id == current_user.id, Task.completed.is_(False), Task.due_date < today)
+    late = Task.query.filter(Task.user_id == current_user.id, Task.completed.is_(False), Task.kind == "task", Task.due_date < today)
     if request.method == "GET":
-        return jsonify([_serialize(task) for task in late.order_by(Task.due_date, Task.id)])
+        return jsonify([_serialize(task) for task in late.order_by(Task.due_date, Task.id) if last_day(task) < today])
     body = json_body()
     ids = body.get("ids")
     if not isinstance(ids, list) or not ids or any(type(i) is not int for i in ids):
@@ -342,14 +556,14 @@ def overdue():
         return jsonify({"error": "Date must use YYYY-MM-DD."}), 400
     if target and target < today:
         return jsonify({"error": "Choose today or a later date."}), 400
-    tasks = late.filter(Task.id.in_(ids)).all()
+    tasks = [task for task in late.filter(Task.id.in_(ids)) if last_day(task) < today]
     for task in tasks:
         note = _note_of(task)
         if task.recurrence:
             # Only this one moves or goes; the series carries on from its own schedule.
             spawn_next(task, after=target or today - timedelta(days=1))
         if target:
-            old_due, task.due_date = task.due_date, target
+            old_due, task.due_date, task.sessions = task.due_date, target, "[]"
             if note:
                 update_note_line(note, task.content, old_due, task.priority, task)
         else:
@@ -385,9 +599,10 @@ def quick_add():
         "reminders": [] if parsed["start_time"] is None else [10],
     }
     payload, error = _payload(data)
-    if error:
-        return jsonify({"error": error}), 400
-    task = Task(**payload, user_id=current_user.id)
+    links, link_error = _links({"project_id": body.get("project_id")})
+    if error or link_error:
+        return jsonify({"error": error or link_error}), 400
+    task = Task(**payload, **links, user_id=current_user.id)
     db.session.add(task)
     db.session.commit()
     return jsonify(_serialize(task)), 201

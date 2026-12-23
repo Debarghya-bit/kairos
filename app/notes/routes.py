@@ -4,8 +4,8 @@ from flask import Blueprint, jsonify, make_response, request
 from flask_login import current_user, login_required
 
 from ..extensions import db, json_body
-from ..models import Note
-from .backlinks import get_backlinks_data, link_unlinked_mention
+from ..models import Note, Project
+from .backlinks import get_backlinks_data, link_unlinked_mention, linked_tasks, related_notes
 from .extra_routes import register_extra_routes
 from .folders import register_folder_routes
 from .links import (
@@ -59,11 +59,19 @@ def _title_error(title):
     return None
 
 
+def _project_error(value):
+    """None when `value` is one of the user's projects, or no project."""
+    if value is None or (type(value) is int and Project.query.filter_by(id=value, user_id=current_user.id).first()):
+        return None
+    return jsonify({"error": "Project not found."}), 404
+
+
 def _serialize_summary(note, tags=None, snippet=None):
     return {
         "id": note.id,
         "title": note.title,
         "folder_id": note.folder_id,
+        "project_id": note.project_id,
         "pinned": bool(note.pinned),
         "created_at": _iso(note.created_at),
         "updated_at": _iso(note.updated_at),
@@ -120,6 +128,9 @@ def notes_collection():
         if not Folder.query.filter_by(id=folder_id, user_id=current_user.id).first():
             return jsonify({"error": "Folder not found."}), 404
 
+    if error := _project_error(data.get("project_id")):
+        return error
+
     # Same rules as a rename: trimmed, at most 100 characters.
     title = _clean_title(data.get("title"))
     if error := _title_error(title):
@@ -130,6 +141,7 @@ def notes_collection():
         title=title,
         content=content,
         folder_id=folder_id,
+        project_id=data.get("project_id"),
         pinned=bool(data.get("pinned", False)),
         created_at=now,
         updated_at=now,
@@ -191,6 +203,12 @@ def note_detail(note_id):
                 return jsonify({"error": "Folder not found."}), 404
             note.folder_id = fid
 
+    if "project_id" in data:
+        if error := _project_error(data["project_id"]):
+            db.session.rollback()
+            return error
+        note.project_id = data["project_id"]
+
     if "pinned" in data:
         note.pinned = bool(data.get("pinned"))
 
@@ -218,6 +236,15 @@ def note_detail(note_id):
     resp = make_response(jsonify(payload))
     resp.headers["ETag"] = f'"{_iso(note.updated_at)}"'
     return resp
+
+
+@bp.route("/notes/<int:note_id>/related")
+@login_required
+def note_related(note_id):
+    note = _owned_note(note_id)
+    if not note:
+        return jsonify({"error": "Note not found."}), 404
+    return jsonify({"related": related_notes(note), "tasks": linked_tasks(note)})
 
 
 @bp.route("/notes/<int:note_id>/backlinks")
