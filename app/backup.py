@@ -19,7 +19,7 @@ from .notes.models import Folder, NoteLink, NoteTag
 bp = Blueprint("backup", __name__, url_prefix="/api/backup")
 VERSION = 1
 MIN_PASSWORD = 8
-MAX_BACKUP_BYTES = 30 * 1024 * 1024
+MAX_BACKUP_BYTES = 250 * 1024 * 1024
 AUTO_COPIES = 7
 AUTO_RETRY_SECONDS = 15 * 60
 
@@ -72,7 +72,7 @@ def encrypt(payload, password):
         try:
             conn.execute(_pragma_key_sql(password))
             conn.execute("CREATE TABLE backup (data TEXT NOT NULL)")
-            conn.execute("INSERT INTO backup VALUES (?)", (json.dumps(payload),))
+            conn.execute("INSERT INTO backup VALUES (?)", (json.dumps(payload, ensure_ascii=False),))
             conn.commit()
         finally:
             conn.close()
@@ -211,11 +211,11 @@ def restore(user, data):
     refresh_incoming_targets(uid)
 
     for raw in habits:
-        habit = Habit(user_id=uid, name=str(raw["name"]).strip()[:60], created_at=_parse_day(raw.get("created_at")))
+        habit = Habit(user_id=uid, name=str(raw["name"]).strip()[:60], created_at=_parse_day(raw.get("created_at")) or date.today())
         db.session.add(habit)
         db.session.flush()
-        for day in {d for d in raw.get("days") or [] if isinstance(d, str)}:
-            db.session.add(HabitLog(habit_id=habit.id, day=_parse_day(day)))
+        for day in {_parse_day(d) for d in raw.get("days") or []} - {None}:
+            db.session.add(HabitLog(habit_id=habit.id, day=day))
 
     for day, raw in cycle_days:
         db.session.add(CycleDay(user_id=uid, day=day, flow=raw.get("flow", ""), mood=raw.get("mood", ""),
@@ -237,7 +237,7 @@ def _parse_day(value):
     try:
         return date.fromisoformat(str(value))
     except ValueError:
-        return date.today()
+        return None
 
 
 def _password(value):

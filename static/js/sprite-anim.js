@@ -96,37 +96,16 @@ export async function playSprite(key, target, host, { text = false } = {}) {
     sprite.style.height = `${entry.fh * scale}px`;
     sprite.style.color = getComputedStyle(target).color;
     const isMask = entry.kind === 'mask';
-    const setImage = value => {
-      if (isMask) {
-        sprite.style.webkitMaskImage = value;
-        sprite.style.maskImage = value;
-      } else {
-        sprite.style.backgroundImage = value;
-      }
+    const setStyle = (part, value) => {
+      for (const name of isMask ? [`webkitMask${part}`, `mask${part}`] : [`background${part}`]) sprite.style[name] = value;
     };
-    const setSize = value => {
-      if (isMask) {
-        sprite.style.webkitMaskSize = value;
-        sprite.style.maskSize = value;
-      } else {
-        sprite.style.backgroundSize = value;
-      }
-    };
-    const setPos = value => {
-      if (isMask) {
-        sprite.style.webkitMaskPosition = value;
-        sprite.style.maskPosition = value;
-      } else {
-        sprite.style.backgroundPosition = value;
-      }
-    };
-    setImage(`url("${url}")`);
-    setSize(`${sheetW}px ${sheetH}px`);
+    setStyle('Image', `url("${url}")`);
+    setStyle('Size', `${sheetW}px ${sheetH}px`);
 
     const showFrame = i => {
       const col = i % entry.cols;
       const row = Math.floor(i / entry.cols);
-      setPos(`${-col * entry.fw * scale}px ${-row * entry.fh * scale}px`);
+      setStyle('Position', `${-col * entry.fw * scale}px ${-row * entry.fh * scale}px`);
     };
     showFrame(0);
     sprite.classList.add('is-playing');

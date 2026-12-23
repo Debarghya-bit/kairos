@@ -31,14 +31,4 @@ export function createSearchController({ inputEl, clearBtn, onResults }) {
     runSearch('');
     inputEl.focus();
   });
-
-  return {
-    getQuery: () => inputEl.value.trim(),
-    setQuery: q => {
-      inputEl.value = q;
-      runSearch(q);
-    },
-    nextToken: () => ++requestToken,
-    isCurrentToken: t => t === requestToken,
-  };
 }

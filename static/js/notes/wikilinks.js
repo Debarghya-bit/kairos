@@ -1,9 +1,10 @@
 import { escapeHtml } from '../text.js';
 import { resolveNoteCached } from './editor_helpers.js';
-import { extractHeadings } from './markdown.js';
+import { extractHeadings, TAG_CHARS } from './markdown.js';
 import { applyEdit, caretPosition } from './text_edit.js';
 
 const MAX_ITEMS = 12;
+const TYPED_TAG = new RegExp(`(?:^|\\s)#([${TAG_CHARS}]+)$`, 'u');
 
 /** What the text before the caret is asking for: a note, a heading of a note, or a tag. */
 export function findTrigger(before) {
@@ -17,9 +18,12 @@ export function findTrigger(before) {
         : { kind: 'heading', start: at, target: typed.slice(0, hash).trim(), query: typed.slice(hash + 1).trim().toLowerCase() };
     }
   }
-  const tag = before.match(/(?:^|\s)#([A-Za-z0-9_/-]+)$/);
+  const tag = before.match(TYPED_TAG);
   return tag ? { kind: 'tag', start: before.length - tag[1].length - 1, query: tag[1].toLowerCase() } : null;
 }
+
+/** How much text after the caret still belongs to the link it is in. */
+export const linkRest = after => after.match(/^[^[\]\n]*\]\]/)?.[0].length || 0;
 
 /** Suggestions while typing [[note]], [[note#heading]] and #tag. */
 export function createWikilinkAutocomplete({ textarea, popup, getNotes, getTags, onCreateTarget }) {
@@ -103,10 +107,10 @@ export function createWikilinkAutocomplete({ textarea, popup, getNotes, getTags,
     const item = items[idx];
     if (!item) return;
     const pos = textarea.selectionStart;
-    const closing = trigger.kind !== 'tag' && textarea.value.startsWith(']]', pos) ? 2 : 0;
+    const rest = trigger.kind === 'tag' ? 0 : linkRest(textarea.value.slice(pos));
     const from = trigger.start;
     close();
-    applyEdit(textarea, { from, to: pos + closing, text: item.text });
+    applyEdit(textarea, { from, to: pos + rest, text: item.text });
     close(); // the edit itself asked for suggestions again
     if (item.create) onCreateTarget(item.create);
   };

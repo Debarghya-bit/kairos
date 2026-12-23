@@ -1,30 +1,17 @@
 import { accountKey } from './account-storage.js';
 import { api } from './api.js';
-import { rafThrottle } from './frame.js';
-import { closeOpenModal, openModal } from './modal.js';
-import { ALL_DAY_PRESETS, MAX_REMINDERS, TIMED_PRESETS, notify, reminderLabel } from './notifications.js';
+import { notify } from './notifications.js';
 import { bindQuickPreview, quickAdd } from './quickadd.js';
 import { reapplyFolderResize } from './resizable.js';
+import { createTaskDialog } from './task-dialog.js';
+import { initTaskDrag } from './task-drag.js';
+import {
+  addDaysToKey, colorTokenClass, formatRangeTime, formatShortTime, HOUR_HEIGHT, localDateString, minutesToTime,
+  parseLocalDate, timeToMinutes,
+} from './task-format.js';
 import { escapeHtml } from './text.js';
 
-const HOUR_HEIGHT = 56;
-const SNAP_MINS = 15;
 const VALID_VIEWS = new Set(['day', 'week', 'month', 'schedule']);
-
-export function localDateString(date = new Date()) {
-  const offset = date.getTimezoneOffset();
-  return new Date(date.getTime() - offset * 60000).toISOString().slice(0, 10);
-}
-
-function parseLocalDate(key) {
-  return new Date(`${key}T12:00:00`);
-}
-
-function addDaysToKey(key, delta) {
-  const d = parseLocalDate(key);
-  d.setDate(d.getDate() + delta);
-  return localDateString(d);
-}
 
 function startOfWeekDate(d) {
   const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12);
@@ -32,50 +19,11 @@ function startOfWeekDate(d) {
   return copy;
 }
 
-function timeToMinutes(hhmm) {
-  if (!hhmm || !hhmm.includes(':')) return null;
-  const [h, m] = hhmm.split(':').map(Number);
-  if (Number.isNaN(h) || Number.isNaN(m)) return null;
-  return h * 60 + m;
-}
-
-function minutesToTime(total) {
-  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(total)));
-  const hh = String(Math.floor(clamped / 60)).padStart(2, '0');
-  const mm = String(clamped % 60).padStart(2, '0');
-  return `${hh}:${mm}`;
-}
-
-function snapMinutes(mins, step = SNAP_MINS) {
-  return Math.round(mins / step) * step;
-}
-
 function formatHourGutter(hour) {
   if (hour === 0) return '12 AM';
   if (hour < 12) return `${hour} AM`;
   if (hour === 12) return '12 PM';
   return `${hour - 12} PM`;
-}
-
-function formatShortTime(hhmm) {
-  const mins = timeToMinutes(hhmm);
-  if (mins === null) return '';
-  const h24 = Math.floor(mins / 60);
-  const m = mins % 60;
-  const suffix = h24 >= 12 ? 'p' : 'a';
-  const h12 = h24 % 12 || 12;
-  return m === 0 ? `${h12}${suffix}` : `${h12}:${String(m).padStart(2, '0')}${suffix}`;
-}
-
-function formatRangeTime(start, end) {
-  const s = formatShortTime(start);
-  const e = formatShortTime(end);
-  return e ? `${s} – ${e}` : s;
-}
-
-function colorTokenClass(task) {
-  if (task.color) return `gcal-color-${task.color}`;
-  return `gcal-prio-${(task.priority || 'Medium').toLowerCase()}`;
 }
 
 /** Small "↻" and "2/5" markers for repeating tasks and subtask progress. */
@@ -150,7 +98,6 @@ export function initTasks() {
   let miniMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1, 12);
   let tasksCache = [];
   let needsScrollWorkHours = true;
-  let activeDrag = null;
 
   const filters = {
     High: true,
@@ -552,258 +499,20 @@ export function initTasks() {
     renderSidebarTasks();
   };
 
-  // --- Event Create / Edit Modal ---
-  const modalEl = document.querySelector('#event-modal');
-  const modalTitleEl = document.querySelector('#event-modal-title');
-  const idInput = document.querySelector('#event-id');
-  const contentInput = document.querySelector('#event-content');
-  const dateInput = document.querySelector('#event-date');
-  const priorityInput = document.querySelector('#event-priority');
-  const allDayInput = document.querySelector('#event-all-day');
-  const timeRowEl = document.querySelector('#event-time-row');
-  const startInput = document.querySelector('#event-start-time');
-  const endInput = document.querySelector('#event-end-time');
-  const descInput = document.querySelector('#event-description');
-  const errEl = document.querySelector('#event-form-error');
-  const completeBtn = document.querySelector('#event-toggle-complete');
-  const deleteBtn = document.querySelector('#event-delete-btn');
-  const recurrenceInput = document.querySelector('#event-recurrence');
-  const noteLinkEl = document.querySelector('#event-note-link');
-  const subtasksEl = document.querySelector('#event-subtasks');
-  const subtaskCountEl = document.querySelector('#event-subtask-count');
-  let selectedColor = '';
-  let subtasks = [];
-  let openNoteId = null;
-
-  const renderSubtasks = () => {
-    if (!subtasksEl) return;
-    subtasksEl.innerHTML = subtasks
-      .map((item, idx) => `<li class="event-subtask">
-          <input type="checkbox" data-subtask-done="${idx}" ${item.done ? 'checked' : ''} aria-label="Done">
-          <input type="text" data-subtask-text="${idx}" value="${escapeHtml(item.text)}" maxlength="200" placeholder="Subtask" aria-label="Subtask ${idx + 1}">
-          <button type="button" class="icon-button" data-remove-subtask="${idx}" aria-label="Remove subtask ${idx + 1}">×</button>
-        </li>`)
-      .join('');
-    const done = subtasks.filter(s => s.done).length;
-    if (subtaskCountEl) subtaskCountEl.textContent = subtasks.length ? `${done}/${subtasks.length}` : '';
+  /** Make a day the current one, in the main and in the small calendar. */
+  const showDay = key => {
+    selectedDate = key;
+    anchorDate = parseLocalDate(key);
+    miniMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1, 12);
   };
 
-  subtasksEl?.addEventListener('input', event => {
-    const text = event.target.closest('[data-subtask-text]');
-    if (text) subtasks[Number(text.dataset.subtaskText)].text = text.value;
-  });
-  subtasksEl?.addEventListener('change', event => {
-    const box = event.target.closest('[data-subtask-done]');
-    if (!box) return;
-    subtasks[Number(box.dataset.subtaskDone)].done = box.checked;
-    renderSubtasks();
-  });
-  subtasksEl?.addEventListener('keydown', event => {
-    // Enter in a subtask adds the next one instead of submitting the form.
-    if (event.key !== 'Enter' || !event.target.closest('[data-subtask-text]')) return;
-    event.preventDefault();
-    document.querySelector('#event-add-subtask')?.click();
-  });
-  subtasksEl?.addEventListener('click', event => {
-    const btn = event.target.closest('[data-remove-subtask]');
-    if (!btn) return;
-    subtasks.splice(Number(btn.dataset.removeSubtask), 1);
-    renderSubtasks();
-  });
-  document.querySelector('#event-add-subtask')?.addEventListener('click', () => {
-    if (subtasks.length >= 30) return;
-    subtasks.push({ text: '', done: false });
-    renderSubtasks();
-    subtasksEl?.querySelector(`[data-subtask-text="${subtasks.length - 1}"]`)?.focus();
-  });
-  document.querySelector('#event-open-note')?.addEventListener('click', () => {
-    if (!openNoteId) return;
-    closeOpenModal();
-    document.dispatchEvent(new CustomEvent('routine:open-note', { detail: { id: openNoteId } }));
-  });
-
-  const setColorSelection = color => {
-    selectedColor = color || '';
-    modalEl?.querySelectorAll('[data-event-color]').forEach(btn => {
-      btn.classList.toggle('is-selected', btn.dataset.eventColor === selectedColor);
-    });
-  };
-
-  const remindersEl = document.querySelector('#event-reminders');
-  const addReminderBtn = document.querySelector('#event-add-reminder');
-  let reminders = [];
-
-  const renderReminders = () => {
-    if (!remindersEl) return;
-    const allDay = allDayInput?.checked;
-    const presets = allDay ? ALL_DAY_PRESETS : TIMED_PRESETS;
-    remindersEl.innerHTML = reminders
-      .map((minutes, idx) => {
-        const options = [...new Set([...presets, minutes])].sort((a, b) => a - b);
-        return `<li class="event-reminder">
-          <select data-reminder-index="${idx}" aria-label="Notification ${idx + 1}">
-            ${options.map(m => `<option value="${m}" ${m === minutes ? 'selected' : ''}>${escapeHtml(reminderLabel(m, allDay))}</option>`).join('')}
-          </select>
-          <button type="button" class="icon-button" data-remove-reminder="${idx}" aria-label="Remove notification ${idx + 1}">×</button>
-        </li>`;
-      })
-      .join('');
-    if (addReminderBtn) addReminderBtn.hidden = reminders.length >= MAX_REMINDERS;
-  };
-
-  remindersEl?.addEventListener('change', event => {
-    const select = event.target.closest('[data-reminder-index]');
-    if (select) reminders[Number(select.dataset.reminderIndex)] = Number(select.value);
-  });
-  remindersEl?.addEventListener('click', event => {
-    const btn = event.target.closest('[data-remove-reminder]');
-    if (!btn) return;
-    reminders.splice(Number(btn.dataset.removeReminder), 1);
-    renderReminders();
-  });
-  addReminderBtn?.addEventListener('click', () => {
-    const presets = allDayInput?.checked ? ALL_DAY_PRESETS : TIMED_PRESETS;
-    const next = presets.find(m => !reminders.includes(m)) ?? presets[presets.length - 1];
-    if (reminders.length < MAX_REMINDERS) reminders.push(next);
-    renderReminders();
-  });
-
-  const syncTimeVisibility = () => {
-    if (timeRowEl && allDayInput) {
-      timeRowEl.hidden = allDayInput.checked;
-    }
-    renderReminders();
-  };
-
-  allDayInput?.addEventListener('change', syncTimeVisibility);
-
-  modalEl?.addEventListener('click', event => {
-    const swatch = event.target.closest('[data-event-color]');
-    if (swatch) setColorSelection(swatch.dataset.eventColor);
-  });
-
-  const openEventModal = (opts = {}) => {
-    const task = opts.task || null;
-    errEl.hidden = true;
-    errEl.textContent = '';
-
-    if (task) {
-      modalTitleEl.textContent = 'Edit task';
-      idInput.value = String(task.id);
-      contentInput.value = task.content || '';
-      dateInput.value = task.date || selectedDate;
-      priorityInput.value = task.priority || 'Medium';
-      const isAllDay = task.all_day || !task.start_time;
-      allDayInput.checked = isAllDay;
-      startInput.value = task.start_time || '09:00';
-      endInput.value = task.end_time || '10:00';
-      descInput.value = task.description || '';
-      setColorSelection(task.color || '');
-      reminders = Array.isArray(task.reminders) ? [...task.reminders] : [];
-      subtasks = (task.subtasks || []).map(item => ({ ...item }));
-      if (recurrenceInput) recurrenceInput.value = task.recurrence || '';
-      openNoteId = task.note_id || null;
-      completeBtn.hidden = false;
-      completeBtn.textContent = task.completed ? 'Mark incomplete' : 'Mark complete';
-      deleteBtn.hidden = false;
-    } else {
-      modalTitleEl.textContent = 'Create event / task';
-      idInput.value = '';
-      contentInput.value = '';
-      dateInput.value = opts.date || selectedDate;
-      priorityInput.value = 'Medium';
-      const isAllDay = opts.all_day !== undefined ? opts.all_day : true;
-      allDayInput.checked = isAllDay;
-      startInput.value = opts.start_time || '09:00';
-      endInput.value = opts.end_time || '10:00';
-      descInput.value = '';
-      setColorSelection('');
-      // Like Google Calendar: one default notification that can be changed or removed.
-      reminders = [isAllDay ? 0 : 10];
-      subtasks = [];
-      if (recurrenceInput) recurrenceInput.value = '';
-      openNoteId = null;
-      completeBtn.hidden = true;
-      deleteBtn.hidden = true;
-    }
-    if (noteLinkEl) noteLinkEl.hidden = !openNoteId;
-    renderSubtasks();
-    syncTimeVisibility();
-    openModal('event-modal');
-    setTimeout(() => contentInput?.focus(), 20);
-  };
-
-  eventForm.addEventListener('submit', async event => {
-    event.preventDefault();
-    errEl.hidden = true;
-    const payload = {
-      content: contentInput.value.trim(),
-      date: dateInput.value,
-      priority: priorityInput.value,
-      all_day: allDayInput.checked,
-      description: descInput.value,
-      color: selectedColor,
-      reminders: [...new Set(reminders)],
-      recurrence: recurrenceInput?.value || '',
-      subtasks: subtasks.filter(item => item.text.trim()),
-    };
-    if (!payload.all_day) {
-      payload.start_time = startInput.value;
-      payload.end_time = endInput.value;
-    } else {
-      payload.start_time = null;
-      payload.end_time = null;
-    }
-    try {
-      if (idInput.value) {
-        await api(`/api/tasks/${idInput.value}`, { method: 'PATCH', body: JSON.stringify(payload) });
-      } else {
-        await api('/api/tasks', { method: 'POST', body: JSON.stringify(payload) });
-      }
-      selectedDate = payload.date;
-      anchorDate = parseLocalDate(selectedDate);
-      miniMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1, 12);
-      closeOpenModal();
+  const openDialog = createTaskDialog({
+    eventForm,
+    onSaved: async date => {
+      if (date) showDay(date);
       await loadAndRender();
       notifyTasksChanged();
-    } catch (err) {
-      errEl.textContent = err.message || 'Could not save task.';
-      errEl.hidden = false;
-    }
-  });
-
-  completeBtn?.addEventListener('click', async () => {
-    const id = Number(idInput.value);
-    const task = tasksCache.find(t => t.id === id);
-    if (!task) return;
-    errEl.hidden = true;
-    try {
-      await api(`/api/tasks/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ completed: !task.completed }),
-      });
-      closeOpenModal();
-      await loadAndRender();
-      notifyTasksChanged();
-    } catch (err) {
-      errEl.textContent = err.message || 'Could not update task.';
-      errEl.hidden = false;
-    }
-  });
-
-  deleteBtn?.addEventListener('click', async () => {
-    const id = Number(idInput.value);
-    if (!id || !window.confirm(`Delete “${tasksCache.find(t => t.id === id)?.content || 'this task'}”?`)) return;
-    errEl.hidden = true;
-    try {
-      await api(`/api/tasks/${id}`, { method: 'DELETE' });
-      closeOpenModal();
-      await loadAndRender();
-      notifyTasksChanged();
-    } catch (err) {
-      errEl.textContent = err.message || 'Could not delete task.';
-      errEl.hidden = false;
-    }
+    },
   });
 
   // --- Quick Sidebar Form & List Actions ---
@@ -816,9 +525,7 @@ export function initTasks() {
     if (!content) return;
     try {
       const task = await quickAdd(content, { date: selectedDate, priority: prioritySelect.value });
-      selectedDate = task.date;
-      anchorDate = parseLocalDate(selectedDate);
-      miniMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1, 12);
+      showDay(task.date);
     } catch (err) {
       const preview = document.querySelector('#task-quick-preview');
       if (preview) preview.textContent = err.message;
@@ -839,9 +546,17 @@ export function initTasks() {
     notifyTasksChanged();
   };
 
+  const isDragEnding = initTaskDrag({
+    shell, grid, openDialog,
+    getTask: id => tasksCache.find(t => t.id === id),
+    changeTask: (id, change) => changeTask(id, { method: 'PATCH', body: JSON.stringify(change) }),
+    selectDate: key => { selectedDate = key; },
+    redraw: () => renderMainCalendar(),
+  });
+
   // --- Navigation, View Switcher, Filters, Click Actions ---
   shell.addEventListener('click', async event => {
-    if (activeDrag?.moved) return;
+    if (isDragEnding()) return;
 
     const toggleBtn = event.target.closest('[data-toggle-task]');
     if (toggleBtn) {
@@ -863,7 +578,7 @@ export function initTasks() {
     const editBtn = event.target.closest('[data-edit-task]');
     if (editBtn) {
       const task = tasksCache.find(t => t.id === Number(editBtn.dataset.editTask));
-      if (task) openEventModal({ task });
+      if (task) openDialog({ task, date: selectedDate });
       return;
     }
 
@@ -872,6 +587,7 @@ export function initTasks() {
       const next = viewBtn.dataset.calView;
       if (VALID_VIEWS.has(next) && next !== viewMode) {
         viewMode = next;
+        anchorDate = parseLocalDate(selectedDate);
         localStorage.setItem(accountKey('routine.calView'), viewMode);
         if (viewMode === 'day' || viewMode === 'week') needsScrollWorkHours = true;
         await loadAndRender();
@@ -886,12 +602,9 @@ export function initTasks() {
         const collapsed = shell.classList.toggle('is-sidebar-collapsed');
         actionEl.setAttribute('aria-expanded', String(!collapsed));
       } else if (action === 'new-event') {
-        openEventModal({ date: selectedDate, all_day: viewMode === 'month' || viewMode === 'schedule' });
+        openDialog({ date: selectedDate, all_day: viewMode === 'month' || viewMode === 'schedule' });
       } else if (action === 'cal-today') {
-        const today = localDateString(new Date());
-        selectedDate = today;
-        anchorDate = parseLocalDate(today);
-        miniMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1, 12);
+        showDay(localDateString());
         await loadAndRender();
       } else if (action === 'prev-range' || action === 'next-range') {
         const dir = action === 'prev-range' ? -1 : 1;
@@ -923,9 +636,7 @@ export function initTasks() {
 
     const miniDay = event.target.closest('[data-mini-date]');
     if (miniDay) {
-      selectedDate = miniDay.dataset.miniDate;
-      anchorDate = parseLocalDate(selectedDate);
-      miniMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1, 12);
+      showDay(miniDay.dataset.miniDate);
       await loadAndRender();
       return;
     }
@@ -933,7 +644,7 @@ export function initTasks() {
     const quickAdd = event.target.closest('[data-quick-add]');
     if (quickAdd) {
       selectedDate = quickAdd.dataset.quickAdd;
-      openEventModal({ date: selectedDate, all_day: true });
+      openDialog({ date: selectedDate, all_day: true });
       return;
     }
 
@@ -950,17 +661,14 @@ export function initTasks() {
 
     const selectDateEl = event.target.closest('[data-select-date]');
     if (selectDateEl) {
-      selectedDate = selectDateEl.dataset.selectDate;
-      anchorDate = parseLocalDate(selectedDate);
-      miniMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1, 12);
+      showDay(selectDateEl.dataset.selectDate);
       await loadAndRender(); // the day may belong to a month that is not loaded yet
       return;
     }
 
     const monthCell = event.target.closest('.gcal-month-cell[data-date]');
     if (monthCell && !event.target.closest('[data-task-id]')) {
-      selectedDate = monthCell.dataset.date;
-      anchorDate = parseLocalDate(selectedDate);
+      selectedDate = monthCell.dataset.date; // a grey day is of another month: the month on screen stays
       renderMiniCalendar();
       renderSidebarTasks();
       grid.querySelectorAll('.gcal-month-cell').forEach(c => {
@@ -973,7 +681,7 @@ export function initTasks() {
     const monthCell = event.target.closest('.gcal-month-cell[data-date]');
     if (monthCell && !event.target.closest('[data-task-id], [data-quick-add], [data-more-date], [data-select-date]')) {
       selectedDate = monthCell.dataset.date;
-      openEventModal({ date: selectedDate, all_day: true });
+      openDialog({ date: selectedDate, all_day: true });
     }
   });
 
@@ -982,342 +690,6 @@ export function initTasks() {
     if (!filterBox) return;
     filters[filterBox.dataset.calFilter] = filterBox.checked;
     renderMainCalendar();
-  });
-
-  // --- Google Calendar Pointer Drag-and-Drop / Resize / Slot-Select ---
-  const clearDropTargets = () => {
-    grid.querySelectorAll('.is-drop-target').forEach(el => el.classList.remove('is-drop-target'));
-    grid.querySelectorAll('.gcal-drag-preview, .gcal-create-preview').forEach(el => el.remove());
-  };
-
-  shell.addEventListener('pointerdown', event => {
-    if (event.button !== 0) return;
-    if (event.target.closest('[data-quick-add], [data-more-date], [data-select-date], [data-edit-task], [data-delete-task]')) return;
-    // The day list's title is a toggle button; let it start a drag but keep chip checkboxes clickable.
-    if (event.target.closest('[data-toggle-task]') && !event.target.closest('.task-item')) return;
-
-    // 1. Resize timed event bottom edge
-    const resizeHandle = event.target.closest('[data-resize-task]');
-    if (resizeHandle) {
-      const taskId = Number(resizeHandle.dataset.resizeTask);
-      const task = tasksCache.find(t => t.id === taskId);
-      const evEl = resizeHandle.closest('.gcal-event');
-      const dayCol = resizeHandle.closest('.gcal-day-col');
-      if (!task || !evEl || !dayCol) return;
-      event.preventDefault();
-      const startMin = Number(evEl.dataset.startMin);
-      let currentEnd = Number(evEl.dataset.endMin);
-      evEl.classList.add('is-resizing');
-
-      const timeEl = evEl.querySelector('.gcal-event-time');
-      const onMove = rafThrottle(moveEv => {
-        const rect = dayCol.getBoundingClientRect();
-        const mins = snapMinutes(((moveEv.clientY - rect.top) / HOUR_HEIGHT) * 60);
-        const nextEnd = Math.max(startMin + SNAP_MINS, Math.min(24 * 60 - 1, mins));
-        if (nextEnd === currentEnd && evEl.style.height) return;
-        currentEnd = nextEnd;
-        evEl.style.height = `${Math.max(22, ((currentEnd - startMin) / 60) * HOUR_HEIGHT - 1)}px`;
-        if (timeEl) timeEl.textContent = formatRangeTime(minutesToTime(startMin), minutesToTime(currentEnd));
-      });
-
-      const cleanupResize = () => {
-        onMove.flush();
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
-        window.removeEventListener('pointercancel', onCancel);
-        evEl.classList.remove('is-resizing');
-      };
-
-      const onCancel = () => {
-        cleanupResize();
-        renderMainCalendar();
-      };
-
-      const onUp = async () => {
-        cleanupResize();
-        const newEndStr = minutesToTime(currentEnd);
-        if (newEndStr !== task.end_time) {
-          try {
-            await api(`/api/tasks/${task.id}`, {
-              method: 'PATCH',
-              body: JSON.stringify({ end_time: newEndStr, all_day: false }),
-            });
-            await loadAndRender();
-            notifyTasksChanged();
-          } catch {
-            renderMainCalendar();
-          }
-        }
-      };
-
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp);
-      window.addEventListener('pointercancel', onCancel);
-      return;
-    }
-
-    // 2. Drag timed event OR chip (month / all-day)
-    const itemEl = event.target.closest('.gcal-event[data-task-id], .gcal-chip[data-task-id], .task-item[data-task-id]');
-    if (itemEl) {
-      const taskId = Number(itemEl.dataset.taskId);
-      const task = tasksCache.find(t => t.id === taskId);
-      if (!task) return;
-
-      const startX = event.clientX;
-      const startY = event.clientY;
-      const rect = itemEl.getBoundingClientRect();
-      const offsetY = startY - rect.top;
-      const isTimed = itemEl.classList.contains('gcal-event');
-      const duration = isTimed
-        ? Math.max(SNAP_MINS, (Number(itemEl.dataset.endMin) - Number(itemEl.dataset.startMin)) || 60)
-        : 60;
-
-      let ghost = null;
-      let dropResult = null;
-      let preview = null;
-      let dropTarget = null;
-      let lastPoint = null;
-      let scrollFrame = 0;
-      const state = { moved: false };
-      activeDrag = state;
-      const scroller = grid.querySelector('.gcal-time-scroll');
-
-      const setDropTarget = el => {
-        if (dropTarget === el) return;
-        dropTarget?.classList.remove('is-drop-target');
-        dropTarget = el;
-        dropTarget?.classList.add('is-drop-target');
-      };
-
-      const hidePreview = () => {
-        preview?.remove();
-      };
-
-      const updateDrop = (clientX, clientY) => {
-        dropResult = null;
-        const hits = document.elementsFromPoint(clientX, clientY);
-        const dayCol = hits.find(el => el.classList?.contains('gcal-day-col'));
-        const allDayCell = hits.find(el => el.classList?.contains('gcal-allday-cell'));
-        const monthCell = hits.find(el => el.classList?.contains('gcal-month-cell'));
-
-        if (dayCol) {
-          setDropTarget(null);
-          const cRect = dayCol.getBoundingClientRect();
-          const relY = clientY - cRect.top - (isTimed ? offsetY : 12);
-          let newStart = snapMinutes((relY / HOUR_HEIGHT) * 60);
-          newStart = Math.max(0, Math.min(24 * 60 - duration, newStart));
-          const newEnd = Math.min(24 * 60 - 1, newStart + duration);
-          if (!preview) {
-            preview = document.createElement('div');
-            preview.className = `gcal-drag-preview ${colorTokenClass(task)}`;
-          }
-          if (preview.parentElement !== dayCol) dayCol.appendChild(preview);
-          const label = `${newStart}-${newEnd}`;
-          if (preview.dataset.range !== label) {
-            preview.dataset.range = label;
-            preview.style.top = `${(newStart / 60) * HOUR_HEIGHT}px`;
-            preview.style.height = `${Math.max(22, ((newEnd - newStart) / 60) * HOUR_HEIGHT - 1)}px`;
-            preview.innerHTML = `<strong>${escapeHtml(task.content)}</strong><span>${formatRangeTime(
-              minutesToTime(newStart),
-              minutesToTime(newEnd)
-            )}</span>`;
-          }
-          dropResult = {
-            date: dayCol.dataset.date,
-            all_day: false,
-            start_time: minutesToTime(newStart),
-            end_time: minutesToTime(newEnd),
-          };
-        } else if (allDayCell) {
-          hidePreview();
-          setDropTarget(allDayCell);
-          dropResult = {
-            date: allDayCell.dataset.date,
-            all_day: true,
-            start_time: null,
-            end_time: null,
-          };
-        } else if (monthCell) {
-          hidePreview();
-          setDropTarget(monthCell);
-          dropResult = { date: monthCell.dataset.date };
-        } else {
-          hidePreview();
-          setDropTarget(null);
-        }
-      };
-
-      // Keep scrolling the time grid while the pointer rests near its top/bottom edge.
-      const autoScroll = () => {
-        scrollFrame = 0;
-        if (!state.moved || !lastPoint || !scroller?.isConnected) return;
-        const sRect = scroller.getBoundingClientRect();
-        const edge = 48;
-        let delta = 0;
-        if (lastPoint.y < sRect.top + edge) delta = -Math.ceil((sRect.top + edge - lastPoint.y) / 4);
-        else if (lastPoint.y > sRect.bottom - edge) delta = Math.ceil((lastPoint.y - (sRect.bottom - edge)) / 4);
-        if (!delta) return;
-        const before = scroller.scrollTop;
-        scroller.scrollTop += Math.max(-18, Math.min(18, delta));
-        if (scroller.scrollTop !== before) {
-          updateDrop(lastPoint.x, lastPoint.y);
-          scrollFrame = requestAnimationFrame(autoScroll);
-        }
-      };
-
-      const onMove = rafThrottle(moveEv => {
-        const dx = moveEv.clientX - startX;
-        const dy = moveEv.clientY - startY;
-        if (!state.moved && Math.hypot(dx, dy) < 5) return;
-
-        if (!state.moved) {
-          state.moved = true;
-          itemEl.classList.add('is-dragging');
-          ghost = document.createElement('div');
-          ghost.className = `gcal-drag-ghost ${colorTokenClass(task)}`;
-          ghost.textContent = task.content;
-          ghost.style.width = `${Math.min(220, Math.max(120, rect.width))}px`;
-          ghost.style.left = '0px';
-          ghost.style.top = '0px';
-          ghost.style.willChange = 'transform';
-          document.body.appendChild(ghost);
-        }
-
-        // Compositor-only move: no layout for the ghost on each frame.
-        ghost.style.transform = `translate3d(${moveEv.clientX + 10}px, ${moveEv.clientY + 10}px, 0)`;
-        lastPoint = { x: moveEv.clientX, y: moveEv.clientY };
-        updateDrop(moveEv.clientX, moveEv.clientY);
-        if (!scrollFrame) scrollFrame = requestAnimationFrame(autoScroll);
-      });
-
-      const cleanupDrag = () => {
-        onMove.flush();
-        if (scrollFrame) cancelAnimationFrame(scrollFrame);
-        scrollFrame = 0;
-        setDropTarget(null);
-        hidePreview();
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
-        window.removeEventListener('pointercancel', onCancel);
-        itemEl.classList.remove('is-dragging');
-        ghost?.remove();
-        clearDropTargets();
-      };
-
-      const onCancel = () => {
-        cleanupDrag();
-        activeDrag = null;
-      };
-
-      const onUp = async () => {
-        cleanupDrag();
-
-        if (!state.moved) {
-          activeDrag = null;
-          // A plain click on the day list ticks the task (its own click handler); chips open the editor.
-          if (!itemEl.classList.contains('task-item')) openEventModal({ task });
-          return;
-        }
-
-        setTimeout(() => {
-          activeDrag = null;
-        }, 0);
-
-        if (dropResult) {
-          const changed =
-            dropResult.date !== task.date ||
-            (dropResult.all_day !== undefined && dropResult.all_day !== task.all_day) ||
-            (dropResult.start_time !== undefined && dropResult.start_time !== task.start_time) ||
-            (dropResult.end_time !== undefined && dropResult.end_time !== task.end_time);
-
-          if (changed) {
-            selectedDate = dropResult.date;
-            try {
-              await api(`/api/tasks/${task.id}`, {
-                method: 'PATCH',
-                body: JSON.stringify(dropResult),
-              });
-              await loadAndRender();
-              notifyTasksChanged();
-            } catch {
-              renderMainCalendar();
-            }
-          }
-        }
-      };
-
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp);
-      window.addEventListener('pointercancel', onCancel);
-      return;
-    }
-
-    // 3. Click or drag on empty time grid slot to create timed event
-    const dayCol = event.target.closest('.gcal-day-col[data-date]');
-    if (dayCol) {
-      const colRect = dayCol.getBoundingClientRect();
-      const startX = event.clientX;
-      const startY = event.clientY;
-      const anchorMin = Math.max(0, Math.min(23 * 60 + 45, snapMinutes(((startY - colRect.top) / HOUR_HEIGHT) * 60)));
-      let currentMin = anchorMin + 30;
-      let dragged = false;
-      let preview = null;
-
-      const updatePreview = (sMin, eMin) => {
-        if (!preview) {
-          preview = document.createElement('div');
-          preview.className = 'gcal-create-preview';
-          dayCol.appendChild(preview);
-        }
-        preview.style.top = `${(sMin / 60) * HOUR_HEIGHT}px`;
-        preview.style.height = `${Math.max(22, ((eMin - sMin) / 60) * HOUR_HEIGHT)}px`;
-        preview.textContent = formatRangeTime(minutesToTime(sMin), minutesToTime(eMin));
-      };
-
-      const onMove = rafThrottle(moveEv => {
-        if (!dragged && Math.hypot(moveEv.clientX - startX, moveEv.clientY - startY) < 6) return;
-        dragged = true;
-        const r = dayCol.getBoundingClientRect();
-        currentMin = Math.max(0, Math.min(24 * 60 - 1, snapMinutes(((moveEv.clientY - r.top) / HOUR_HEIGHT) * 60)));
-        const sMin = Math.min(anchorMin, currentMin);
-        const eMin = Math.max(sMin + SNAP_MINS, Math.max(anchorMin, currentMin));
-        updatePreview(sMin, eMin);
-      });
-
-      const cleanupCreate = () => {
-        onMove.flush();
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
-        window.removeEventListener('pointercancel', cleanupCreate);
-        preview?.remove();
-      };
-
-      const onUp = () => {
-        cleanupCreate();
-
-        let sMin;
-        let eMin;
-        if (!dragged) {
-          sMin = snapMinutes(anchorMin, 30);
-          sMin = Math.min(sMin, 23 * 60);
-          eMin = Math.min(23 * 60 + 59, sMin + 60);
-        } else {
-          sMin = Math.min(anchorMin, currentMin);
-          eMin = Math.min(23 * 60 + 59, Math.max(sMin + SNAP_MINS, Math.max(anchorMin, currentMin)));
-        }
-        selectedDate = dayCol.dataset.date;
-        openEventModal({
-          date: selectedDate,
-          all_day: false,
-          start_time: minutesToTime(sMin),
-          end_time: minutesToTime(eMin),
-        });
-      };
-
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp);
-      window.addEventListener('pointercancel', cleanupCreate);
-    }
   });
 
   // Refresh current-time line once a minute when in day/week view
@@ -1345,22 +717,18 @@ export function initTasks() {
   document.addEventListener('routine:drilldown-changed', () => {
     loadAndRender();
   });
+  document.addEventListener('routine:day-changed', ({ detail }) => {
+    if (selectedDate === detail.from) showDay(detail.to); // "today" was selected, so it still is
+  });
 
   document.addEventListener('routine:open-task-modal', event => {
-    const detail = event.detail || {};
-    if (detail.task) {
-      // The sender's copy is newer: the cache is not refreshed while the Calendar is hidden.
-      tasksCache = [...tasksCache.filter(t => t.id !== detail.task.id), detail.task];
-    }
-    openEventModal(detail);
+    openDialog({ date: selectedDate, ...event.detail });
   });
 
   document.addEventListener('routine:open-calendar-date', async event => {
     const target = event.detail?.date;
     if (!target) return;
-    selectedDate = target;
-    anchorDate = parseLocalDate(target);
-    miniMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1, 12);
+    showDay(target);
     viewMode = 'day';
     localStorage.setItem(accountKey('routine.calView'), viewMode);
     needsScrollWorkHours = true;
@@ -1371,6 +739,7 @@ export function initTasks() {
     const nextView = event.detail?.view;
     if (VALID_VIEWS.has(nextView) && nextView !== viewMode) {
       viewMode = nextView;
+      anchorDate = parseLocalDate(selectedDate);
       needsScrollWorkHours = true;
       loadAndRender();
     }

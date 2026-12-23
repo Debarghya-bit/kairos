@@ -1,4 +1,5 @@
 import io
+import json
 import shutil
 import subprocess
 import time
@@ -7,13 +8,15 @@ from pathlib import Path
 
 import pytest
 
+from app import backup
 from app.cycle import phase_productivity
 from app.extensions import db
 from app.habits import streaks
 from app.models import Task, User
-from app.note_tasks import LINE_RE
+from app.note_tasks import LINE_RE, _match
 from app.quickadd import next_occurrence, parse_quick
 from tests.test_backend import make_app, signup
+from tests.test_notes_backend import TAGS
 
 FRI = date(2026, 12, 18)
 
@@ -92,6 +95,124 @@ def test_note_checkboxes_become_tasks():
     assert client.get("/api/tasks?start=2026-12-01&end=2026-12-31").get_json() == []
 
 
+DETAILS = {"all_day": False, "start_time": "15:00", "end_time": "15:30", "recurrence": "weekly", "reminders": [10],
+           "subtasks": [{"text": "bring card", "done": False}], "color": "blue"}
+
+
+def test_a_long_note_keeps_all_its_tasks():
+    _, client = client_for()
+    lines = [f"- [ ] Task {i} @2026-12-20" for i in range(300)]
+    note = client.post("/api/notes", json={"title": "Plan", "content": "\n".join(lines)}).get_json()
+    last = client.get("/api/tasks").get_json()[-1]
+    client.patch(f"/api/tasks/{last['id']}", json={"reminders": [10]})
+    client.patch(f"/api/notes/{note['id']}", json={"content": "\n".join(["- [ ] New @2026-12-20", *lines])})
+    tasks = client.get("/api/tasks").get_json()
+    assert len(tasks) == 301
+    assert next(t for t in tasks if t["id"] == last["id"])["reminders"] == [10]
+
+
+def test_two_note_tasks_with_the_same_title_and_day_stay_apart():
+    _, client = client_for()
+    text = "- [ ] Gym @2026-12-28 !low\n- [ ] Gym @2026-12-28 !high"
+    note = client.post("/api/notes", json={"title": "Plan", "content": text}).get_json()
+
+    def tasks():
+        return {t["description"]: (t["priority"], t["completed"]) for t in client.get("/api/tasks").get_json()}
+
+    for task in client.get("/api/tasks").get_json():
+        client.patch(f"/api/tasks/{task['id']}", json={"description": f"was {task['priority']}"})
+    assert tasks() == {"was Low": ("Low", False), "was High": ("High", False)}
+    high = next(t["id"] for t in client.get("/api/tasks").get_json() if t["priority"] == "High")
+    client.patch(f"/api/tasks/{high}", json={"priority": "Medium"})
+    content = client.get(f"/api/notes/{note['id']}").get_json()["content"]
+    assert content == "- [ ] Gym @2026-12-28 !low\n- [ ] Gym @2026-12-28"
+    # The next save of the note, here with the lines the other way round, gives each task its own line again.
+    client.patch(f"/api/notes/{note['id']}", json={"content": "\n".join(reversed(content.split("\n")))})
+    assert tasks() == {"was Low": ("Low", False), "was High": ("Medium", False)}
+    client.patch(f"/api/tasks/{high}", json={"completed": True})
+    assert client.get(f"/api/notes/{note['id']}").get_json()["content"] == "- [x] Gym @2026-12-28\n- [ ] Gym @2026-12-28 !low"
+
+
+def test_editing_a_note_line_keeps_everything_else_of_its_task():
+    _, client = client_for()
+    note = client.post("/api/notes", json={"title": "Plan", "content": "- [ ] Cal dentist @2026-12-28"}).get_json()
+
+    def tasks():
+        return client.get("/api/tasks").get_json()
+
+    first = tasks()[0]["id"]
+    client.patch(f"/api/tasks/{first}", json=DETAILS)
+    # Every step is one autosave while someone types; the last text is what the task must say.
+    for lines, want in (
+        ("- [ ] Call dentist @2026-12-28", ("Call dentist", "2026-12-28")),
+        ("- [ ] Call dentist @2026-12-2", ("Call dentist", "2026-12-28")),
+        ("- [ ] Call dentist @", ("Call dentist", "2026-12-28")),
+        ("- [ ] Call dentist @2026-12-30 !high", ("Call dentist", "2026-12-30")),
+        ("- [ ]  @2026-12-30", ("Call dentist", "2026-12-30")),
+        ("- [ ] Ring Anna @2026-12-30", ("Ring Anna", "2026-12-30")),
+        ("- [ ] New first line @2026-12-24\n- [ ] Ring Anna! @2026-12-30", ("Ring Anna!", "2026-12-30")),
+    ):
+        client.patch(f"/api/notes/{note['id']}", json={"content": lines})
+        kept = [t for t in tasks() if t["id"] == first]
+        assert [(t["content"], t["date"]) for t in kept] == [want], lines
+        assert {key: kept[0][key] for key in DETAILS} == DETAILS, lines
+    assert len(tasks()) == 2
+    # Taking the date away for good removes the task, and so does removing the line.
+    client.patch(f"/api/notes/{note['id']}", json={"content": "- [ ] New first line @2026-12-24\n- [ ] Ring Anna!"})
+    assert [t["content"] for t in tasks()] == ["New first line"]
+    # A date word is still a date on its way, any other word after the @ is not.
+    client.patch(f"/api/notes/{note['id']}", json={"content": "- [ ] New first line @Tom"})
+    assert len(tasks()) == 1
+    client.patch(f"/api/notes/{note['id']}", json={"content": "- [ ] New first line @work"})
+    assert tasks() == []
+    client.patch(f"/api/notes/{note['id']}", json={"content": ""})
+    assert tasks() == []
+
+
+def test_the_same_line_on_other_days_is_another_task():
+    _, client = client_for()
+    text = "- [ ] Gym @2026-12-24\n- [ ] Gym @2026-12-26\n- [ ] Gym @2026-12-28"
+    note = client.post("/api/notes", json={"title": "Gym", "content": text}).get_json()
+
+    def tasks():
+        return {t["date"]: t for t in client.get("/api/tasks").get_json()}
+
+    def content():
+        return client.get(f"/api/notes/{note['id']}").get_json()["content"].split("\n")
+
+    ids = {day: t["id"] for day, t in tasks().items()}
+    assert sorted(ids) == ["2026-12-24", "2026-12-26", "2026-12-28"]
+    # What happens to one of them in the calendar reaches its own line only.
+    client.patch(f"/api/tasks/{ids['2026-12-26']}", json={"completed": True})
+    assert content() == ["- [ ] Gym @2026-12-24", "- [x] Gym @2026-12-26", "- [ ] Gym @2026-12-28"]
+    client.patch(f"/api/tasks/{ids['2026-12-28']}", json={"date": "2026-12-29"})
+    assert content()[2] == "- [ ] Gym @2026-12-29"
+    client.delete(f"/api/tasks/{ids['2026-12-24']}")
+    assert content() == ["- [ ] Gym", "- [x] Gym @2026-12-26", "- [ ] Gym @2026-12-29"]
+    # Two on one day: both stay, and each keeps its own tick.
+    client.patch(f"/api/tasks/{ids['2026-12-28']}", json={"date": "2026-12-26"})
+    client.patch(f"/api/notes/{note['id']}", json={"content": "\n".join(content()) + "\nmore"})
+    rows = {t["id"]: (t["date"], t["completed"]) for t in client.get("/api/tasks").get_json()}
+    assert rows == {ids["2026-12-26"]: ("2026-12-26", True), ids["2026-12-28"]: ("2026-12-26", False)}
+    # The calendar moves, renames and deletes the open one, never the finished one above it.
+    client.patch(f"/api/tasks/{ids['2026-12-28']}", json={"date": "2026-12-27"})
+    assert content()[1:3] == ["- [x] Gym @2026-12-26", "- [ ] Gym @2026-12-27"]
+    client.patch(f"/api/tasks/{ids['2026-12-28']}", json={"date": "2026-12-26"})
+    client.patch(f"/api/tasks/{ids['2026-12-28']}", json={"completed": True})
+    assert content()[1:3] == ["- [x] Gym @2026-12-26"] * 2
+    client.patch(f"/api/tasks/{ids['2026-12-28']}", json={"completed": False})
+    line = content().index("- [ ] Gym @2026-12-26")
+    client.delete(f"/api/tasks/{ids['2026-12-28']}")
+    assert content()[line] == "- [ ] Gym" and "- [x] Gym @2026-12-26" in content()
+
+
+def test_matching_note_lines_to_tasks_stays_fast():
+    old = [Task(content=f"Water plant number {i}", due_date=FRI + timedelta(days=i % 5)) for i in range(200)]
+    started = time.perf_counter()
+    _match([(f"Buy flower number {i}", FRI + timedelta(days=i % 5), "Medium", False) for i in range(200)], old)
+    assert time.perf_counter() - started < 1
+
+
 def test_ticking_a_repeating_task_in_its_note_schedules_the_next_one():
     _, client = client_for()
     note = client.post("/api/notes", json={"title": "Plan", "content": "- [ ] Water plants @2026-12-20"}).get_json()
@@ -139,6 +260,10 @@ def test_habits():
         habits = client.put(f"/api/habits/{hid}/days/{day}?today=2026-12-18", json={"done": True}).get_json()
     assert habits[0]["streak"] == 3
     assert client.put(f"/api/habits/{hid}/days/2027-01-01?today=2026-12-18", json={"done": True}).status_code == 400
+    stranger = client.application.test_client()
+    signup(stranger, "stranger")
+    assert stranger.put(f"/api/habits/{hid}/days/2026-12-15?today=2026-12-18", json={"done": True}).status_code == 404
+    assert stranger.delete(f"/api/habits/{hid}").status_code == 404
     assert client.delete(f"/api/habits/{hid}").get_json() == []
 
 
@@ -196,6 +321,15 @@ def test_quick_add_time_ranges_and_commas():
     assert times("Look at 1,000 rows") == ("Look at 1,000 rows", None, None)
 
 
+def test_a_task_can_start_in_the_last_minute_of_the_day():
+    _, client = client_for()
+    for path, body in (("/api/tasks/quick", {"text": "Submit 11:59pm", "today": "2026-12-18"}),
+                       ("/api/tasks", {"content": "Submit", "date": "2026-12-18", "start_time": "23:59"})):
+        made = client.post(path, json=body)
+        assert made.status_code == 201, made.get_json()
+        assert (made.get_json()["start_time"], made.get_json()["end_time"]) == ("23:58", "23:59")
+
+
 def test_monthly_task_returns_to_its_day_after_a_short_month():
     _, client = client_for()
     client.post("/api/tasks", json={"content": "Rent", "date": "2026-01-31", "recurrence": "monthly"})
@@ -237,6 +371,23 @@ def test_calendar_edits_reach_the_note():
     assert content()[0] == "- [x] Ring" and [t["content"] for t in tasks()] == ["Pay"]
 
 
+def test_every_backup_kairos_makes_can_be_restored():
+    app, client = client_for()
+    assert app.config["MAX_CONTENT_LENGTH"] > backup.MAX_BACKUP_BYTES  # or Flask refuses the upload first
+    client.post("/api/notes", json={"title": "Bangla", "content": "ক" * 300_000})
+    blob = client.post("/api/backup/export", json={"password": "backup-pass"}).data
+    assert len(blob) < 1_100_000  # 3 bytes a letter, not the 6 of an escape such as \\u0995
+    # Larger than the old limits: refused for what it is, not for its size.
+    junk = client.post("/api/backup/restore", data={"password": "backup-pass", "file": (io.BytesIO(b"x" * 33 * 2**20), "b")})
+    assert junk.status_code == 400 and "large" not in junk.get_json()["error"]
+
+    data = backup.decrypt(blob, "backup-pass")
+    data["habits"] = [{"name": "Walk", "days": ["2026-12-20", "20261220", "soon", "later", None]}]
+    resp = client.post("/api/backup/restore", data={"password": "backup-pass", "file": (io.BytesIO(backup.encrypt(data, "backup-pass")), "b")})
+    assert resp.status_code == 200, resp.get_json()
+    assert client.get("/api/habits").get_json()[0]["days"] == ["2026-12-20"]
+
+
 def test_backup_restores_undated_tasks_and_gender_rejects_bad_json():
     app, client = client_for()
     with app.app_context():
@@ -269,7 +420,7 @@ def run_node(script):
 
 def test_notes_editing_rules():
     """Typing rules, suggestions, sections and the graph model, without a page."""
-    run_node(r"""
+    run_node(f"const TAGS = {json.dumps(TAGS)};" + r"""
       const t = await import('./static/js/notes/text_edit.js');
       const run = (value, e) => e && value.slice(0, e.from) + e.text + value.slice(e.to);
       const enter = v => run(v, t.continueBlock(v, v.length));
@@ -292,7 +443,19 @@ def test_notes_editing_rules():
       same('alias asks for nothing', findTrigger('[[Pro|x'), null);
       same('closed link', findTrigger('[[Pro]] x'), null);
 
-      const { sectionOf } = await import('./static/js/notes/markdown.js');
+      const { linkRest } = await import('./static/js/notes/wikilinks.js');
+      for (const [after, want] of [[']] x', 2], [' plan]] x', 7], ['|Alias]]', 8], [' and [[B]]', 0], ['\n]]', 0], ['', 0]]) same('rest ' + after, linkRest(after), want);
+
+      const { allMatches } = await import('./static/js/notes/find.js');
+      same('find', allMatches('İş foo FOO', 'foo'), [3, 7]);
+
+      const { sectionOf, tagsToButtons } = await import('./static/js/notes/markdown.js');
+      const tags = text => tagsToButtons(text, html => `<${html.match(/data-tag="(.*?)"/)[1]}>`);
+      same('tags', tags('#a see #b/c (#d) [go](#setup) x#e'), '<a> see <b/c> (#d) [go](#setup) x#e');
+      for (const [text, tag] of TAGS) {
+        same('tag ' + text, tagsToButtons(`see ${text} there`, html => `<${html}>`).match(/data-tag="(.*?)"/)?.[1] ?? null, tag);
+      }
+      same('typing a tag', findTrigger('see #Caf\u00e9'), { kind: 'tag', start: 4, query: 'caf\u00e9' });
       same('section', sectionOf('# A\nx\n## B\ny\n### C\nz\n## D\nw', 'B'), '## B\ny\n### C\nz');
       same('no section', sectionOf('# A', 'Q'), null);
 
@@ -317,6 +480,91 @@ def test_notes_editing_rules():
     """)
 
 
+def test_unsaved_note_text_is_never_replaced_without_asking():
+    """The editor keeps text on screen that the server did not take, until the user lets it go."""
+    run_node(r"""
+      const el = () => ({ value: '', textContent: '', innerHTML: '', hidden: false, dataset: {}, style: {}, on: {},
+        classList: { toggle() {}, add() {}, remove() {}, contains: () => false },
+        addEventListener(type, fn) { (this.on[type] ??= []).push(fn); }, setAttribute() {}, closest: () => null,
+        querySelector: () => null, querySelectorAll: () => [], append() {}, replaceChildren() {} });
+      document.querySelectorAll = () => [];
+      document.createElement = el;
+      globalThis.localStorage = { getItem: key => (key === 'routine.notes.mode' ? 'source' : null), setItem() {} };
+      const asked = [];
+      let answer = false;
+      globalThis.window = { confirm: text => { asked.push(text); return answer; }, location: {} };
+
+      const notes = { 1: { id: 1, title: 'A', content: 'a', updated_at: 'v1' }, 2: { id: 2, title: 'B', content: 'b', updated_at: 'v1' } };
+      let refuse = null; // [status, body] for every save
+      let slow = null; // runs while a note is on its way
+      let during = null; // runs while a save is on its way
+      const versions = []; // what every save said it was based on
+      globalThis.fetch = async (path, options = {}) => {
+        const note = notes[path.split('/').pop()];
+        let [status, body] = [200, note];
+        if (options.method === 'PATCH') {
+          versions.push(options.headers.get('If-Match'));
+          if (during) { const run = during; during = null; [status, body] = await run() || [status, body]; }
+          if (status !== 200) { /* this one save was refused */ }
+          else if (refuse) [status, body] = refuse;
+          else body = Object.assign(note, JSON.parse(options.body), { updated_at: `v${Number(note.updated_at.slice(1)) + 1}` });
+        } else if (slow) { const run = slow; slow = null; await run(); }
+        return { status, ok: status < 400, redirected: false, headers: { get: () => 'application/json' }, json: async () => structuredClone(body) };
+      };
+
+      const names = ['shell', 'titleEl', 'textarea', 'previewEl', 'propsEl', 'propsBody', 'statusEl', 'wordCountEl', 'pinBtn', 'folderSelect', 'conflictBar', 'tabsEl'];
+      const e = Object.fromEntries(names.map(name => [name, el()]));
+      const { createEditor } = await import('./static/js/notes/editor.js');
+      const editor = createEditor({ elements: e, getKnownTitles: () => new Set(), onSaved() {}, onTitleDraft() {} });
+      const type = text => { e.textarea.value = text; e.textarea.on.input.forEach(fn => fn({})); };
+
+      await editor.loadNote(1);
+      type('saved on leaving');
+      await editor.loadNote(2);
+      same('normal switch', [notes[1].content, e.textarea.value, asked.length], ['saved on leaving', 'b', 0]);
+
+      refuse = [400, { error: 'Note exceeds 1 MB size limit.' }];
+      type('too long');
+      same('stay', [await editor.loadNote(1), e.textarea.value, asked.length], [null, 'too long', 1]);
+      if (!asked[0].includes('1 MB') || !e.statusEl.textContent.includes('1 MB')) throw new Error('the reason is missing');
+      refuse = null;
+      await editor.loadNote(1);
+      same('saved once it can be', [notes[2].content, asked.length], ['too long', 1]);
+
+      refuse = [409, { error: 'x', server_note: { ...notes[1], content: 'theirs', updated_at: 'v9' } }];
+      type('mine');
+      same('conflict stays', [await editor.loadNote(2), e.textarea.value, e.conflictBar.hidden], [null, 'mine', false]);
+      same('settle says no', await editor.settle(), false);
+      answer = true;
+      await editor.loadNote(2);
+      same('let go', [e.textarea.value, e.conflictBar.hidden, notes[1].content], ['too long', true, 'saved on leaving']);
+
+      refuse = null;
+      slow = async () => type('typed while the other note loads');
+      await editor.loadNote(1);
+      same('typed during loading', [notes[2].content, e.textarea.value], ['typed while the other note loads', 'saved on leaving']);
+
+      asked.length = 0;
+      type('one');
+      during = async () => type('one two');
+      same('typed during a save is saved too, without a question', [await editor.settle(), notes[1].content, asked], [true, 'one two', []]);
+      type('slow');
+      const pause = ms => new Promise(done => setTimeout(done, ms));
+      during = async () => { type('slow and later'); await pause(500); during = () => pause(50); };
+      same('a save that takes longer than the pause in typing', [await editor.settle(), notes[1].content, asked], [true, 'slow and later', []]);
+      type('old');
+      during = async () => { type('old and new'); return [500, { error: 'x' }]; };
+      await editor.flush();
+      await editor.flush();
+      same('a save that failed does not bring older text back', notes[1].content, 'old and new');
+      type('first');
+      const saving = editor.flush();
+      type('first and last');
+      await Promise.all([saving, editor.flush({ keepalive: true })]);
+      same('closing the page during a save', [notes[1].content, versions.at(-1)], ['first and last', null]);
+    """)
+
+
 def test_frontend_logic():
     """Plain-logic checks of the JS modules."""
     run_node("""
@@ -330,10 +578,27 @@ def test_frontend_logic():
         [175, 70, '22.9 Healthy weight'], [100, 18.4, '18.4 Underweight'], [100, 18.5, '18.5 Healthy weight'],
         [100, 24.96, '25 Overweight'], [100, 30, '30 Obesity'], [1.75, 70, null], [175, 0, null],
       ]) if (cat(cm, kg) !== want) throw new Error(`bmi ${cm}/${kg}: ${cat(cm, kg)}`);
+      same('long whole numbers stay exact', evaluate('1234567890123+1'), 1234567890124);
+      for (const [sum, want] of [
+        ['0.1+0.2', 0.3], ['0.1+0.2-0.3', 0], ['1000.1-1000', 0.1], ['(1000.1-1000)-0.1', 0], ['200*1.1', 220], ['0.9 mod 0.3', 0], ['814 mod 0.666', 0.148],
+        ['sin(180)', 0], ['cos(90)', 0], ['tan(180)', 0], ['sin(36000030)', 0.5], ['sqrt(2)^2-2', 0], ['asin(0.5)', 30],
+      ]) same('rounding noise goes: ' + sum, evaluate(sum), want);
+      for (const [sum, want] of [
+        ['1.6*10^-19', 1.6e-19], ['6.626*10^-34*3*10^8', 1.9878e-25], ['1/10^13', 1e-13], ['exp(-30)', 9.3576229688402e-14],
+        ['sqrt(10^-30)', 1e-15], ['10^-19+2*10^-19', 3e-19], ['12345678901.23+1', 12345678902.23], ['1000000000.005', 1000000000.005],
+        ['1234567890123456-1234567890123455', 1], ['10^15 mod 7', 6], ['200+10%', 220],
+      ]) same('small and long numbers stay: ' + sum, evaluate(sum), want);
+      same('a very small angle', evaluate('sin(10^-13)', { angle: 'RAD' }), 1e-13);
+      near(evaluate('2e+1', {}), 2 * Math.E + 1);
+      near(evaluate('3e-1', {}), 3 * Math.E - 1);
       near(evaluate('ncr(200,2)', {}), 19900);
       near(evaluate('npr(200,2)', {}), 39800);
       near(evaluate('ncr(5,0)', {}), 1);
-      const { deleteLast } = await import('./static/js/calculator.js');
+      const { asInput, deleteLast, keepAnswer } = await import('./static/js/calculator.js');
+      for (const big of [1e21, -2.5e-9]) same('a very big or small answer is read back', evaluate(asInput(big) + '*2'), big * 2);
+      const next = (answer, token) => keepAnswer(asInput(answer), token) + token;
+      same('the square of a negative answer', evaluate(next(-5, '^2')), 25);
+      same('typing after an answer', [next(-5, '+'), next(5, '^2'), next(5, '7'), next(5, 'sin(')], ['-5+', '5^2', '7', 'sin(']);
       for (const [from, want] of [
         ['2*sin(', '2*'], ['asin(', ''], ['log2(', ''], ['12', '1'], ['7 mod ', '7'], ['21/(', '21/'], ['pi', ''],
         ['1 << 2', '1 << '], ['A AND ', 'A'], ['5<<', '5'], ['2ln(', '2'], ['eln(', 'e'], ['', ''],
@@ -347,9 +612,14 @@ def test_frontend_logic():
         const got = c ? [c.kind, c.title, c.body].join('|') : '';
         if (got !== want) throw new Error(`callout ${html}: ${got}`);
       }
-      const { lateNewReminders } = await import('./static/js/notifications.js');
+      const { dueReminders, lateNewReminders } = await import('./static/js/notifications.js');
       const task = (id, start_time) => ({ id, date: '2026-12-18', start_time, all_day: false, reminders: [0] });
       const now = new Date('2026-12-18T15:00:00').getTime();
       const late = lateNewReminders([task(1, '09:00')], [task(1, '09:00'), task(2, '09:00'), task(3, '15:00')], now);
       if (late.length !== 1 || !late[0].startsWith('2|')) throw new Error(JSON.stringify(late));
+      const due = (change, at, fired = {}) => dueReminders([{ ...task(1, '15:00'), reminders: [30], ...change }], new Date(`2026-12-${at}`).getTime(), fired).length;
+      same('30 minutes before', [due({}, '18T14:29'), due({}, '18T14:30')], [0, 1]);
+      same('missed while closed, but not for longer than 12 hours', [due({}, '19T02:29'), due({}, '19T02:31')], [1, 0]);
+      same('an all-day task counts from 09:00', [due({ all_day: true }, '18T08:29'), due({ all_day: true }, '18T08:30')], [0, 1]);
+      same('done or already shown', [due({ completed: true }, '18T14:30'), due({}, '18T14:30', { '1|2026-12-18|15:00|30': 1 })], [0, 0]);
     """)

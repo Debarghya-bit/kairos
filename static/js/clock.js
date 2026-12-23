@@ -2,7 +2,8 @@ import { accountKey } from './account-storage.js';
 import { api } from './api.js';
 import { setText } from './frame.js';
 import { openModal } from './modal.js';
-import { notify } from './notifications.js';
+import { allowNotifications, notify } from './notifications.js';
+import { localDateString } from './task-format.js';
 
 export function playAlarmChime() {
   try {
@@ -160,9 +161,6 @@ export function initClock() {
       playAlarmChime();
       notify({ title: 'Timer finished', body: `Your ${formatTime(state.timerTotal, false)} countdown is done.`, kind: 'timer', sound: false });
       navigator.vibrate?.([180, 90, 180]);
-      if (window.Notification?.permission === 'granted') {
-        new Notification('Kairos timer finished');
-      }
     }
   };
 
@@ -176,9 +174,7 @@ export function initClock() {
     }
     if (state.remaining <= 0) setTimerFromInputs();
     if (state.remaining <= 0) return;
-    if (window.Notification?.permission === 'default') {
-      Notification.requestPermission().catch(() => {});
-    }
+    allowNotifications();
     state.timerEnd = performance.now() + state.remaining;
     timerToggle.textContent = 'Pause';
     timerTick();
@@ -287,11 +283,6 @@ export function initClock() {
   const pomoLongIn = $('#pomo-long-mins');
   const pomoPane = modal.querySelector('[data-clock-pane="pomodoro"]');
 
-  const todayKey = () => {
-    const d = new Date();
-    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  };
-
   const loadPomoPrefs = () => {
     try {
       const raw = JSON.parse(localStorage.getItem(accountKey('routine.pomo')) || '{}');
@@ -300,11 +291,11 @@ export function initClock() {
         short: Math.max(1, Math.min(60, Number(raw.short) || 5)),
         long: Math.max(1, Math.min(90, Number(raw.long) || 15)),
         auto: Boolean(raw.auto),
-        sessionsDate: raw.sessionsDate || todayKey(),
-        sessions: raw.sessionsDate === todayKey() ? Number(raw.sessions) || 0 : 0,
+        sessionsDate: raw.sessionsDate || localDateString(),
+        sessions: raw.sessionsDate === localDateString() ? Number(raw.sessions) || 0 : 0,
       };
     } catch {
-      return { focus: 25, short: 5, long: 15, auto: false, sessionsDate: todayKey(), sessions: 0 };
+      return { focus: 25, short: 5, long: 15, auto: false, sessionsDate: localDateString(), sessions: 0 };
     }
   };
 
@@ -327,7 +318,7 @@ export function initClock() {
         short: pomo.short,
         long: pomo.long,
         auto: pomo.auto,
-        sessionsDate: todayKey(),
+        sessionsDate: localDateString(),
         sessions: pomo.sessions,
       })
     );
@@ -355,7 +346,7 @@ export function initClock() {
     const minutes = Math.floor((pomo.savedMs - pomo.remainingMs + 500) / 60000);
     if (minutes < 1) return;
     pomo.savedMs -= minutes * 60000;
-    api('/api/stats/focus', { method: 'POST', body: JSON.stringify({ date: todayKey(), minutes }) })
+    api('/api/stats/focus', { method: 'POST', body: JSON.stringify({ date: localDateString(), minutes }) })
       .catch(() => {}); // only this minute is lost
   };
 
@@ -381,9 +372,9 @@ export function initClock() {
   let renderedPhase = '';
   const renderPomo = (forceEmit = false) => {
     if (!pomoDisplay) return;
-    if (pomo.sessionsDate !== todayKey()) {
+    if (pomo.sessionsDate !== localDateString()) {
       // The app stayed open past midnight: start today's count at zero.
-      pomo.sessionsDate = todayKey();
+      pomo.sessionsDate = localDateString();
       pomo.sessions = 0;
     }
     setText(pomoDisplay, formatTime(pomo.remainingMs, false));
@@ -414,6 +405,11 @@ export function initClock() {
     pomo.phase = phase;
     refillPomo();
     renderPomo();
+  };
+
+  /** Use a new length at once, unless the phase is running. One that is paused only starts over when its own length changed. */
+  const applyPomoLengths = () => {
+    if (!pomo.timeout && pomo.totalMs !== phaseDurationMs(pomo.phase)) setPomoPhase(pomo.phase);
   };
 
   const advancePomoPhase = completedNaturally => {
@@ -453,9 +449,6 @@ export function initClock() {
       sound: false,
     });
     navigator.vibrate?.([180, 90, 180]);
-    if (window.Notification?.permission === 'granted') {
-      new Notification(`Pomodoro ${finishedLabel} finished`);
-    }
     advancePomoPhase(true);
     if (pomo.auto) {
       pomo.endAt = performance.now() + pomo.remainingMs;
@@ -474,9 +467,7 @@ export function initClock() {
       return;
     }
     if (pomo.remainingMs <= 0) refillPomo();
-    if (window.Notification?.permission === 'default') {
-      Notification.requestPermission().catch(() => {});
-    }
+    allowNotifications();
     pomo.endAt = performance.now() + pomo.remainingMs;
     pomoToggle.textContent = 'Pause';
     pomoTick();
@@ -500,10 +491,7 @@ export function initClock() {
     pomo.short = Math.max(1, Math.min(60, Number(pomoShortIn?.value) || 5));
     pomo.long = Math.max(1, Math.min(90, Number(pomoLongIn?.value) || 15));
     savePomoPrefs();
-    if (!pomo.timeout) {
-      refillPomo();
-      renderPomo();
-    }
+    applyPomoLengths();
   });
 
   setPomoPhase('focus', true);
@@ -518,11 +506,9 @@ export function initClock() {
     if (pomoShortIn) pomoShortIn.value = String(pomo.short);
     if (pomoLongIn) pomoLongIn.value = String(pomo.long);
     if (pomoAutoEl) pomoAutoEl.checked = pomo.auto;
-    if (!pomo.timeout) {
-      refillPomo();
-      renderPomo(true);
-    }
+    applyPomoLengths();
   });
+  document.addEventListener('routine:day-changed', () => renderPomo(true)); // the count of today starts at zero
 
   document.addEventListener('routine:open-pomo', () => {
     modal.querySelectorAll('[data-clock-tab]').forEach(btn => {

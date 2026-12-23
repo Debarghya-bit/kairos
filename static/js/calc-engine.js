@@ -28,8 +28,8 @@ export function evaluate(expression, { angle = 'DEG', ans = 0 } = {}) {
   let pos = 0;
   const peek = () => tokens[pos];
   const take = () => tokens[pos++];
-  const snap = n => (Math.abs(n) < 1e-12 ? 0 : n);
-  const radians = n => (angle === 'DEG' ? (n * Math.PI) / 180 : angle === 'GRAD' ? (n * Math.PI) / 200 : n);
+  // Whole turns go first: they are exact in degrees, but not as a multiple of pi.
+  const radians = n => (angle === 'DEG' ? ((n % 360) * Math.PI) / 180 : angle === 'GRAD' ? ((n % 400) * Math.PI) / 200 : n);
   const degrees = n => (angle === 'DEG' ? (n * 180) / Math.PI : angle === 'GRAD' ? (n * 200) / Math.PI : n);
 
   function primary() {
@@ -54,9 +54,8 @@ export function evaluate(expression, { angle = 'DEG', ans = 0 } = {}) {
       } else {
         value = val(primary());
       }
-      if (['sin', 'cos', 'tan'].includes(token)) {
-        value = radians(value);
-      }
+      const ofAngle = ['sin', 'cos', 'tan'].includes(token);
+      if (ofAngle) value = radians(value);
       if (token === 'tan' && Math.abs(Math.cos(value)) < 1e-12) {
         throw new CalcError('Undefined');
       }
@@ -65,9 +64,10 @@ export function evaluate(expression, { angle = 'DEG', ans = 0 } = {}) {
         throw new CalcError(token === 'tan' ? 'Undefined' : 'Invalid input');
       }
       if (['asin', 'acos', 'atan'].includes(token)) {
-        return snap(degrees(result));
+        return degrees(result);
       }
-      return snap(result);
+      // sin(180) is a tiny number instead of 0, because pi is not exact.
+      return ofAngle && Math.abs(result) < Math.abs(value) * 1e-15 ? 0 : result;
     }
 
     if (token === 'npr' || token === 'ncr' || token === 'root') {
@@ -122,24 +122,26 @@ export function evaluate(expression, { angle = 'DEG', ans = 0 } = {}) {
       if ((op === '/' || op === 'mod') && right === 0) {
         throw new CalcError('Cannot divide by zero');
       }
-      left = op === '*' ? val(left) * right : op === '/' ? val(left) / right : val(left) % right;
+      left = op === '*' ? val(left) * right : op === '/' ? val(left) / right : trimNoise(val(left) % right, val(left));
     }
     return left;
   }
 
   function add() {
     let left = multiply();
+    let largest = 0;
     while (['+', '-'].includes(peek())) {
       const op = take();
       const right = multiply();
       const r = val(right);
       const delta = right?.percent ? val(left) * r : r;
+      largest = Math.max(largest, Math.abs(val(left)), Math.abs(delta));
       left = op === '+' ? val(left) + delta : val(left) - delta;
     }
-    return left;
+    return largest ? trimNoise(left, largest) : left;
   }
 
-  const result = snap(val(add()));
+  const result = val(add());
   if (pos !== tokens.length) throw new CalcError('Invalid input');
   if (!Number.isFinite(result)) throw new CalcError('Invalid input');
   return round(result);
@@ -256,9 +258,9 @@ function val(x) {
   return typeof x === 'object' ? x.value : x;
 }
 
+/** `e` is always the number 2.718…; a capital E means "times ten to the power", as in 1E+21. */
 function tokenize(raw) {
   const input = String(raw)
-    .toLowerCase()
     .replaceAll('π', 'pi')
     .replace(/×/g, '*')
     .replace(/÷/g, '/')
@@ -267,7 +269,7 @@ function tokenize(raw) {
 
   const found =
     input.match(
-      /(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|asinh|acosh|atanh|asin|acos|atan|sinh|cosh|tanh|sqrt|cbrt|root|log2|sin|cos|tan|log|ln|exp|abs|npr|ncr|ans|pi|mod|e|[()+\-*/^%!,]/g
+      /(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?|asinh|acosh|atanh|asin|acos|atan|sinh|cosh|tanh|sqrt|cbrt|root|log2|sin|cos|tan|log|ln|exp|abs|npr|ncr|ans|pi|mod|e|[()+\-*/^%!,]/g
     ) || [];
 
   if (found.join('') !== input) throw new CalcError('Invalid input');
@@ -331,8 +333,15 @@ function combinations(kind, n, r) {
   return result;
 }
 
+/** Hides noise such as 0.30000000000000004. Whole numbers have none. */
 function round(value) {
-  return Number(value.toPrecision(12));
+  return Number.isSafeInteger(value) ? value : Number(value.toPrecision(14));
+}
+
+/** A sum or a remainder is only exact to 15 digits of its largest part: 1000.1 - 1000 is 0.1, not 0.1000000000000227. */
+function trimNoise(value, largest) {
+  const decimals = 14 - Math.floor(Math.log10(Math.abs(largest)));
+  return decimals >= 0 && decimals <= 100 ? Number(value.toFixed(decimals)) : value;
 }
 
 const BMI_CATEGORIES = [

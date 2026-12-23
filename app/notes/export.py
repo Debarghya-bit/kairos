@@ -13,13 +13,14 @@ from .links import (
     build_title_lookup,
     refresh_incoming_targets,
     sync_note_metadata,
+    titles_in_use,
     unique_title,
 )
-from .models import Folder
+from .models import Folder, folder_paths
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
-MAX_ZIP_ENTRIES = 2000
+MAX_ZIP_ENTRIES = 10_000
 ALLOWED_NOTE_EXTS = {".md", ".markdown"}
 ALLOWED_UPLOAD_EXTS = ALLOWED_NOTE_EXTS | {".zip"}
 
@@ -27,6 +28,12 @@ ALLOWED_UPLOAD_EXTS = ALLOWED_NOTE_EXTS | {".zip"}
 def _title_from(stem):
     """File name -> title, without the marks a link could not reach."""
     return " ".join(TITLE_MARKS.sub("", stem).split())
+
+
+def _zip_title(info, stem):
+    """The title that build_export_zip() stored with a note, unless the file was renamed since."""
+    title = info.comment.decode("utf-8", errors="replace")
+    return title if title and stem.startswith(_safe_segment(title)) else stem
 
 
 def _safe_segment(name, fallback="untitled"):
@@ -37,39 +44,15 @@ def _safe_segment(name, fallback="untitled"):
     return cleaned[:100]
 
 
-def _folder_path_map(user_id):
-    folders = Folder.query.filter_by(user_id=user_id).all()
-    by_id = {f.id: f for f in folders}
-    cache = {}
-
-    def resolve(fid):
-        if not fid or fid not in by_id:
-            return []
-        if fid in cache:
-            return cache[fid]
-        parts = []
-        cur = by_id.get(fid)
-        seen = set()
-        while cur and cur.id not in seen:
-            seen.add(cur.id)
-            parts.append(_safe_segment(cur.name, "folder"))
-            cur = by_id.get(cur.parent_id)
-        res = list(reversed(parts))
-        cache[fid] = res
-        return res
-
-    return {f.id: resolve(f.id) for f in folders}
-
-
 def build_export_zip(user_id):
-    folder_paths = _folder_path_map(user_id)
+    paths = {fid: [_safe_segment(name, "folder") for name in names] for fid, names in folder_paths(user_id).items()}
     notes = Note.query.filter_by(user_id=user_id).order_by(Note.id.asc()).all()
     buf = io.BytesIO()
     used_paths = set()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for note in notes:
-            parts = list(folder_paths.get(note.folder_id, []))
-            stem = _safe_segment(note.title, f"note-{note.id}")
+            parts = list(paths.get(note.folder_id, []))
+            stem = _safe_segment(note.title)
             rel = "/".join(parts + [f"{stem}.md"])
             idx = 2
             while rel.lower() in used_paths:
@@ -77,6 +60,7 @@ def build_export_zip(user_id):
                 idx += 1
             used_paths.add(rel.lower())
             zf.writestr(rel, (note.content or "").encode("utf-8"))
+            zf.getinfo(rel).comment = note.title.encode("utf-8")  # a file name cannot hold every title, such as "Q&A?"
     buf.seek(0)
     return buf
 
@@ -127,6 +111,18 @@ def import_notes_upload(user_id, files):
     folder_cache = {}
     imported = []
     lookup = build_title_lookup(user_id)
+    titles = titles_in_use(user_id)
+
+    def add_note(name, data, folder_id=None):
+        title = unique_title(user_id, _title_from(name), existing=titles)
+        titles.add(title.lower())
+        text = data.decode("utf-8-sig", errors="replace")  # some Windows programs start a file with a BOM
+        note = Note(title=title, content=text, user_id=user_id, folder_id=folder_id, migrated_md=True)
+        db.session.add(note)
+        db.session.flush()
+        sync_note_metadata(note, lookup=lookup)
+        imported.append(note)
+
     total_bytes = 0
     total_uncompressed = 0
 
@@ -143,14 +139,7 @@ def import_notes_upload(user_id, files):
         if ext in ALLOWED_NOTE_EXTS:
             if len(raw) > MAX_NOTE_BYTES:
                 raise ValueError(f"Note '{filename}' exceeds 1 MB limit.")
-            text_content = raw.decode("utf-8", errors="replace")
-            stem = os.path.splitext(filename)[0]
-            title = unique_title(user_id, _title_from(stem))
-            note = Note(title=title, content=text_content, user_id=user_id, migrated_md=True)
-            db.session.add(note)
-            db.session.flush()
-            sync_note_metadata(note, lookup=lookup)
-            imported.append(note)
+            add_note(os.path.splitext(filename)[0], raw)
             continue
 
         # Zip archive
@@ -178,25 +167,13 @@ def import_notes_upload(user_id, files):
                 if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
                     raise ValueError("Uncompressed archive exceeds 50 MB limit.")
                 try:
-                    data = zf.read(info.filename)
+                    data = zf.read(info)
                 except (RuntimeError, NotImplementedError, zipfile.BadZipFile) as exc:
                     raise ValueError("This archive is password-protected or damaged.") from exc
                 if len(data) > MAX_NOTE_BYTES:
                     raise ValueError(f"Entry '{info.filename}' exceeds 1 MB limit.")
                 folder_id = _get_or_create_folder_chain(user_id, parts[:-1], folder_cache)
-                stem = PurePosixPath(parts[-1]).stem
-                title = unique_title(user_id, _title_from(stem))
-                note = Note(
-                    title=title,
-                    content=data.decode("utf-8", errors="replace"),
-                    user_id=user_id,
-                    folder_id=folder_id,
-                    migrated_md=True,
-                )
-                db.session.add(note)
-                db.session.flush()
-                sync_note_metadata(note, lookup=lookup)
-                imported.append(note)
+                add_note(_zip_title(info, PurePosixPath(parts[-1]).stem), data, folder_id)
 
     refresh_incoming_targets(user_id)
     db.session.commit()

@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { notify } from './notifications.js';
-import { localDateString } from './tasks.js';
+import { localDateString } from './task-format.js';
 
 const events = n => `${n} ${n === 1 ? 'event' : 'events'}`;
 
@@ -22,11 +22,13 @@ export function initCalendarFile() {
     body.append('today', localDateString());
     input.value = ''; // so the same file can be chosen again
     try {
-      const { added, known, past, once, unreadable } = await api('/api/calendar/import', { method: 'POST', body });
+      const { added, known, past, once, missed, moved, unreadable } = await api('/api/calendar/import', { method: 'POST', body });
       const notes = [
         known && `${events(known)} already in Kairos`,
         past && `${events(past)} in the past skipped`,
         once && `${events(once)} with a repeat Kairos does not have, added once`,
+        missed && `${events(missed)} with such a repeat not added, because the first day is over or cancelled`,
+        moved && `${moved} later ${moved === 1 ? 'change' : 'changes'} to a repeating event not followed, so its usual day still shows`,
         unreadable && `${events(unreadable)} could not be read`,
       ].filter(Boolean);
       notify({ title: `${events(added)} added to your calendar`, body: notes.join(' · '), sound: false });

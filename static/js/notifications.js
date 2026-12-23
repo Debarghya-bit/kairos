@@ -1,7 +1,7 @@
 import { accountKey } from './account-storage.js';
 import { api } from './api.js';
 import { playAlarmChime } from './clock.js';
-import { localDateString } from './tasks.js';
+import { localDateString } from './task-format.js';
 import { escapeHtml } from './text.js';
 
 const MAX_ITEMS = 60;
@@ -11,6 +11,7 @@ const CHECK_MS = 15000;
 // Reminders missed while the app was closed still show if they are less than this late.
 const LATE_LIMIT_MS = 12 * 3600 * 1000;
 const FETCH_DAYS_AHEAD = 29; // reminders can be up to 4 weeks before a task
+export const MORNING_HOUR = 5; // someone still working after midnight is not asked or told about the new day yet
 
 export const TIMED_PRESETS = [0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080];
 export const ALL_DAY_PRESETS = [0, 1440, 2880, 10080];
@@ -137,6 +138,18 @@ function toast(item) {
   bell?.classList.add('is-ringing');
 }
 
+/** A browser has to ask before notifySystem() may show anything; the app's own window does not. */
+export function allowNotifications() {
+  if (!window.pywebview && window.Notification?.permission === 'default') Notification.requestPermission().catch(() => {});
+}
+
+/** Tell Windows too. Nobody sees the page while its window is hidden, minimised or covered. */
+function notifySystem(title, body) {
+  const desktop = window.pywebview?.api;
+  if (desktop?.notify) desktop.notify(title, body); // knows whether the window is in front
+  else if (!document.hasFocus() && window.Notification?.permission === 'granted') new Notification(title, { body });
+}
+
 /** Push a notification into the panel and pop it out as a toast. */
 export function notify({ title, body = '', kind = 'info', sound = true }) {
   const item = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, title, body, kind, at: Date.now(), read: false };
@@ -144,6 +157,7 @@ export function notify({ title, body = '', kind = 'info', sound = true }) {
   save();
   render();
   if (panel?.hidden !== false) toast(item); // an open panel already shows it
+  notifySystem(title, body);
   if (sound) playAlarmChime();
   return item;
 }
@@ -241,7 +255,7 @@ function checkReminders() {
 
 function checkDigest() {
   const today = localDateString();
-  if (localStorage.getItem(digestKey()) === today) return;
+  if (localStorage.getItem(digestKey()) === today || new Date().getHours() < MORNING_HOUR) return;
   const todays = tasks.filter(t => t.date === today && !t.completed);
   if (!todays.length) return; // try again once today has tasks
   localStorage.setItem(digestKey(), today);

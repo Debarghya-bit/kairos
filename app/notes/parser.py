@@ -1,9 +1,11 @@
 import re
+from itertools import takewhile
+from unicodedata import category
 
 WIKILINK_RE = re.compile(r"(!?)\[\[([^\[\]\n]+?)\]\]")
 URL_RE = re.compile(r"https?://[^\s<>()]+")
 MD_LINK_DEST_RE = re.compile(r"\]\([^)\n]+\)")
-TAG_RE = re.compile(r"(?:^|(?<=\s))#([A-Za-z0-9_/-]*[A-Za-z_][A-Za-z0-9_/-]*)")
+TAG_RE = re.compile(r"(?:^|(?<=\s))#(\S+)")
 
 MAX_LINKS_PER_NOTE = 500
 
@@ -166,20 +168,27 @@ def parse_links(text):
     return links
 
 
+def _tag_of(word):
+    """The tag a word starts with, or "". The same rule as TAG_CHARS in static/js/notes/markdown.js."""
+    # Letters, marks and numbers of every language; the two joiners are part of words in some of them.
+    name = "".join(takewhile(lambda c: c in "_/-\u200c\u200d" or category(c)[0] in "LMN", word))
+    return name.strip("/").lower() if any(c == "_" or category(c)[0] == "L" for c in name) else ""
+
+
 def parse_tags(text):
     """Extract normalized tags from frontmatter and body outside code/URLs."""
     props, body_start = parse_frontmatter(text)
     tags = set()
     for t in _as_str_list(props.get("tags") or props.get("tag") or []):
         cleaned = t.lstrip("#").strip("/").lower()
-        if cleaned and re.match(r"^[A-Za-z0-9_/-]*[A-Za-z_][A-Za-z0-9_/-]*$", cleaned):
+        if cleaned and _tag_of(cleaned) == cleaned:
             tags.add(cleaned[:120])
 
     body = mask_code_and_escapes(text[body_start:])
     body = URL_RE.sub(lambda m: " " * len(m.group(0)), body)
     body = MD_LINK_DEST_RE.sub(lambda m: " " * len(m.group(0)), body)
     for m in TAG_RE.finditer(body):
-        tag = m.group(1).strip("/").lower()
+        tag = _tag_of(m.group(1))
         if tag:
             tags.add(tag[:120])
     return sorted(tags)

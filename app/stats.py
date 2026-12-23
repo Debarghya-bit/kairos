@@ -5,6 +5,7 @@ from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 
 from .extensions import db, json_body
+from .habits import streaks
 from .models import FocusDay, Task
 
 bp = Blueprint("stats", __name__, url_prefix="/api/stats")
@@ -171,26 +172,11 @@ def stats():
             }
         )
 
-    # Current streak ending at anchor (or yesterday if anchor has no completed tasks yet)
-    done_dates = {d for d, items in by_day.items() if any(t.completed for t in items)}
-    streak_cursor = anchor if anchor in done_dates else anchor - timedelta(days=1)
-    current_streak = 0
-    while streak_cursor in done_dates and streak_cursor >= heatmap_start:
-        current_streak += 1
-        streak_cursor -= timedelta(days=1)
-
-    best_streak = 0
-    run = 0
-    for offset in range(84):
-        day = heatmap_start + timedelta(days=offset)
-        if day > anchor:
-            break
-        if day in done_dates:
-            run += 1
-            if run > best_streak:
-                best_streak = run
-        else:
-            run = 0
+    # Streaks count every finished day, not only the 12 weeks of the heatmap.
+    done_days = db.session.query(Task.due_date).filter(
+        Task.user_id == current_user.id, Task.completed.is_(True), Task.due_date <= anchor, Task.priority.in_(selected_priorities),
+    ).distinct()
+    current_streak, best_streak = streaks([day for (day,) in done_days], anchor)
 
     return jsonify(
         {

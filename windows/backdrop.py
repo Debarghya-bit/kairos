@@ -169,5 +169,8 @@ class DesktopApi:
     def set_desktop_option(self, name="", on=False) -> dict:
         return self._companion.set_option(str(name), bool(on))
 
+    def notify(self, title="", body="") -> None:
+        self._companion.notify(str(title), str(body))
+
     def set_backdrop(self, mode="none", dark=False) -> bool:
         return bool(self._controller.apply(str(mode), bool(dark)))

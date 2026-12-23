@@ -121,6 +121,7 @@ class Companion:
                 self._later(self.open_window)()
 
         icon.MouseClick += clicked
+        icon.BalloonTipClicked += self._later(self.open_window)
         icon.Visible = True
         self._icon = icon
 
@@ -152,6 +153,16 @@ class Companion:
     def open_window(self) -> None:
         bring_to_front(self._window.native.Handle.ToInt64())
 
+    def notify(self, title: str, body: str) -> None:
+        """Show a Windows notification, unless the user is looking at the window, which shows its own."""
+        form, icon = self._window.native, self._icon
+        if icon is None or ctypes.windll.user32.GetForegroundWindow() == form.Handle.ToInt64():
+            return
+        from System import Action  # type: ignore
+        from System.Windows.Forms import ToolTipIcon  # type: ignore
+
+        form.BeginInvoke(Action(lambda: icon.ShowBalloonTip(10000, title[:63], body[:255] or " ", ToolTipIcon.Info)))
+
     def quit(self) -> None:
         self._quitting = True
         self._window.destroy()
@@ -171,11 +182,17 @@ class Companion:
                 bring_to_front(self._quick.native.Handle.ToInt64())
                 return
             # A new page each time: it always has the current account and theme, and uses no memory in between.
-            self._quick = webview.create_window(
+            quick = self._quick = webview.create_window(
                 "Kairos quick add", f"{self._url}/quick-add", width=560, height=148, min_size=(300, 100),
                 frameless=True, easy_drag=False, on_top=True, resizable=False, js_api=_QuickAddApi(self),
             )
-            bring_to_front(self._quick.native.Handle.ToInt64())
+            quick.events.closed += lambda: self._forget(quick)
+            bring_to_front(quick.native.Handle.ToInt64())
+
+    def _forget(self, quick) -> None:
+        """The box was closed without asking us, with Alt+F4: the next hotkey opens a new one."""
+        if self._quick is quick:
+            self._quick = None
 
     def close_quick_add(self) -> None:
         with self._quick_lock:

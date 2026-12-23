@@ -31,8 +31,17 @@ const WORDS = ['ans', ...[...SCI_PRIMARY, ...SCI_SECONDARY, ...PROG_KEYS].map(([
   .filter(key => /[a-z]{2}|[<>]{2}/i.test(key) && !key.startsWith('base:'))
   .sort((a, b) => b.length - a.length);
 
+/** A result as it can be typed again: 1E+21, because a small e is the number 2.718…. */
+export const asInput = value => String(value).replace('e', 'E');
+
 /** DEL takes back one key press: all of "sin(", or one digit. */
 export const deleteLast = expression => expression.slice(0, -(WORDS.find(word => expression.endsWith(word))?.length || 1));
+
+/** What stays of an answer when `token` is typed after it: a number or function starts anew. */
+export const keepAnswer = (answer, token) => {
+  if (/^[0-9.A-F]$/.test(token) || token === '(' || /^[a-z]+\($/.test(token)) return '';
+  return answer.startsWith('-') && /^[\^!]/.test(token) ? `(${answer})` : answer; // -5 squared is 25, but -5^2 is -25
+};
 
 const KEYPAD = [
   'AC', 'DEL', '()', '/',
@@ -78,7 +87,7 @@ export function initCalculator() {
           <select data-calc-mode aria-label="Calculator mode">
             <option value="standard">Standard</option>
             <option value="scientific">Scientific</option>
-            <option value="programmer">Programmer</option>
+            <option value="programmer">Programmer (32-bit)</option>
             <option value="bmi">BMI</option>
           </select>
           <select data-angle aria-label="Angle unit">
@@ -228,7 +237,7 @@ export function initCalculator() {
 
     historyEl.innerHTML =
       history
-        .map((item, idx) => `<button type="button" data-history="${idx}">${escapeHtml(item.input)} = ${item.output}</button>`)
+        .map((item, idx) => `<button type="button" data-history="${idx}">${escapeHtml(item.input)} = ${asInput(item.output)}</button>`)
         .join('') +
       (history.length ? '<button type="button" data-clear-history>Clear history</button>' : '');
   };
@@ -263,14 +272,11 @@ export function initCalculator() {
     if (value === '=') {
       if (!expression.trim()) return;
       try {
-        const output =
-          mode === 'programmer'
-            ? formatProgrammerValue(evaluateProgrammer(expression, base), base)
-            : evaluate(expression, { angle, ans });
-        if (mode !== 'programmer') ans = Number(output);
-        history.unshift({ input: expression, output });
+        ans = mode === 'programmer' ? evaluateProgrammer(expression, base) : evaluate(expression, { angle, ans });
+        const output = mode === 'programmer' ? formatProgrammerValue(ans, base) : ans;
+        history.unshift({ input: expression, output, mode, base, angle });
         history = history.slice(0, 50);
-        expression = String(output);
+        expression = asInput(output);
         afterAnswer = true;
       } catch (err) {
         errorMsg = err instanceof CalcError ? err.message : 'Invalid input';
@@ -282,8 +288,10 @@ export function initCalculator() {
       return;
     }
     // "8" then 1/x, 10ˣ, 2ˣ or MR means 8 × …, not the digits run together.
-    if (value === 'mr' || /^(?:1\/\(|10\^|2\^)$/.test(value)) {
-      if (value === 'mr') value = String(memory);
+    const recalled = value === 'mr' ? memory : value === 'ans' && mode === 'programmer' ? ans : null;
+    if (recalled !== null || /^(?:1\/\(|10\^|2\^)$/.test(value)) {
+      if (recalled !== null) value = mode === 'programmer' ? formatProgrammerValue(recalled, base) : asInput(recalled);
+      if (value.startsWith('-')) value = `(${value})`; // see keepAnswer
       if (afterAnswer) expression = '';
       else if (/[0-9.)!%a-z]$/i.test(expression.trimEnd()) && !/\b(?:mod|AND|OR|XOR|NOT)$/.test(expression.trimEnd())) expression += '*';
     }
@@ -301,9 +309,7 @@ export function initCalculator() {
     }
 
     const token = value === '()' ? smartParen(expression) : value;
-    if (afterAnswer && (/^[0-9.A-F]$/.test(token) || token === '(' || /^[a-z]+\($/.test(token))) {
-      expression = '';
-    }
+    if (afterAnswer) expression = keepAnswer(expression, token);
     afterAnswer = false;
     expression += token;
     updateView();
@@ -318,7 +324,9 @@ export function initCalculator() {
     }
     const histBtn = event.target.closest('[data-history]');
     if (histBtn) {
-      expression = history[Number(histBtn.dataset.history)].input;
+      ({ input: expression, mode, base, angle } = history[Number(histBtn.dataset.history)]);
+      root.querySelector('[data-calc-mode]').value = mode;
+      root.querySelector('[data-angle]').value = angle;
       afterAnswer = false;
       errorMsg = '';
       updateView();

@@ -2,7 +2,7 @@ import { setText } from './frame.js';
 import { accountKey } from './account-storage.js';
 import { api } from './api.js';
 import { isMotionEnabled } from './prefs.js';
-import { localDateString } from './tasks.js';
+import { addDaysToKey, localDateString } from './task-format.js';
 import { chartReady } from './vendor-loader.js';
 import { escapeHtml } from './text.js';
 
@@ -22,6 +22,10 @@ const state = {
   goal: Math.max(1, Math.min(15, Number(localStorage.getItem(accountKey('routine.dailyGoal'))) || 3)),
   drillDate: localDateString(new Date()),
 };
+
+document.addEventListener('routine:day-changed', ({ detail }) => {
+  for (const key of ['anchor', 'drillDate']) if (state[key] === detail.from) state[key] = detail.to;
+});
 
 const targetLinePlugin = {
   id: 'routineTargetLine',
@@ -51,12 +55,6 @@ const targetLinePlugin = {
     ctx.restore();
   },
 };
-
-function shiftDate(iso, deltaDays) {
-  const d = new Date(`${iso}T12:00:00`);
-  d.setDate(d.getDate() + deltaDays);
-  return localDateString(d);
-}
 
 function shiftMonth(iso, deltaMonths) {
   const d = new Date(`${iso}T12:00:00`);
@@ -132,7 +130,7 @@ function bindControls() {
         state.anchor = shiftMonth(state.anchor, dir);
       } else {
         const span = Number(state.range) || 7;
-        state.anchor = shiftDate(state.anchor, dir * span);
+        state.anchor = addDaysToKey(state.anchor, dir * span);
       }
       await showAnalytics(true);
       return;
@@ -550,6 +548,7 @@ async function loadDrilldown(dateStr) {
 
   try {
     const tasks = await api(`/api/tasks?date=${dateStr}`);
+    if (dateStr !== state.drillDate) return; // another day was chosen meanwhile
     const done = tasks.filter(t => t.completed).length;
     metaEl.textContent = tasks.length
       ? `${done} of ${tasks.length} completed`
@@ -571,52 +570,27 @@ async function loadDrilldown(dateStr) {
   }
 }
 
+/** Call draw(0 to 1) for 0.9 s, or only draw(1) without animation. A new run for `key` replaces the last one. */
+function animate(key, animated, draw) {
+  cancelAnimationFrame(animFrames.get(key));
+  if (!animated) return draw(1);
+  draw(0);
+  const started = performance.now();
+  const step = now => {
+    const progress = Math.max(0, Math.min(1, (now - started) / 900));
+    draw(1 - (1 - progress) ** 3);
+    if (progress < 1) animFrames.set(key, requestAnimationFrame(step));
+  };
+  animFrames.set(key, requestAnimationFrame(step));
+}
+
 function count(selector, end, animated, suffix = '') {
   const el = document.querySelector(selector);
-  if (!el) return;
-  const prevId = animFrames.get(selector);
-  if (prevId) {
-    cancelAnimationFrame(prevId);
-    animFrames.delete(selector);
-  }
-  if (!animated) {
-    el.textContent = `${end}${suffix}`;
-    return;
-  }
-  const started = performance.now();
-  const duration = 900;
-  const step = now => {
-    const progress = Math.max(0, Math.min(1, (now - started) / duration));
-    const eased = 1 - (1 - progress) ** 3;
-    setText(el, `${Number(end * eased).toFixed(suffix ? 1 : 0)}${suffix}`);
-    if (progress < 1) animFrames.set(selector, requestAnimationFrame(step));
-    else animFrames.delete(selector);
-  };
-  animFrames.set(selector, requestAnimationFrame(step));
+  if (el) animate(selector, animated, part => setText(el, `${(end * part).toFixed(suffix ? 1 : 0)}${suffix}`));
 }
 
 function sweepEfficiency(pct, animated) {
   const fill = document.querySelector('#efficiency-fill');
-  if (!fill) return;
-  const prevId = animFrames.get('#efficiency-fill');
-  if (prevId) {
-    cancelAnimationFrame(prevId);
-    animFrames.delete('#efficiency-fill');
-  }
   const target = Math.max(0, Math.min(1, pct / 100));
-  if (!animated) {
-    fill.style.transform = `scaleX(${target})`;
-    return;
-  }
-  fill.style.transform = 'scaleX(0)';
-  const started = performance.now();
-  const duration = 900;
-  const step = now => {
-    const progress = Math.max(0, Math.min(1, (now - started) / duration));
-    const eased = 1 - (1 - progress) ** 3;
-    fill.style.transform = `scaleX(${target * eased})`;
-    if (progress < 1) animFrames.set('#efficiency-fill', requestAnimationFrame(step));
-    else animFrames.delete('#efficiency-fill');
-  };
-  animFrames.set('#efficiency-fill', requestAnimationFrame(step));
+  if (fill) animate('#efficiency-fill', animated, part => { fill.style.transform = `scaleX(${target * part})`; });
 }

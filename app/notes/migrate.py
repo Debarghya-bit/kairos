@@ -7,8 +7,9 @@ from sqlalchemy import text
 from ..db_crypto import resolve_sqlite_path
 from ..extensions import db
 from ..models import Note
-from .links import build_title_lookup, sync_note_metadata, unique_title
-from .models import ensure_fts_table
+from .links import build_title_lookup, refresh_incoming_targets, sync_note_metadata, unique_title
+from .models import NoteTag, ensure_fts_table
+from .parser import parse_tags
 from .trash import purge_trash
 
 
@@ -125,8 +126,6 @@ def _backup_sqlite_db(app):
 
 def migrate_notes_schema(app):
     """Non-destructive, idempotent SQLite schema + HTML->Markdown migration for Notes."""
-    _backup_sqlite_db(app)
-
     cols = {row[1] for row in db.session.execute(text("PRAGMA table_info(note)"))}
     if not cols:
         return
@@ -140,18 +139,26 @@ def migrate_notes_schema(app):
         ("migrated_md", "ALTER TABLE note ADD COLUMN migrated_md BOOLEAN NOT NULL DEFAULT 0"),
         ("deleted_at", "ALTER TABLE note ADD COLUMN deleted_at DATETIME"),
     ]
-    changed = False
-    for col_name, ddl in added:
-        if col_name not in cols:
-            db.session.execute(text(ddl))
-            changed = True
-
-    if changed:
+    missing_cols = [ddl for col_name, ddl in added if col_name not in cols]
+    if missing_cols or db.session.execute(text("SELECT 1 FROM note WHERE migrated_md = 0 LIMIT 1")).first():
+        _backup_sqlite_db(app)  # only an upgrade needs a copy, not every new install
+    for ddl in missing_cols:
+        db.session.execute(text(ddl))
+    if missing_cols:
         db.session.execute(text("UPDATE note SET created_at = COALESCE(updated_at, datetime('now')) WHERE created_at IS NULL"))
         db.session.commit()
 
     ensure_fts_table()
     purge_trash()
+
+    # Tags used to end at letters like é: read them again once, in the notes that have such letters.
+    if not db.session.execute(text("PRAGMA user_version")).scalar():
+        for note in Note.query.all():
+            if not (note.content or "").isascii():
+                NoteTag.query.filter_by(note_id=note.id).delete()
+                db.session.add_all(NoteTag(user_id=note.user_id, note_id=note.id, name=t) for t in parse_tags(note.content))
+        db.session.execute(text("PRAGMA user_version = 1"))
+        db.session.commit()
 
     # Convert legacy HTML notes once (migrated_md == 0)
     unmigrated = Note.query.filter_by(migrated_md=False).order_by(Note.id.asc()).all()
@@ -167,6 +174,8 @@ def migrate_notes_schema(app):
             if note.user_id not in lookups:
                 lookups[note.user_id] = build_title_lookup(note.user_id)
             sync_note_metadata(note, lookup=lookups[note.user_id])
+        for user_id in lookups:
+            refresh_incoming_targets(user_id)
         db.session.commit()
     else:
         # Ensure FTS table is populated for any note missing from note_fts
@@ -181,4 +190,6 @@ def migrate_notes_schema(app):
                     if n.user_id not in lookups:
                         lookups[n.user_id] = build_title_lookup(n.user_id)
                     sync_note_metadata(n, lookup=lookups[n.user_id])
+            for user_id in lookups:
+                refresh_incoming_targets(user_id)
             db.session.commit()

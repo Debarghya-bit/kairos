@@ -5,6 +5,7 @@ import {
   applyEdit, continueBlock, formatEdit, indentLines, keepLinkable, pairKey, scrollToPosition, TASK_RE, toggleTask,
 } from './text_edit.js';
 import { isMotionEnabled } from '../prefs.js';
+import { localDateString } from '../task-format.js';
 import { escapeHtml } from '../text.js';
 
 export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, onCreateAndOpen, onFilterTag, onTitleDraft }) {
@@ -18,10 +19,12 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
   let timer = null;
   let derivedTimer = null;
   let pendingSnapshot = null;
+  let latestSnapshot = null; // the newest text that was taken to be saved
   let inFlightPromise = null;
   let openToken = 0;
   let mode = localStorage.getItem('routine.notes.mode') || 'split';
   let conflictServerNote = null;
+  let saveError = '';
 
   const statusWrap = statusEl.closest('.save-status-wrap');
   const setStatus = (msg, isError = false) => {
@@ -73,9 +76,12 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
   const performSave = async (snap, { keepalive = false } = {}) => {
     if (!snap || !snap.id) return;
     // Let an earlier save finish first and send the version it produced; otherwise typing
-    // during a save raises a false conflict. An unload save cannot wait.
+    // during a save raises a false conflict. An unload save cannot wait, so it goes without a version.
+    const unversioned = keepalive && inFlightPromise;
     if (!keepalive && inFlightPromise) await inFlightPromise;
-    const expected = activeNote && activeNote.id === snap.id ? expectedUpdatedAt : snap.expectedUpdatedAt;
+    let expected = activeNote && activeNote.id === snap.id ? expectedUpdatedAt : snap.expectedUpdatedAt;
+    if (unversioned) expected = null;
+    saveError = '';
     setStatus('Saving…');
     try {
       const saved = await updateNote(snap.id, { title: snap.title, content: snap.content }, expected, { keepalive });
@@ -96,14 +102,16 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
       setStatus(renameMsg);
       onSaved(saved);
     } catch (err) {
+      if (snap !== latestSnapshot) return; // newer text is about to be saved, or the note was let go
       if (err instanceof ApiConflictError) {
         conflictServerNote = err.serverNote;
         conflictBar.hidden = false;
+        saveError = 'It was changed somewhere else.';
         setStatus('Save conflict detected', true);
       } else {
-        // A snapshot taken while this save was in flight is newer: keep it, not this one.
-        if (!pendingSnapshot) pendingSnapshot = snap;
-        setStatus('Save failed — retry', true);
+        pendingSnapshot = snap;
+        saveError = err instanceof TypeError ? 'Kairos did not answer.' : err.message; // fetch() reports a lost server as a TypeError
+        setStatus(`Not saved: ${saveError} Click to try again.`, true);
       }
     }
   };
@@ -116,28 +124,50 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
   };
 
   const flush = async ({ keepalive = false } = {}) => {
-    if (timer) {
+    do { // again when something was typed during the save, also when the timer already sent it
       clearTimeout(timer);
       timer = null;
-    }
-    if (pendingSnapshot) {
-      const snap = pendingSnapshot;
-      pendingSnapshot = null;
-      await trackSave(performSave(snap, { keepalive }));
-    } else if (inFlightPromise) {
-      await inFlightPromise;
-    }
+      if (pendingSnapshot) {
+        const snap = pendingSnapshot;
+        pendingSnapshot = null;
+        await trackSave(performSave(snap, { keepalive }));
+      } else {
+        await inFlightPromise;
+      }
+    } while ((pendingSnapshot || inFlightPromise) && !saveError);
+  };
+
+  /** Text that could not be saved is only dropped when the user says so. False means: stay on this note. */
+  const mayLeave = () => {
+    if (!pendingSnapshot && !conflictServerNote) return true;
+    if (!window.confirm(`“${titleEl.value.trim() || 'This note'}” is not saved. ${saveError}\n\nLeave it and lose what you typed?`)) return false;
+    discard();
+    return true;
+  };
+
+  const discard = () => {
+    clearTimeout(timer);
+    timer = null;
+    pendingSnapshot = null;
+    latestSnapshot = null;
+    conflictServerNote = null;
+    conflictBar.hidden = true;
+  };
+
+  /** Save before something replaces the open note; false when it has to stay. */
+  const settle = async () => {
+    await flush();
+    return mayLeave();
+  };
+
+  const takeSnapshot = () => {
+    latestSnapshot = { id: activeNote.id, title: titleEl.value, content: textarea.value, expectedUpdatedAt };
+    return latestSnapshot;
   };
 
   const scheduleSave = () => {
     if (!activeNote || !activeNote.id) return;
-    const snap = {
-      id: activeNote.id,
-      title: titleEl.value,
-      content: textarea.value,
-      expectedUpdatedAt,
-    };
-    pendingSnapshot = snap;
+    pendingSnapshot = takeSnapshot();
     // Re-rendering markdown, properties and outline on every keystroke is costly for
     // long notes (and embeds hit the network), so batch it into one pass per pause.
     clearTimeout(derivedTimer);
@@ -170,16 +200,20 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
   };
 
   const loadNote = async id => {
-    await flush();
+    const token = ++openToken;
+    let note;
+    let savedAt;
+    do { // again when something was typed while the note was on its way
+      await flush();
+      if (token !== openToken || !mayLeave()) return null;
+      savedAt = expectedUpdatedAt;
+      note = await getNote(id);
+      if (token !== openToken) return null;
+    } while (pendingSnapshot || inFlightPromise || savedAt !== expectedUpdatedAt);
     clearTimeout(derivedTimer);
     derivedTimer = null;
-    const token = ++openToken;
-    const note = await getNote(id);
-    if (token !== openToken) return null;
     activeNote = note;
     expectedUpdatedAt = note.updated_at;
-    conflictServerNote = null;
-    conflictBar.hidden = true;
     titleEl.disabled = false;
     textarea.disabled = false;
     pinBtn.disabled = false;
@@ -206,15 +240,12 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
   };
 
   const clear = (msg = 'Choose or create a note.') => {
-    clearTimeout(timer);
-    timer = null;
+    openToken++; // a note still on its way must not appear after this
+    discard();
     clearTimeout(derivedTimer);
     derivedTimer = null;
-    pendingSnapshot = null;
     activeNote = null;
     expectedUpdatedAt = null;
-    conflictServerNote = null;
-    conflictBar.hidden = true;
     titleEl.value = '';
     textarea.value = '';
     titleEl.disabled = true;
@@ -260,9 +291,7 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
     if (!m) return;
     const d = new Date();
     if (m[1].toLowerCase() !== 'today') d.setDate(d.getDate() + 1);
-    const iso = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-    const start = caret - m[0].length;
-    applyEdit(textarea, { from: start, to: caret, text: `@${iso} ` });
+    applyEdit(textarea, { from: caret - m[0].length, to: caret, text: `@${localDateString(d)} ` });
   });
   // The suggestion list listens first and takes Enter, Tab and the arrows while it is open.
   textarea.addEventListener('keydown', e => {
@@ -324,11 +353,12 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
   conflictBar.addEventListener('click', async e => {
     if (e.target.closest('[data-conflict="keep-mine"]') && activeNote && conflictServerNote) {
       expectedUpdatedAt = conflictServerNote.updated_at;
-      conflictBar.hidden = true;
-      await performSave({ id: activeNote.id, title: titleEl.value, content: textarea.value, expectedUpdatedAt });
+      discard();
+      await trackSave(performSave(takeSnapshot()));
     } else if (e.target.closest('[data-conflict="keep-theirs"]') && conflictServerNote) {
-      conflictBar.hidden = true;
-      await loadNote(conflictServerNote.id);
+      const { id } = conflictServerNote;
+      discard();
+      await loadNote(id);
     }
   });
 
@@ -338,7 +368,7 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
 
   setMode(mode);
   return {
-    loadNote, reloadIfChanged, clear, flush, setMode, toggleReading, getMode: () => mode, wrapSelection, insertText, jumpToHeading, openLink, setStatus,
+    loadNote, reloadIfChanged, clear, flush, settle, setMode, toggleReading, getMode: () => mode, wrapSelection, insertText, jumpToHeading, openLink, setStatus,
     getActiveNote: () => activeNote, refreshPreview: renderPreview,
     renderTabs: (tabs, activeId) => {
       tabsEl.innerHTML = tabs

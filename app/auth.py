@@ -1,6 +1,6 @@
 from urllib.parse import urlparse
 
-from flask import Blueprint, flash, jsonify, make_response, redirect, render_template, request, url_for
+from flask import Blueprint, current_app, flash, jsonify, make_response, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -226,6 +226,15 @@ def signup():
     return response
 
 
+@bp.app_errorhandler(429)
+def too_many_requests(_error):
+    message = "Too many attempts. Wait a while and try again."
+    if request.endpoint == "auth.signup":  # a sent form: a page of its own would have no way back
+        flash(message, "error")
+        return redirect(url_for("auth.login", mode="signup"))
+    return jsonify({"error": message}), 429
+
+
 @bp.route("/profile/gender", methods=["POST"])
 @login_required
 def set_gender():
@@ -280,8 +289,11 @@ def change_password():
 @bp.route("/logout", methods=["POST"])
 def logout():
     # Works even if the session already expired, so the button never errors.
-    site_blocker.stop()  # nobody is left signed in to press Stop
     end_session()
+    try:
+        site_blocker.stop()  # nobody is left signed in to press Stop
+    except OSError:
+        current_app.logger.exception("Website blocking could not be stopped at sign-out")
     return redirect(url_for("auth.login"))
 
 

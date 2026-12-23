@@ -2,7 +2,8 @@ import { accountKey } from './account-storage.js';
 import { api } from './api.js';
 import { closeOpenModal, openModal } from './modal.js';
 import { notify } from './notifications.js';
-import { localDateString } from './tasks.js';
+import { isMotionEnabled } from './prefs.js';
+import { addDaysToKey, localDateString } from './task-format.js';
 import { chartReady } from './vendor-loader.js';
 import { escapeHtml } from './text.js';
 
@@ -54,11 +55,6 @@ let monthCursor = null;
 const charts = {};
 
 const parse = iso => new Date(`${iso}T12:00:00`);
-const addDays = (iso, n) => {
-  const d = parse(iso);
-  d.setDate(d.getDate() + n);
-  return localDateString(d);
-};
 const fmt = (iso, opts = { month: 'short', day: 'numeric' }) => (iso ? parse(iso).toLocaleDateString(undefined, opts) : '—');
 const inRange = (iso, a, b) => iso >= a && iso <= b;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -341,7 +337,7 @@ function renderCharts(s) {
   const ink = cssVar('--ink');
   const muted = cssVar('--muted');
   const line = cssVar('--line');
-  const motion = document.documentElement.dataset.motion !== 'off';
+  const motion = isMotionEnabled();
   const base = {
     responsive: true,
     maintainAspectRatio: false,
@@ -520,7 +516,7 @@ function openFormModal(kind) {
     ? `<p class="cycle-muted">Used until you have logged two periods; after that Kairos uses your real averages.</p>
        <label class="event-field"><span class="eyebrow">Typical cycle length (days)</span><input type="number" name="cycle_len" min="15" max="90" required value="${state.settings.cycle_len || s.avg_cycle}"></label>
        <label class="event-field"><span class="eyebrow">Typical period length (days)</span><input type="number" name="period_len" min="1" max="15" required value="${state.settings.period_len || s.avg_period}"></label>`
-    : `<label class="event-field"><span class="eyebrow">First day</span><input type="date" name="start" max="${today}" min="${addDays(today, -730)}" required value="${today}"></label>
+    : `<label class="event-field"><span class="eyebrow">First day</span><input type="date" name="start" max="${today}" min="${addDaysToKey(today, -730)}" required value="${today}"></label>
        <label class="event-field"><span class="eyebrow">How many days (fill in what has happened so far)</span><input type="number" name="days" min="1" max="15" required value="${s.avg_period}"></label>
        <p class="cycle-muted">Days after today are not filled in; tap them on the calendar as they happen.</p>`;
   form.insertAdjacentHTML('beforeend', `<p class="field-error" aria-live="polite"></p>
@@ -605,8 +601,10 @@ export function initCycle() {
     if (event.detail?.view === 'cycle' && state) render();
   });
 
-  load().catch(() => {
+  const reload = () => load().catch(() => {
     const root = document.querySelector('#cycle-root');
     if (root) root.innerHTML = '<p class="cycle-warn">Could not load your cycle data. Try reloading.</p>';
   });
+  document.addEventListener('routine:day-changed', reload); // the cycle day, and the reminder of the day
+  reload();
 }

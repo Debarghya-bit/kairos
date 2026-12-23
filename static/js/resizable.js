@@ -74,20 +74,47 @@ const ALL_EDGES = [
   ['right', 'Drag right edge to resize width'],
 ];
 
+/** Which way an edge or corner grows its box: 1 is right or down, -1 is left or up. */
 function edgeDirs(edge) {
-  const horiz =
-    edge === 'right' || edge === 'top-right' || edge === 'bottom-right'
-      ? 1
-      : edge === 'left' || edge === 'top-left' || edge === 'bottom-left'
-        ? -1
-        : 0;
-  const vert =
-    edge === 'bottom' || edge === 'bottom-left' || edge === 'bottom-right'
-      ? 1
-      : edge === 'top' || edge === 'top-left' || edge === 'top-right'
-        ? -1
-        : 0;
-  return { horiz, vert };
+  return {
+    horiz: edge.includes('right') ? 1 : edge.includes('left') ? -1 : 0,
+    vert: edge.includes('bottom') ? 1 : edge.includes('top') ? -1 : 0,
+  };
+}
+
+/**
+ * Let the resize handles inside `el` be dragged. `begin(box, horiz, vert)` notes the starting sizes and returns
+ * `move(dx, dy)`, how far the box should have grown by now, and `end()`; or nothing when the handle is not its own.
+ */
+function bindDrag(el, begin) {
+  el.addEventListener('pointerdown', event => {
+    const handle = event.target.closest('.android-resize-handle, .modal-outer-handle');
+    if (!handle || event.button !== 0) return;
+    const box = handle.parentElement;
+    const { horiz, vert } = edgeDirs(handle.dataset.resizeEdge);
+    const drag = begin(box, horiz, vert);
+    if (!drag) return;
+    event.preventDefault();
+    event.stopPropagation();
+    box.classList.add('is-resizing-now');
+    try {
+      handle.setPointerCapture(event.pointerId);
+    } catch {
+      // Ignore synthetic events without active pointerId
+    }
+    const onMove = rafThrottle(e => drag.move((e.clientX - event.clientX) * horiz, (e.clientY - event.clientY) * vert));
+    const onEnd = () => {
+      onMove.flush();
+      box.classList.remove('is-resizing-now');
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      drag.end();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+  });
 }
 
 function loadStore() {
@@ -174,7 +201,9 @@ function flipReflow(items, mutateFn) {
   });
 }
 
-function syncFolderButtons(folder, active, customized) {
+function syncFolderButtons(folder, customized) {
+  const root = document.querySelector(`[data-resize-folder-root="${folder}"]`);
+  const active = root?.dataset.resizeActive === 'true';
   document.querySelectorAll(`[data-resize-folder="${folder}"]`).forEach(btn => {
     btn.classList.toggle('is-active', active);
     btn.setAttribute('aria-pressed', String(active));
@@ -184,12 +213,11 @@ function syncFolderButtons(folder, active, customized) {
   document.querySelectorAll(`[data-resize-reset="${folder}"]`).forEach(btn => {
     btn.hidden = !active && !customized;
   });
-  document.querySelectorAll(`[data-resize-folder-root="${folder}"]`).forEach(el => {
-    el.dataset.resizeActive = active ? 'true' : 'false';
-  });
 }
 
 function isBentoCustomized(folder, store) {
+  const windowSize = store.modals?.[folder];
+  if (windowSize?.width || windowSize?.height) return true;
   const saved = store[folder];
   if (!saved) return false;
   const defs = BENTO_DEFAULTS[folder];
@@ -235,23 +263,10 @@ function bindBentoGrid(folder, gridEl, getStore, persistStore) {
   if (!gridEl || gridEl.dataset.bentoBound === '1') return;
   gridEl.dataset.bentoBound = '1';
 
-  gridEl.addEventListener('pointerdown', event => {
-    const handle = event.target.closest('.android-resize-handle');
-    if (!handle || event.button !== 0) return;
-    const tab = handle.closest('[data-resize-tab]');
-    if (!tab || tab.parentElement !== gridEl) return;
-
-    const edge = handle.dataset.resizeEdge;
-    const { horiz, vert } = edgeDirs(edge);
-    if (!horiz && !vert) return;
-
-    event.preventDefault();
-    event.stopPropagation();
-
-    const defs = BENTO_DEFAULTS[folder];
+  bindDrag(gridEl, (tab, horiz, vert) => {
     const id = tab.dataset.resizeTab;
-    const def = defs[id];
-    if (!def) return;
+    const def = BENTO_DEFAULTS[folder][id];
+    if (!def || tab.parentElement !== gridEl) return null;
 
     const start = tileSpan(folder, id, getStore());
     let active = start;
@@ -262,8 +277,6 @@ function bindBentoGrid(folder, gridEl, getStore, persistStore) {
     const colStep = (gridEl.clientWidth + gap) / tracks;
     const canResizeCols = horiz !== 0 && tracks >= 6; // phone layouts force every width
 
-    const startX = event.clientX;
-    const startY = event.clientY;
     const allTabs = [...gridEl.querySelectorAll(':scope > [data-resize-tab]')];
     // Keep the page height during the drag so it cannot scroll away under the pointer.
     gridEl.parentElement.style.minHeight = `${gridEl.parentElement.offsetHeight}px`;
@@ -278,16 +291,8 @@ function bindBentoGrid(folder, gridEl, getStore, persistStore) {
       setTileSpan(tab, start);
     }
 
-    tab.classList.add('is-resizing-now');
-    try {
-      handle.setPointerCapture(event.pointerId);
-    } catch {
-      // Ignore synthetic events without active pointerId
-    }
-
-    const onMove = rafThrottle(moveEvent => {
-      const dx = (moveEvent.clientX - startX) * horiz;
-      const target = heights[0].height + (moveEvent.clientY - startY) * vert;
+    const move = (dx, dy) => {
+      const target = heights[0].height + dy;
       const cols = canResizeCols
         ? clamp(start.cols + Math.round(dx / colStep) * (12 / tracks), def.minCols, def.maxCols)
         : start.cols;
@@ -300,29 +305,20 @@ function bindBentoGrid(folder, gridEl, getStore, persistStore) {
         flipReflow(allTabs, () => setTileSpan(tab, active));
         window.dispatchEvent(new Event('resize'));
       }
-    });
+    };
 
-    const onEnd = () => {
-      onMove.flush();
-      tab.classList.remove('is-resizing-now');
+    const end = () => {
       gridEl.parentElement.style.minHeight = '';
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onEnd);
-      window.removeEventListener('pointercancel', onEnd);
       if (active === start) return;
 
       const latest = getStore();
       latest[folder] = latest[folder] || {};
       latest[folder][id] = active;
       persistStore(latest);
-      const isActive = document.querySelector(`[data-resize-folder-root="${folder}"]`)?.dataset.resizeActive === 'true';
-      syncFolderButtons(folder, isActive, isBentoCustomized(folder, latest));
+      syncFolderButtons(folder, isBentoCustomized(folder, latest));
       window.dispatchEvent(new Event('resize'));
     };
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onEnd);
-    window.addEventListener('pointercancel', onEnd);
+    return { move, end };
   });
 }
 
@@ -380,91 +376,42 @@ function setupNotesResizable(getStore, persistStore) {
       rightW !== WORKSPACE_DEFAULTS.notes.rightW ||
       minH !== WORKSPACE_DEFAULTS.notes.minH ||
       Math.abs(splitRatio - WORKSPACE_DEFAULTS.notes.splitRatio) > 0.01;
-    const active = document.querySelector('[data-resize-folder-root="notes"]')?.dataset.resizeActive === 'true';
-    syncFolderButtons('notes', active, customized);
+    syncFolderButtons('notes', customized);
   };
 
-  if (ws.dataset.notesResizeBound !== '1') {
-    ws.dataset.notesResizeBound = '1';
-    ws.addEventListener('pointerdown', event => {
-      const handle = event.target.closest('.android-resize-handle');
-      if (!handle || event.button !== 0) return;
-      const tab = handle.closest('[data-resize-tab]');
-      if (!tab) return;
+  bindDrag(ws, (tab, horiz, vert) => {
+    const tabId = tab.dataset.resizeTab;
+    const cfg = { ...WORKSPACE_DEFAULTS.notes, ...(getStore().notes || {}) };
+    // Start from the sizes on screen; the saved ones can be limited by the window or the content.
+    const stacked = window.innerWidth <= 850;
+    const rightShown = rightPanel?.offsetWidth > 0 && !ws.classList.contains('is-right-wrapped');
+    const startLeft = sidebar.offsetWidth;
+    const startRight = rightShown ? rightPanel.offsetWidth : 0;
+    const startH = ws.offsetHeight;
+    const panesW = Math.max(300, ws.querySelector('.notes-panes')?.clientWidth || 600);
 
-      const tabId = tab.dataset.resizeTab;
-      const edge = handle.dataset.resizeEdge;
-      const { horiz, vert } = edgeDirs(edge);
-      if (!horiz && !vert) return;
-
-      event.preventDefault();
-      event.stopPropagation();
-
-      const store = getStore();
-      const cfg = { ...WORKSPACE_DEFAULTS.notes, ...(store.notes || {}) };
-      const startX = event.clientX;
-      const startY = event.clientY;
-      // Start from the sizes on screen; the saved ones can be limited by the window or the content.
-      const stacked = window.innerWidth <= 850;
-      const rightShown = rightPanel?.offsetWidth > 0 && !ws.classList.contains('is-right-wrapped');
-      const startLeft = sidebar.offsetWidth;
-      const startRight = rightShown ? rightPanel.offsetWidth : 0;
-      const startH = ws.offsetHeight;
-      const startSplit = cfg.splitRatio;
-      const panesEl = ws.querySelector('.notes-panes');
-      const panesW = Math.max(300, panesEl?.clientWidth || 600);
-
-      tab.classList.add('is-resizing-now');
-      try {
-        handle.setPointerCapture(event.pointerId);
-      } catch {
-        // Ignore synthetic events
+    const move = (dx, dy) => {
+      const next = { ...cfg };
+      if (vert !== 0) next.minH = clamp(startH + dy, 420, 1100);
+      if (horiz !== 0 && !stacked) {
+        if (tabId === 'notes-sidebar') next.leftW = clamp(startLeft + dx, 170, fitWidth(startRight));
+        else if (tabId === 'notes-right' && rightShown) next.rightW = clamp(startRight + dx, 170, fitWidth(startLeft));
+        else if (tabId === 'notes-center' && horiz < 0) next.leftW = clamp(startLeft - dx, 170, fitWidth(startRight));
+        else if (tabId === 'notes-center' && rightShown) next.rightW = clamp(startRight - dx, 170, fitWidth(startLeft));
+        else if (tabId === 'notes-source') next.splitRatio = clamp(cfg.splitRatio + dx / panesW, 0.24, 0.76);
       }
-
-      const onMove = rafThrottle(moveEvent => {
-        const dx = (moveEvent.clientX - startX) * horiz;
-        const dy = (moveEvent.clientY - startY) * vert;
-        const next = { ...cfg };
-
-        if (tabId === 'notes-sidebar') {
-          if (horiz !== 0 && !stacked) next.leftW = clamp(startLeft + dx, 170, fitWidth(startRight));
-          if (vert !== 0) next.minH = clamp(startH + dy, 420, 1100);
-        } else if (tabId === 'notes-right') {
-          if (horiz !== 0 && !stacked && rightShown) next.rightW = clamp(startRight + dx, 170, fitWidth(startLeft));
-          if (vert !== 0) next.minH = clamp(startH + dy, 420, 1100);
-        } else if (tabId === 'notes-center') {
-          if (vert !== 0) next.minH = clamp(startH + dy, 420, 1100);
-          if (horiz < 0 && !stacked) next.leftW = clamp(startLeft - dx, 170, fitWidth(startRight));
-          if (horiz > 0 && !stacked && rightShown) next.rightW = clamp(startRight - dx, 170, fitWidth(startLeft));
-        } else if (tabId === 'notes-source') {
-          if (horiz !== 0 && !stacked) {
-            next.splitRatio = clamp(startSplit + dx / panesW, 0.24, 0.76);
-          }
-          if (vert !== 0) next.minH = clamp(startH + dy, 420, 1100);
-        }
-
-        // In memory only while dragging; written to storage once on release.
-        getStore().notes = next;
-        applyNotes();
-      });
-
-      const onEnd = () => {
-        onMove.flush();
-        persistStore(getStore());
-        tab.classList.remove('is-resizing-now');
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onEnd);
-        window.removeEventListener('pointercancel', onEnd);
-        window.dispatchEvent(new Event('resize'));
-      };
-
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onEnd);
-      window.addEventListener('pointercancel', onEnd);
-    });
-    // Also catches the app sidebar collapsing, which never fires a window resize.
-    new ResizeObserver(applyNotes).observe(ws);
-  }
+      // In memory only while dragging; written to storage once on release.
+      getStore().notes = next;
+      applyNotes();
+    };
+    const end = () => {
+      persistStore(getStore());
+      window.dispatchEvent(new Event('resize'));
+    };
+    return { move, end };
+  });
+  // Also catches the app sidebar collapsing, which never fires a window resize.
+  new ResizeObserver(applyNotes).observe(ws);
 
   applyNotes();
   return applyNotes;
@@ -479,6 +426,11 @@ function setupCalendarResizable(getStore, persistStore) {
   const miniCard = shell.querySelector('.gcal-mini-card');
   const filterCard = shell.querySelector('.gcal-filter-card');
   const dayPanel = shell.querySelector('.gcal-day-panel');
+  const subCards = [
+    [miniCard, 'miniH', 160, 420],
+    [filterCard, 'filtersH', 100, 340],
+    [dayPanel, 'dayH', 140, 1100],
+  ];
 
   /** Widest the sidebar can be while the calendar keeps 340px. */
   const fitWidth = () => clamp(body.clientWidth - 340, 200, 520);
@@ -503,11 +455,6 @@ function setupCalendarResizable(getStore, persistStore) {
       ensureBadge(main).textContent = `${Math.round(minH)}px tall`;
     }
 
-    const subCards = [
-      [miniCard, 'miniH', 160, 420],
-      [filterCard, 'filtersH', 100, 340],
-      [dayPanel, 'dayH', 140, 1100],
-    ];
     subCards.forEach(([el, key, minV, maxV]) => {
       if (!el) return;
       const h = Number(cfg[key]) || 0;
@@ -530,85 +477,34 @@ function setupCalendarResizable(getStore, persistStore) {
       cfg.miniH > 0 ||
       cfg.filtersH > 0 ||
       cfg.dayH > 0;
-    const active = document.querySelector('[data-resize-folder-root="calendar"]')?.dataset.resizeActive === 'true';
-    syncFolderButtons('calendar', active, customized);
+    syncFolderButtons('calendar', customized);
   };
 
-  if (shell.dataset.calResizeBound !== '1') {
-    shell.dataset.calResizeBound = '1';
-    shell.addEventListener('pointerdown', event => {
-      const handle = event.target.closest('.android-resize-handle');
-      if (!handle || event.button !== 0) return;
-      const tab = handle.closest('[data-resize-tab]');
-      if (!tab) return;
+  bindDrag(shell, (tab, horiz, vert) => {
+    const cfg = { ...WORKSPACE_DEFAULTS.calendar, ...(getStore().calendar || {}) };
+    // Start from the sizes on screen; the saved ones can be limited by the window or the content.
+    const sideBySide = sidebar.offsetWidth > 0 && window.innerWidth > 960;
+    const startSidebarW = sidebar.offsetWidth;
+    const startH = main.offsetHeight;
+    const startSubH = tab.getBoundingClientRect().height;
+    const [, subKey, subMin, subMax] = subCards.find(([el]) => el === tab) || [];
 
-      const tabId = tab.dataset.resizeTab;
-      const edge = handle.dataset.resizeEdge;
-      const { horiz, vert } = edgeDirs(edge);
-      if (!horiz && !vert) return;
-
-      event.preventDefault();
-      event.stopPropagation();
-
-      const store = getStore();
-      const cfg = { ...WORKSPACE_DEFAULTS.calendar, ...(store.calendar || {}) };
-      const startX = event.clientX;
-      const startY = event.clientY;
-      // Start from the sizes on screen; the saved ones can be limited by the window or the content.
-      const sideBySide = sidebar.offsetWidth > 0 && window.innerWidth > 960;
-      const startSidebarW = sidebar.offsetWidth;
-      const startH = main.offsetHeight;
-      const startSubH = tab.getBoundingClientRect().height;
-
-      tab.classList.add('is-resizing-now');
-      try {
-        handle.setPointerCapture(event.pointerId);
-      } catch {
-        // Ignore synthetic events
-      }
-
-      const onMove = rafThrottle(moveEvent => {
-        const dx = (moveEvent.clientX - startX) * horiz;
-        const dy = (moveEvent.clientY - startY) * vert;
-        const next = { ...cfg };
-
-        if (tabId === 'cal-sidebar') {
-          if (horiz !== 0 && sideBySide) next.sidebarW = clamp(startSidebarW + dx, 200, fitWidth());
-          if (vert !== 0) next.minH = clamp(startH + dy, 440, 1100);
-        } else if (tabId === 'cal-main') {
-          if (vert !== 0) next.minH = clamp(startH + dy, 440, 1100);
-          if (horiz !== 0 && sideBySide) next.sidebarW = clamp(startSidebarW - dx, 200, fitWidth());
-        } else if (tabId === 'cal-mini') {
-          if (vert !== 0) next.miniH = clamp(startSubH + dy, 160, 420);
-          if (horiz !== 0 && sideBySide) next.sidebarW = clamp(startSidebarW + dx, 200, fitWidth());
-        } else if (tabId === 'cal-filters') {
-          if (vert !== 0) next.filtersH = clamp(startSubH + dy, 100, 340);
-          if (horiz !== 0 && sideBySide) next.sidebarW = clamp(startSidebarW + dx, 200, fitWidth());
-        } else if (tabId === 'cal-daylist') {
-          if (vert !== 0) next.dayH = clamp(startSubH + dy, 140, 1100);
-          if (horiz !== 0 && sideBySide) next.sidebarW = clamp(startSidebarW + dx, 200, fitWidth());
-        }
-
-        getStore().calendar = next;
-        applyCalendar();
-      });
-
-      const onEnd = () => {
-        onMove.flush();
-        persistStore(getStore());
-        tab.classList.remove('is-resizing-now');
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onEnd);
-        window.removeEventListener('pointercancel', onEnd);
-        window.dispatchEvent(new Event('resize'));
-      };
-
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onEnd);
-      window.addEventListener('pointercancel', onEnd);
-    });
-    new ResizeObserver(applyCalendar).observe(body);
-  }
+    const move = (dx, dy) => {
+      const next = { ...cfg };
+      if (vert !== 0 && subKey) next[subKey] = clamp(startSubH + dy, subMin, subMax);
+      else if (vert !== 0) next.minH = clamp(startH + dy, 440, 1100);
+      // The calendar sits on the other side of the shared edge, so it grows when the sidebar shrinks.
+      if (horiz !== 0 && sideBySide) next.sidebarW = clamp(startSidebarW + (tab === main ? -dx : dx), 200, fitWidth());
+      getStore().calendar = next;
+      applyCalendar();
+    };
+    const end = () => {
+      persistStore(getStore());
+      window.dispatchEvent(new Event('resize'));
+    };
+    return { move, end };
+  });
+  new ResizeObserver(applyCalendar).observe(body);
 
   applyCalendar();
   return applyCalendar;
@@ -660,83 +556,51 @@ function setupModalOuterResize(folder, modalId, getStore, persistStore) {
     });
   };
 
-  if (modal.dataset.modalOuterBound !== '1') {
-    modal.dataset.modalOuterBound = '1';
-    modal.addEventListener('pointerdown', event => {
-      const handle = event.target.closest('.modal-outer-handle');
-      if (!handle || event.button !== 0 || handle.parentElement !== modal) return;
+  bindDrag(modal, (box, horiz, vert) => {
+    if (box !== modal) return null;
+    const { width: startW, height: startH } = modal.getBoundingClientRect();
+    let width = startW;
+    let height = startH;
+    let moved = false;
 
-      const rawEdge = handle.dataset.resizeEdge.replace(/^modal-/, '');
-      const { horiz, vert } = edgeDirs(rawEdge);
-      if (!horiz && !vert) return;
-
-      event.preventDefault();
-      event.stopPropagation();
-
-      const rect = modal.getBoundingClientRect();
-      const startW = rect.width;
-      const startH = rect.height;
-      const startX = event.clientX;
-      const startY = event.clientY;
-      let curW = startW;
-      let curH = startH;
-      let moved = false;
-
-      try {
-        handle.setPointerCapture(event.pointerId);
-      } catch {
-        // Ignore synthetic events
+    // The window stays centred, so it grows on both sides at once.
+    const move = (dx, dy) => {
+      moved = true;
+      if (horiz !== 0) {
+        width = clamp(startW + dx * 2, 340, Math.max(360, window.innerWidth - 24));
+        modal.style.width = `${Math.round(width)}px`;
       }
-
-      const onMove = rafThrottle(moveEvent => {
-        const dx = (moveEvent.clientX - startX) * horiz;
-        const dy = (moveEvent.clientY - startY) * vert;
-        moved = true;
-        const maxW = Math.max(360, window.innerWidth - 24);
-        const maxH = Math.max(320, window.innerHeight - 24);
-
-        if (horiz !== 0) {
-          curW = clamp(startW + dx * 2, 340, maxW);
-          modal.style.width = `${Math.round(curW)}px`;
-        }
-        if (vert !== 0) {
-          curH = clamp(startH + dy * 2, 320, maxH);
-          modal.style.height = `${Math.round(curH)}px`;
-        }
-        modal.classList.add('is-custom-sized');
-      });
-
-      const onEnd = () => {
-        onMove.flush();
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onEnd);
-        window.removeEventListener('pointercancel', onEnd);
-        if (!moved) return;
-        const latest = getStore();
-        latest.modals = latest.modals || {};
-        latest.modals[folder] = {
-          width: horiz === 0 ? latest.modals[folder]?.width || 0 : Math.round(curW),
-          height: vert === 0 ? latest.modals[folder]?.height || 0 : Math.round(curH),
-        };
-        persistStore(latest);
-        const active = modal.dataset.resizeActive === 'true';
-        const customized =
-          isBentoCustomized(folder, latest) ||
-          Boolean(latest.modals?.[folder]?.width || latest.modals?.[folder]?.height);
-        syncFolderButtons(folder, active, customized);
+      if (vert !== 0) {
+        height = clamp(startH + dy * 2, 320, Math.max(320, window.innerHeight - 24));
+        modal.style.height = `${Math.round(height)}px`;
+      }
+      modal.classList.add('is-custom-sized');
+    };
+    const end = () => {
+      if (!moved) return;
+      const latest = getStore();
+      latest.modals = latest.modals || {};
+      latest.modals[folder] = {
+        width: horiz === 0 ? latest.modals[folder]?.width || 0 : Math.round(width),
+        height: vert === 0 ? latest.modals[folder]?.height || 0 : Math.round(height),
       };
-
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onEnd);
-      window.addEventListener('pointercancel', onEnd);
-    });
-  }
+      persistStore(latest);
+      syncFolderButtons(folder, isBentoCustomized(folder, latest));
+    };
+    return { move, end };
+  });
 
   applyModalSize();
   return applyModalSize;
 }
 
 const folderReappliers = {};
+const BENTO_GRIDS = {
+  overview: '#overview-bento-grid',
+  analytics: '#analytics-bento-grid',
+  settings: '#settings-root .settings-bento',
+  calculator: '#calculator-root .calc-bento',
+};
 
 export function reapplyFolderResize(folder) {
   folderReappliers[folder]?.();
@@ -750,29 +614,27 @@ export function initResizableWorkspaces() {
     saveStore(store);
   };
 
-  const setupBentoFolder = (folder, gridSelector, modalId = null) => {
+  const gridOf = folder => (BENTO_GRIDS[folder] ? document.querySelector(BENTO_GRIDS[folder]) : null);
+
+  const setupBentoFolder = (folder, modalId = null) => {
     const modalReapply = modalId ? setupModalOuterResize(folder, modalId, getStore, persistStore) : null;
     const apply = () => {
-      const grid = document.querySelector(gridSelector);
+      const grid = gridOf(folder);
       if (grid) {
         applyBentoLayout(folder, grid, getStore());
         bindBentoGrid(folder, grid, getStore, persistStore);
       }
       modalReapply?.();
-      const active = document.querySelector(`[data-resize-folder-root="${folder}"]`)?.dataset.resizeActive === 'true';
-      const customized =
-        isBentoCustomized(folder, getStore()) ||
-        Boolean(modalId && (getStore().modals?.[folder]?.width || getStore().modals?.[folder]?.height));
-      syncFolderButtons(folder, active, customized);
+      syncFolderButtons(folder, isBentoCustomized(folder, getStore()));
     };
     folderReappliers[folder] = apply;
     apply();
   };
 
-  setupBentoFolder('overview', '#overview-bento-grid');
-  setupBentoFolder('analytics', '#analytics-bento-grid');
-  setupBentoFolder('settings', '#settings-root .settings-bento');
-  setupBentoFolder('calculator', '#calculator-root .calc-bento', 'calculator-modal');
+  setupBentoFolder('overview');
+  setupBentoFolder('analytics');
+  setupBentoFolder('settings');
+  setupBentoFolder('calculator', 'calculator-modal');
 
   const applyNotes = setupNotesResizable(getStore, persistStore);
   if (applyNotes) folderReappliers.notes = applyNotes;
@@ -780,57 +642,46 @@ export function initResizableWorkspaces() {
   const applyCalendar = setupCalendarResizable(getStore, persistStore);
   if (applyCalendar) folderReappliers.calendar = applyCalendar;
 
-  if (document.documentElement.dataset.resizeEventsBound !== '1') {
-    document.documentElement.dataset.resizeEventsBound = '1';
-    document.addEventListener('routine:view-changed', event => {
-      const view = event.detail?.view;
-      const folder = view === 'home' ? 'overview' : view === 'tasks' ? 'calendar' : view;
-      if (folderReappliers[folder]) {
-        requestAnimationFrame(() => folderReappliers[folder]());
-      }
-    });
-    // Scroll events do not bubble, so listen in the capture phase.
-    document.addEventListener('scroll', event => {
-      if (event.target.matches?.('[data-resize-tab], .modal')) pinHandles(event.target);
-    }, { capture: true, passive: true });
-    document.addEventListener('click', event => {
-      const toggleBtn = event.target.closest('[data-resize-folder]');
-      if (toggleBtn) {
-        const folder = toggleBtn.dataset.resizeFolder;
-        const root = document.querySelector(`[data-resize-folder-root="${folder}"]`);
-        const nextActive = root?.dataset.resizeActive !== 'true';
-        if (root) root.dataset.resizeActive = nextActive ? 'true' : 'false';
-        folderReappliers[folder]?.();
-        return;
-      }
+  document.addEventListener('routine:view-changed', event => {
+    const view = event.detail?.view;
+    const folder = view === 'home' ? 'overview' : view === 'tasks' ? 'calendar' : view;
+    if (folderReappliers[folder]) {
+      requestAnimationFrame(() => folderReappliers[folder]());
+    }
+  });
+  // Scroll events do not bubble, so listen in the capture phase.
+  document.addEventListener('scroll', event => {
+    if (event.target.matches?.('[data-resize-tab], .modal')) pinHandles(event.target);
+  }, { capture: true, passive: true });
+  document.addEventListener('click', event => {
+    const toggleBtn = event.target.closest('[data-resize-folder]');
+    if (toggleBtn) {
+      const folder = toggleBtn.dataset.resizeFolder;
+      const root = document.querySelector(`[data-resize-folder-root="${folder}"]`);
+      const nextActive = root?.dataset.resizeActive !== 'true';
+      if (root) root.dataset.resizeActive = nextActive ? 'true' : 'false';
+      folderReappliers[folder]?.();
+      return;
+    }
 
-      const resetBtn = event.target.closest('[data-resize-reset]');
-      if (resetBtn) {
-        const folder = resetBtn.dataset.resizeReset;
-        const next = { ...getStore() };
-        delete next[folder];
-        if (next.modals?.[folder]) {
-          next.modals = { ...next.modals };
-          delete next.modals[folder];
-        }
-        persistStore(next);
-        const gridSelectorMap = {
-          overview: '#overview-bento-grid',
-          analytics: '#analytics-bento-grid',
-          settings: '#settings-root .settings-bento',
-          calculator: '#calculator-root .calc-bento',
-        };
-        const grid = gridSelectorMap[folder] ? document.querySelector(gridSelectorMap[folder]) : null;
-        if (grid) {
-          const items = [...grid.querySelectorAll(':scope > [data-resize-tab]')];
-          flipReflow(items, () => folderReappliers[folder]?.());
-        } else {
-          folderReappliers[folder]?.();
-        }
-        const active = document.querySelector(`[data-resize-folder-root="${folder}"]`)?.dataset.resizeActive === 'true';
-        syncFolderButtons(folder, active, false);
-        window.dispatchEvent(new Event('resize'));
+    const resetBtn = event.target.closest('[data-resize-reset]');
+    if (resetBtn) {
+      const folder = resetBtn.dataset.resizeReset;
+      const next = { ...getStore() };
+      delete next[folder];
+      if (next.modals?.[folder]) {
+        next.modals = { ...next.modals };
+        delete next.modals[folder];
       }
-    });
-  }
+      persistStore(next);
+      const grid = gridOf(folder);
+      if (grid) {
+        const items = [...grid.querySelectorAll(':scope > [data-resize-tab]')];
+        flipReflow(items, () => folderReappliers[folder]?.());
+      } else {
+        folderReappliers[folder]?.();
+      }
+      window.dispatchEvent(new Event('resize'));
+    }
+  });
 }

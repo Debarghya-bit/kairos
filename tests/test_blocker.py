@@ -154,6 +154,18 @@ def test_failed_change_leaves_nothing_behind(client, proxy, monkeypatch):
     assert proxy["now"] == ORIGINAL and client.get("/api/blocker").get_json()["active"] is False
 
 
+def test_stop_says_when_windows_refuses(client, proxy, monkeypatch):
+    client.post("/api/blocker/start", json={"sites": ["youtube.com"]})
+
+    def refuse(_file):
+        raise OSError("denied")
+
+    monkeypatch.setattr(site_blocker, "restore", refuse)
+    answer = client.post("/api/blocker/stop")
+    assert answer.status_code == 500 and "Windows" in answer.get_json()["error"]
+    assert client.get("/api/blocker").get_json()["active"] is False
+
+
 def test_rule_matches_subdomains_only():
     node = shutil.which("node")
     if not node:

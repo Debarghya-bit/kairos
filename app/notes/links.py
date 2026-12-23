@@ -2,7 +2,7 @@ import json
 import re
 from datetime import datetime, timezone
 
-from sqlalchemy import func, update
+from sqlalchemy import update
 
 from ..extensions import db
 from ..models import Note
@@ -30,12 +30,18 @@ def build_title_lookup(user_id):
     return lookup
 
 
-def unique_title(user_id, desired, exclude_note_id=None):
-    base = str(desired or "").strip()[:100] or "Untitled note"
-    q = Note.query.filter(Note.user_id == user_id)
+def titles_in_use(user_id, exclude_note_id=None):
+    q = db.session.query(Note.title).filter(Note.user_id == user_id)
     if exclude_note_id is not None:
         q = q.filter(Note.id != exclude_note_id)
-    existing = {n.title.lower() for n in q.with_entities(Note.title).all()}
+    return {title.lower() for (title,) in q}
+
+
+def unique_title(user_id, desired, exclude_note_id=None, existing=None):
+    """`existing` saves reading all titles again for each of many notes; the caller adds the new ones to it."""
+    base = str(desired or "").strip()[:100] or "Untitled note"
+    if existing is None:
+        existing = titles_in_use(user_id, exclude_note_id)
     if base.lower() not in existing:
         return base
     suffix = 2
@@ -48,14 +54,19 @@ def unique_title(user_id, desired, exclude_note_id=None):
 
 
 def sync_note_metadata(note, lookup=None):
-    """Rebuild NoteLink, NoteTag, aliases, and FTS5 entry for a single note."""
+    """Rebuild NoteLink, NoteTag, aliases, and FTS5 entry for a single note, and point other notes' links to it.
+
+    To go through many notes, pass one `lookup` for all and call refresh_incoming_targets() after the last.
+    """
+    single = lookup is None
     aliases = parse_aliases(note.content)
     note.aliases = json.dumps(aliases)
-    if lookup is None:
-        lookup = build_title_lookup(note.user_id)
-    lookup[note.title.lower()] = note.id
-    for a in aliases:
-        lookup.setdefault(a.lower(), note.id)
+    if single:
+        lookup = build_title_lookup(note.user_id)  # with the new title and aliases: a query saves them first
+    else:
+        lookup[note.title.lower()] = note.id
+        for a in aliases:
+            lookup.setdefault(a.lower(), note.id)
 
     NoteLink.query.filter_by(source_id=note.id).delete()
     NoteTag.query.filter_by(note_id=note.id).delete()
@@ -74,26 +85,17 @@ def sync_note_metadata(note, lookup=None):
     for tag in parse_tags(note.content):
         db.session.add(NoteTag(user_id=note.user_id, note_id=note.id, name=tag))
 
-    # An alias only claims links that no other note's title (or earlier alias) already owns.
-    keys = [note.title.lower()] + [a.lower() for a in aliases if lookup[a.lower()] == note.id]
-    NoteLink.query.filter(
-        NoteLink.user_id == note.user_id,
-        NoteLink.target_id == note.id,
-    ).update({"target_id": None}, synchronize_session=False)
-    NoteLink.query.filter(
-        NoteLink.user_id == note.user_id,
-        func.lower(NoteLink.target_title).in_(keys),
-    ).update({"target_id": note.id}, synchronize_session=False)
-
+    if single:
+        refresh_incoming_targets(note.user_id, lookup)
     sync_note_fts(note)
     from ..note_tasks import sync_note_tasks
 
     sync_note_tasks(note)
 
 
-def refresh_incoming_targets(user_id):
+def refresh_incoming_targets(user_id, lookup=None):
     """Re-resolve all NoteLink.target_id values for user."""
-    lookup = build_title_lookup(user_id)
+    lookup = lookup or build_title_lookup(user_id)
     rows = db.session.query(NoteLink.id, NoteLink.target_title, NoteLink.target_id).filter(NoteLink.user_id == user_id)
     changes = []
     for row in rows:

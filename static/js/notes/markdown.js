@@ -110,6 +110,16 @@ function sanitize(html) {
   return escapeHtml(html);
 }
 
+/** What a tag can hold: letters, marks and digits of every language. The same rule as _tag_of() in app/notes/parser.py. */
+export const TAG_CHARS = '\\p{L}\\p{M}\\p{N}\\u200c\\u200d_/-';
+const TAG_RE = new RegExp(`(^|\\s)#([${TAG_CHARS}]*[\\p{L}_][${TAG_CHARS}]*)`, 'gu');
+
+/** Turn every #tag into a button, passed through `wrap`. */
+export const tagsToButtons = (text, wrap) => text.replace(TAG_RE, (_, pre, name) => {
+  const tag = name.replace(/\/+$/, '');
+  return `${pre}${wrap(`<button type="button" class="inline-tag" data-tag="${tag.toLowerCase()}">#${tag}</button>`)}`;
+});
+
 function transformInlineTokens(text, knownTitlesSet, phPrefix, allPlaceholders) {
   const stash = html => {
     const token = `${phPrefix}${allPlaceholders.length}@@`;
@@ -132,10 +142,7 @@ function transformInlineTokens(text, knownTitlesSet, phPrefix, allPlaceholders) 
     const cls = resolved ? 'wikilink' : 'wikilink is-unresolved';
     return stash(`<a href="#" class="${cls}" data-wikilink-target="${escapeHtml(target)}" data-wikilink-heading="${escapeHtml(heading)}">${escapeHtml(label)}</a>`);
   });
-  out = out.replace(/(^|[\s(])#([A-Za-z0-9_/-]*[A-Za-z_][A-Za-z0-9_/-]*)/g, (_, pre, tag) => {
-    const clean = tag.replace(/\/+$/, '');
-    return `${pre}${stash(`<button type="button" class="inline-tag" data-tag="${escapeHtml(clean.toLowerCase())}">#${escapeHtml(clean)}</button>`)}`;
-  });
+  out = tagsToButtons(out, stash);
   out = out.replace(/\[\^([A-Za-z0-9_-]+)\]/g, (_, fid) => stash(`<sup class="md-footnote-ref">[${escapeHtml(fid)}]</sup>`));
   return out;
 }
@@ -220,7 +227,7 @@ function postprocess(container) {
     const href = (a.getAttribute('href') || '').trim();
     if (/^(javascript|vbscript|data):/i.test(href)) {
       a.removeAttribute('href');
-    } else if (href && href !== '#' && !a.classList.contains('wikilink')) {
+    } else if (href && !href.startsWith('#')) {
       a.setAttribute('target', '_blank');
       a.setAttribute('rel', 'noopener noreferrer');
     }

@@ -70,6 +70,4 @@ export function createPreviewCard({ root, getKnownTitles, getOpenTitle, onOpenLi
     }
     if (inside || !card.contains(e.target)) close();
   });
-
-  return { close };
 }

@@ -1,12 +1,12 @@
 import { accountKey } from './account-storage.js';
 import { api } from './api.js';
 import { closeOpenModal, openModal } from './modal.js';
-import { localDateString } from './tasks.js';
+import { MORNING_HOUR } from './notifications.js';
+import { localDateString } from './task-format.js';
 import { escapeHtml } from './text.js';
 
 const ASKED_KEY = accountKey('routine.overdue.asked'); // the last day the morning question was shown
 const OFF_KEY = accountKey('routine.overdue.off');
-const MORNING_HOUR = 5; // someone still working after midnight is not asked yet
 
 /** Move or drop several overdue tasks at once: asked once each morning, or from the overview. */
 export function initOverdue() {

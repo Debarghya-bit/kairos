@@ -18,6 +18,7 @@ import { initBackup, syncAutoBackup } from './backup.js';
 import { initCalendarFile } from './calendar-file.js';
 import { initDesktopOptions, syncDesktopOptions } from './desktop-options.js';
 import { initOverdue } from './overdue.js';
+import { localDateString } from './task-format.js';
 import { initSidebarAnimations, initSidebarGlass } from './sprite-anim.js';
 
 const VIEWS = new Set(['home', 'notes', 'tasks', 'habits', 'analytics', 'cycle', 'settings']);
@@ -246,7 +247,7 @@ function mountSettings(prefs = getPrefs()) {
   if (!root) return;
   root.innerHTML = settingsMarkup(prefs, { username });
   syncSettingsUI(root, prefs);
-  bindPrefs(root, () => recolorChart(), { username });
+  bindPrefs(root, () => recolorChart());
   reapplyFolderResize('settings');
 }
 
@@ -281,17 +282,14 @@ document.addEventListener('routine:tasks-changed', () => {
 });
 // The app can stay open across midnight (or the PC can sleep through it): when the
 // local date changes, refresh everything that shows "today".
-let currentDay = new Date().toDateString();
+let currentDay = localDateString();
 let dayTimer = 0;
 function checkDayRollover() {
-  const day = new Date().toDateString();
+  const day = localDateString();
   if (day !== currentDay) {
+    document.dispatchEvent(new CustomEvent('routine:day-changed', { detail: { from: currentDay, to: day } }));
     currentDay = day;
-    if (document.querySelector('#view-home')?.classList.contains('is-active')) {
-      const titleEl = document.querySelector('#view-title');
-      if (titleEl) titleEl.textContent = homeTitle();
-    }
-    document.dispatchEvent(new CustomEvent('routine:drilldown-changed')); // calendar
+    showView(document.querySelector('.view.is-active').id.replace('view-', '')); // opening a view loads it again
     document.dispatchEvent(new CustomEvent('routine:tasks-changed'));
   }
   clearTimeout(dayTimer);

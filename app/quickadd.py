@@ -162,7 +162,9 @@ def parse_quick(text, today):
     result = {"content": content[:200], "priority": priority, "recurrence": recurrence,
               "date": due.isoformat() if due else None, "start_time": None, "end_time": None}
     if start is not None:
-        end = end if end is not None else min(start + 60, 23 * 60 + 59)
+        if end is None:
+            start = min(start, 23 * 60 + 58)  # "11:59pm" still needs an end after its start
+            end = min(start + 60, 23 * 60 + 59)
         result["start_time"] = f"{start // 60:02d}:{start % 60:02d}"
         result["end_time"] = f"{end // 60:02d}:{end % 60:02d}"
     if recurrence == "weekdays" and due is None:

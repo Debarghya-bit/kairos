@@ -29,7 +29,7 @@ Before parsing wikilinks, embeds, tags, or unlinked mentions:
 - Embed rendering: `![[Note]]` renders inline up to depth **2** with cycle detection (`visited` set of lowercase titles).
 
 ## 5. Tags
-- Outside masked code, URLs (`https?://...`), and Markdown link destinations (`](...)`), `#tag` matches `(?:^|(?<=\s))#([A-Za-z0-9_/-]*[A-Za-z_][A-Za-z0-9_/-]*)`.
+- Outside masked code, URLs (`https?://...`), and Markdown link destinations (`](...)`), `#tag` is a `#` at the start or after a space, then letters, marks and digits of any language, `_`, `-` and `/`, with at least one letter or `_`.
 - Trailing slashes are trimmed; tags are stored lowercase.
 
 ## 6. Extended Markdown Rendering (Client)

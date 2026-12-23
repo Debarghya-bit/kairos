@@ -272,6 +272,17 @@ def test_api_not_throttled_by_global_rate_limit():
     assert statuses == {200}
 
 
+def test_too_many_sign_ups_lead_back_to_the_form():
+    """The app's window has no Back button, so a bare "Too Many Requests" page would be a dead end."""
+    app = create_app({
+        "TESTING": True, "WTF_CSRF_ENABLED": False, "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:", "RATELIMIT_ENABLED": True,
+    })
+    client = app.test_client()
+    answers = [client.post("/signup", data={"username": "x"}) for _ in range(6)]
+    assert [(a.status_code, a.location) for a in answers] == [(302, "/login?mode=signup")] * 6
+    assert b"Too many attempts" in client.get("/login?mode=signup").data
+
+
 def test_malformed_json_bodies_are_rejected_not_crashing():
     app = make_app()
     client = app.test_client()

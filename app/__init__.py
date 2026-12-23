@@ -143,7 +143,8 @@ def create_app(test_config=None):
         SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE") == "1",
         REMEMBER_COOKIE_HTTPONLY=True,
         REMEMBER_COOKIE_SAMESITE="Lax",
-        MAX_CONTENT_LENGTH=32 * 1024 * 1024,
+        MAX_CONTENT_LENGTH=256 * 1024 * 1024,  # above MAX_BACKUP_BYTES; every upload route has its own, lower limit
+        SESSION_LIMITS=True,
         SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", "sqlite:///productivity.db"),
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         WTF_CSRF_TIME_LIMIT=None,
@@ -162,6 +163,8 @@ def create_app(test_config=None):
         ensure_encrypted_sqlite(app, db_key)
         engine_opts = dict(app.config.get("SQLALCHEMY_ENGINE_OPTIONS") or {})
         engine_opts.setdefault("module", sqlcipher_dbapi)
+        # A large import holds the database for many seconds; other saves wait for it instead of failing after 5.
+        engine_opts.setdefault("connect_args", {"timeout": 60})
         app.config["SQLALCHEMY_ENGINE_OPTIONS"] = engine_opts
 
     db.init_app(app)

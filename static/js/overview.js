@@ -1,44 +1,23 @@
 import { accountKey } from './account-storage.js';
 import { api } from './api.js';
 import { formatTime } from './clock.js';
-import { localDateString } from './tasks.js';
+import { notify } from './notifications.js';
 import { bindQuickPreview, quickAdd } from './quickadd.js';
+import { addDaysToKey, colorTokenClass, formatRangeTime, localDateString } from './task-format.js';
 import { escapeHtml, formatRelativeTime } from './text.js';
-
-function addDays(isoDate, delta) {
-  const d = new Date(`${isoDate}T12:00:00`);
-  d.setDate(d.getDate() + delta);
-  return localDateString(d);
-}
 
 function formatDayLabel(isoDate, today) {
   if (!isoDate) return '';
   if (isoDate === today) return 'Today';
-  if (isoDate === addDays(today, 1)) return 'Tomorrow';
-  if (isoDate === addDays(today, -1)) return 'Yesterday';
+  if (isoDate === addDaysToKey(today, 1)) return 'Tomorrow';
+  if (isoDate === addDaysToKey(today, -1)) return 'Yesterday';
   const d = new Date(`${isoDate}T12:00:00`);
   return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
-function formatShortTime(hhmm) {
-  if (!hhmm || !hhmm.includes(':')) return '';
-  const [h24, m] = hhmm.split(':').map(Number);
-  if (Number.isNaN(h24) || Number.isNaN(m)) return '';
-  const suffix = h24 >= 12 ? 'p' : 'a';
-  const h12 = h24 % 12 || 12;
-  return m === 0 ? `${h12}${suffix}` : `${h12}:${String(m).padStart(2, '0')}${suffix}`;
-}
-
 function formatTimeRange(task) {
   if (!task || task.all_day || !task.start_time) return 'All day';
-  const s = formatShortTime(task.start_time);
-  const e = formatShortTime(task.end_time);
-  return e ? `${s} – ${e}` : s;
-}
-
-function colorDotClass(task) {
-  if (task.color) return `gcal-color-${task.color}`;
-  return `gcal-prio-${(task.priority || 'Medium').toLowerCase()}`;
+  return formatRangeTime(task.start_time, task.end_time);
 }
 
 function priorityRank(priority) {
@@ -228,7 +207,7 @@ export function initOverview() {
           aria-label="${task.completed ? 'Mark incomplete' : 'Mark complete'}"
           aria-pressed="${task.completed ? 'true' : 'false'}"
         ></button>
-        <span class="overview-color-dot ${colorDotClass(task)}" aria-hidden="true"></span>
+        <span class="overview-color-dot ${colorTokenClass(task)}" aria-hidden="true"></span>
         <button type="button" class="overview-task-btn" data-home-edit="${task.id}">
           <span class="overview-task-title">${escapeHtml(task.content)}</span>
           <span class="overview-task-meta">${escapeHtml(metaLabel)}</span>
@@ -465,7 +444,7 @@ export function initOverview() {
     renderTools();
   };
 
-  // The overview refetches 4 endpoints; skip that while it's off-screen.
+  // The overview refetches 5 endpoints; skip that while it's off-screen.
   // Switching back to Home (routine:view-changed) always triggers a fresh load.
   const isVisible = () => root.classList.contains('is-active');
 
@@ -473,11 +452,10 @@ export function initOverview() {
     if (!isVisible()) return;
     const seq = ++state.requestSeq;
     const today = localDateString(new Date());
-    const start = addDays(today, -30);
-    const end = addDays(today, 7);
+    const end = addDaysToKey(today, 7);
 
     const [tasksRes, statsRes, notesRes, tagsRes] = await Promise.allSettled([
-      api(`/api/tasks?start=${start}&end=${end}`),
+      Promise.all([api(`/api/tasks/overdue?today=${today}`), api(`/api/tasks?start=${today}&end=${end}`)]).then(lists => lists.flat()),
       api(`/api/stats?date=${today}&range=7`),
       api('/api/notes?sort=modified'),
       api('/api/tags'),
@@ -485,7 +463,7 @@ export function initOverview() {
 
     if (seq !== state.requestSeq) return;
 
-    if (tasksRes.status === 'fulfilled' && Array.isArray(tasksRes.value)) {
+    if (tasksRes.status === 'fulfilled') {
       state.tasks = tasksRes.value;
     }
     if (statsRes.status === 'fulfilled' && statsRes.value) {
@@ -510,6 +488,16 @@ export function initOverview() {
     } finally {
       selfDispatching = false;
     }
+  };
+
+  const saveTask = async (path, options) => {
+    try {
+      await api(path, { ...options, body: JSON.stringify(options.body) });
+    } catch (err) {
+      notify({ title: 'Could not save the change', body: err.message, sound: false });
+    }
+    await refresh();
+    emitTaskSync();
   };
 
   const quickForm = $('#home-task-form');
@@ -547,34 +535,17 @@ export function initOverview() {
     if (toggleBtn) {
       const id = Number(toggleBtn.dataset.homeToggle);
       const task = state.tasks.find(t => t.id === id);
-      if (!task) return;
-      try {
-        await api(`/api/tasks/${id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ completed: !task.completed }),
-        });
-        await refresh();
-        emitTaskSync();
-      } catch {
-        // Ignore transient network errors
-      }
+      if (task) await saveTask(`/api/tasks/${id}`, { method: 'PATCH', body: { completed: !task.completed } });
       return;
     }
 
     const rescheduleBtn = event.target.closest('[data-home-reschedule]');
     if (rescheduleBtn) {
-      const id = Number(rescheduleBtn.dataset.homeReschedule);
       const today = localDateString(new Date());
-      try {
-        await api(`/api/tasks/${id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ date: today }),
-        });
-        await refresh();
-        emitTaskSync();
-      } catch {
-        // Ignore transient network errors
-      }
+      // Not a plain change of the date: that would move every later day of a repeating task too.
+      await saveTask('/api/tasks/overdue', {
+        method: 'POST', body: { ids: [Number(rescheduleBtn.dataset.homeReschedule)], date: today, today },
+      });
       return;
     }
 
@@ -634,5 +605,4 @@ export function initOverview() {
   });
 
   refresh();
-  return { refresh };
 }

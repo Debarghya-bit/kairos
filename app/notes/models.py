@@ -47,6 +47,20 @@ def note_aliases_list(note):
         return []
 
 
+def folder_paths(user_id):
+    """{folder id: the names of its parents and itself, from the top down}."""
+    by_id = {f.id: f for f in Folder.query.filter_by(user_id=user_id)}
+    paths = {}
+    for fid in by_id:
+        names, seen, folder = [], set(), by_id[fid]
+        while folder and folder.id not in seen:
+            seen.add(folder.id)
+            names.insert(0, folder.name)
+            folder = by_id.get(folder.parent_id)
+        paths[fid] = names
+    return paths
+
+
 def ensure_fts_table(session=None):
     target = session or db.session
     target.execute(
@@ -92,14 +106,4 @@ def _default_note_timestamps(_mapper, _connection, target):
 def _index_inserted_note(_mapper, connection, target):
     if target.deleted_at:  # a backup's trash
         return
-    connection.execute(
-        text(
-            "CREATE VIRTUAL TABLE IF NOT EXISTS note_fts USING fts5("
-            "note_id UNINDEXED, user_id UNINDEXED, title, content, tokenize='unicode61')"
-        )
-    )
-    connection.execute(text("DELETE FROM note_fts WHERE note_id = :nid"), {"nid": target.id})
-    connection.execute(
-        text("INSERT INTO note_fts(note_id, user_id, title, content) VALUES (:nid, :uid, :title, :content)"),
-        {"nid": target.id, "uid": target.user_id, "title": target.title or "", "content": target.content or ""},
-    )
+    sync_note_fts(target, connection)

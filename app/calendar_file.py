@@ -20,6 +20,7 @@ RULES = {
     "monthly": "FREQ=MONTHLY", "yearly": "FREQ=YEARLY",
 }
 WEEKDAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
+MONTH_ENDS = ["28", "29", "30", "31"]
 
 
 class CalendarError(ValueError):
@@ -86,6 +87,7 @@ class _Zone:
     def _change(first, rule, year):
         """When this part starts to apply in `year` (or its only start, when it does not repeat)."""
         by_day = re.fullmatch(r"([+-]?\d)([A-Z]{2})", rule.get("BYDAY", ""))
+        year = min(year, int(rule.get("UNTIL", "9999")[:4]))  # after the end of a rule its last change still counts
         if not by_day or year < first.year:
             return first
         month, nth, weekday = int(rule.get("BYMONTH", first.month)), int(by_day[1]), WEEKDAYS.index(by_day[2])
@@ -150,8 +152,11 @@ def _describe(props, start, last_day):
     return "\n".join(part for part in (until, place, text.strip()) if part)[:1000]
 
 
-def _read_event(props, zones, today):
-    """Task fields for one VEVENT (several when it repeats on several weekdays), and whether its repeat was dropped."""
+def _read_event(props, zones, today, changed=()):
+    """Task fields for one VEVENT (several when it repeats on several weekdays), and whether its repeat was dropped.
+
+    `changed` holds the days on which this series was moved or cancelled: it never starts on one of them.
+    """
     start = _moment(props["DTSTART"], zones)
     all_day = not isinstance(start, datetime)
     first = start if all_day else start.date()
@@ -175,6 +180,10 @@ def _read_event(props, zones, today):
     if "UNTIL" in rule and rule["UNTIL"][:8] < today.strftime("%Y%m%d"):
         rule = {}  # the series is over
     raw = datetime.strptime(props["DTSTART"][1].strip()[:8], "%Y%m%d").date()
+    repeat_day, month_days = first.day, rule.get("BYMONTHDAY", "").split(",")
+    if rule.get("BYSETPOS") == "-1" and month_days == MONTH_ENDS[:len(month_days)] and rule.get("FREQ") == "MONTHLY":  # see write_events
+        repeat_day = int(month_days[-1])
+        del rule["BYSETPOS"], rule["BYMONTHDAY"]
     repeats = _repeats(rule, raw, (first - raw).days) if rule else []
     # shortcut: skipped dates (EXDATE) and end dates (UNTIL) of a series are ignored, because a repeating
     # Kairos task has neither. Give Task both first if they matter.
@@ -183,11 +192,11 @@ def _read_event(props, zones, today):
         due = first if weekday is None else first + timedelta(days=(weekday - first.weekday()) % 7)
         if repeat in ("daily", "weekdays", "weekly") and due < today:
             due += timedelta(days=(today - due).days // 7 * 7)  # whole weeks at once: a series can be decades old
-        while due < today:
-            due = next_occurrence(repeat, due, first.day)
+        while due < today or due in changed:
+            due = next_occurrence(repeat, due, repeat_day)
         tasks.append({**fields, "date": due.isoformat(), "recurrence": repeat,
-                      "repeat_day": first.day if repeat in ("monthly", "yearly") else None})
-    if not repeats and last_day >= today:
+                      "repeat_day": repeat_day if repeat in ("monthly", "yearly") else None})
+    if not repeats and last_day >= today and first not in changed:
         tasks.append({**fields, "date": max(first, today).isoformat(), "recurrence": "", "repeat_day": None})
     return tasks, bool(rule and not repeats)
 
@@ -201,22 +210,37 @@ def read_events(text, today):
     events = [props for name, props, _ in blocks if name == "VEVENT"]
     if len(events) > MAX_EVENTS:
         raise CalendarError(f"This file has more than {MAX_EVENTS} events. Export a shorter period and try again.")
-    tasks, counts = [], {"past": 0, "once": 0, "unreadable": 0}
+    tasks, counts = [], {"past": 0, "once": 0, "missed": 0, "moved": 0, "unreadable": 0}
     zones = {}
     for name, props, inner in blocks:
         if name == "VTIMEZONE" and "TZID" in props:
             zones[props["TZID"][1]] = _Zone(inner)
+    changed = {}  # one moved or cancelled day of a series is an event of its own, with the id of the series
+    for props in events:
+        if "RECURRENCE-ID" in props:
+            try:
+                day = _moment(props["RECURRENCE-ID"], zones)
+            except (ValueError, KeyError, OverflowError, OSError):
+                continue
+            changed.setdefault(props.get("UID", ({}, ""))[1], set()).add(day.date() if isinstance(day, datetime) else day)
     for props in events:
         if props.get("STATUS", ({}, ""))[1].strip().upper() == "CANCELLED":
             continue
         try:
-            found, dropped_repeat = _read_event(props, zones, today)
+            days = changed.get(props.get("UID", ({}, ""))[1], set()) if "RRULE" in props else set()
+            found, dropped_repeat = _read_event(props, zones, today, days)
         except (ValueError, KeyError, OverflowError, OSError):
             counts["unreadable"] += 1
             continue
         tasks += found
-        counts["past"] += not found
-        counts["once"] += bool(found and dropped_repeat)
+        if dropped_repeat:
+            counts["once" if found else "missed"] += 1
+        elif not found:
+            counts["past"] += 1
+        # A repeating Kairos task has no exceptions, so a change further on cannot be followed; the user is told.
+        for task in (t for t in found if t["recurrence"]):
+            due = date.fromisoformat(task["date"])
+            counts["moved"] += sum(day > due and (task["recurrence"] != "weekly" or day.weekday() == due.weekday()) for day in days)
     return tasks, counts
 
 
@@ -253,7 +277,10 @@ def write_events(tasks):
             end = task.end_time or task.start_time
             lines += [f"DTSTART:{day}T{task.start_time.replace(':', '')}00", f"DTEND:{day}T{end.replace(':', '')}00"]
         if task.recurrence:
-            lines.append(f"RRULE:{RULES[task.recurrence]}")
+            rule, repeat_day = RULES[task.recurrence], task.repeat_day or task.due_date.day
+            if task.recurrence == "monthly" and repeat_day > 28:  # in a shorter month: its last day
+                rule += f";BYMONTHDAY={','.join(map(str, range(28, repeat_day + 1)))};BYSETPOS=-1"
+            lines.append(f"RRULE:{rule}")
         if task.description:
             lines.append(f"DESCRIPTION:{_escape(task.description)}")
         lines.append("END:VEVENT")
@@ -266,6 +293,20 @@ def export_calendar():
     tasks = Task.query.filter(Task.user_id == current_user.id, Task.due_date.isnot(None)).order_by(Task.due_date, Task.id)
     return Response(write_events(tasks), mimetype="text/calendar",
                     headers={"Content-Disposition": 'attachment; filename="kairos-calendar.ics"'})
+
+
+def _known_by(title, due, start, description, recurrence, repeat_day):
+    """What an event is recognised by in a later import: its title, day and start time.
+
+    The day of a series, or of an event that is going on now, moves along with today, so those have a second mark.
+    """
+    marks = {(title, start, due)}
+    if recurrence:
+        day = repeat_day or due.day
+        marks.add((title, start, recurrence, {"weekly": due.weekday(), "monthly": day, "yearly": (due.month, day)}.get(recurrence)))
+    if re.match(r"Until \d{4}-", description):
+        marks.add((title, start, description))
+    return marks
 
 
 @bp.route("/import", methods=["POST"])
@@ -288,17 +329,20 @@ def import_calendar():
     except (ValueError, KeyError, AttributeError):  # a damaged time zone block
         return jsonify({"error": "Kairos could not read this calendar file."}), 400
 
-    # Importing the same file again adds nothing: an event is known by its title, day and start time.
-    existing = {(t.content, t.due_date, t.start_time) for t in Task.query.filter_by(user_id=current_user.id)}
+    # Importing the same file again adds nothing.
+    existing = set()
+    for t in Task.query.filter(Task.user_id == current_user.id, Task.due_date.isnot(None)):
+        existing |= _known_by(t.content, t.due_date, t.start_time, t.description or "", t.recurrence, t.repeat_day)
     added = 0
     for event in events:
         fields, error = _payload(event)
         if error:
             continue
-        key = fields["content"], fields["due_date"], fields["start_time"]
-        if key in existing:
+        known_by = _known_by(fields["content"], fields["due_date"], fields["start_time"], fields["description"],
+                             fields["recurrence"], event["repeat_day"])
+        if known_by & existing:
             continue
-        existing.add(key)
+        existing |= known_by
         db.session.add(Task(**fields, repeat_day=event["repeat_day"], user_id=current_user.id))
         added += 1
     db.session.commit()

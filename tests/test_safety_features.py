@@ -218,6 +218,43 @@ def test_calendar_times_become_local_through_the_files_own_zones():
     assert [(t["date"], t["start_time"]) for t in found] == [(str(e.date()), e.strftime("%H:%M")) for e in expected]
 
 
+def test_a_zone_rule_that_ended_is_not_used_after_its_end():
+    """Apple and Thunderbird files carry the clock changes of every past law, each with its own end."""
+    parts = "".join(f"""BEGIN:{kind}
+DTSTART:{start}
+TZOFFSETFROM:{before}
+TZOFFSETTO:{after}
+RRULE:FREQ=YEARLY;{rule}
+END:{kind}
+""" for kind, start, before, after, rule in (
+        ("DAYLIGHT", "19870405T020000", "-0500", "-0400", "BYMONTH=4;BYDAY=1SU;UNTIL=20060402T070000Z"),
+        ("STANDARD", "19671029T020000", "-0400", "-0500", "BYMONTH=10;BYDAY=-1SU;UNTIL=20061029T060000Z"),
+        ("DAYLIGHT", "20070311T020000", "-0500", "-0400", "BYMONTH=3;BYDAY=2SU"),
+        ("STANDARD", "20071104T020000", "-0400", "-0500", "BYMONTH=11;BYDAY=1SU"),
+    ))
+    days = [(2027, 1, 15, -5), (2027, 3, 20, -4), (2027, 11, 2, -4), (2027, 11, 9, -5)]  # 31 October 2027 is a Sunday
+    blocks = "".join(f"BEGIN:VEVENT\nSUMMARY:E\nDTSTART;TZID=NY:{y}{m:02}{d:02}T120000\nEND:VEVENT\n" for y, m, d, _ in days)
+    text = f"BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:NY\n{parts}END:VTIMEZONE\n{blocks}END:VCALENDAR\n"
+    found, _ = read_events(text.replace("\n", "\r\n"), TODAY)
+    expected = [local(y, m, d, 12, offset=offset) for y, m, d, offset in days]
+    assert [(t["date"], t["start_time"]) for t in found] == [(str(e.date()), e.strftime("%H:%M")) for e in expected]
+
+
+def test_a_task_on_the_31st_keeps_its_day_in_a_calendar_file():
+    import io
+
+    _, client = client_for()
+    rent = task(client, "Rent", "2027-01-31", recurrence="monthly")
+    client.patch(f"/api/tasks/{rent['id']}", json={"completed": True})  # the next one is on 28 February
+    data = client.get("/api/calendar/export").data
+    assert b"RRULE:FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1" in data
+    for t in client.get("/api/tasks").get_json():
+        client.delete(f"/api/tasks/{t['id']}")
+    client.post("/api/calendar/import", data={"file": (io.BytesIO(data), "x.ics"), "today": "2027-02-01"})
+    [rent] = [t for t in client.get("/api/tasks").get_json() if t["recurrence"]]
+    assert (rent["date"], rent["repeat_day"]) == ("2027-02-28", 31)
+
+
 def test_calendar_repeats_text_and_past_events():
     found, counts = events(
         "SUMMARY:Stand-up\\, daily\nDTSTART:20240101T090000\nDTEND:20240101T091500\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
@@ -236,7 +273,7 @@ def test_calendar_repeats_text_and_past_events():
         ("Birthday", "2027-02-28", "yearly"), ("Every second week", "2027-01-04", ""), ("Trip", "2026-12-23", ""),
         ("Overnight", "2027-01-04", ""),
     ]
-    assert counts == {"past": 2, "once": 1, "unreadable": 1}
+    assert counts == {"past": 2, "once": 1, "missed": 0, "moved": 0, "unreadable": 1}
     assert found[5]["description"] == "Until 2026-12-27\nOslo\nBring\nboots" and found[6]["end_time"] == "23:59"
 
 
@@ -253,7 +290,7 @@ def test_calendar_file_roundtrip_and_reimport():
     def send(data):
         return client.post("/api/calendar/import", data={"file": (io.BytesIO(data), "x.ics"), "today": str(TODAY)})
 
-    assert send(exported).get_json() == {"added": 0, "known": 2, "past": 0, "once": 0, "unreadable": 0}
+    assert send(exported).get_json() == {"added": 0, "known": 2, "past": 0, "once": 0, "missed": 0, "moved": 0, "unreadable": 0}
     before = client.get("/api/tasks").get_json()
     for t in before:
         client.delete(f"/api/tasks/{t['id']}")
@@ -261,6 +298,65 @@ def test_calendar_file_roundtrip_and_reimport():
     keys = ("content", "date", "start_time", "end_time", "all_day", "recurrence", "description")
     assert [[t[k] for k in keys] for t in client.get("/api/tasks").get_json()] == [[t[k] for k in keys] for t in before]
     assert send(b"hello").status_code == send(b"").status_code == 400
+
+
+def test_importing_the_same_calendar_weeks_later_adds_nothing():
+    import io
+
+    _, client = client_for()
+    data = (ICS % "\n".join(f"BEGIN:VEVENT\n{body}\nEND:VEVENT" for body in (
+        "SUMMARY:Team\nDTSTART:20260105T090000\nRRULE:FREQ=WEEKLY;BYDAY=MO,TH",
+        "SUMMARY:Stand-up\nDTSTART:20260105T080000\nRRULE:FREQ=DAILY",
+        "SUMMARY:Rent\nDTSTART;VALUE=DATE:20260131\nRRULE:FREQ=MONTHLY",
+        "SUMMARY:Rent\nDTSTART;VALUE=DATE:20260115\nRRULE:FREQ=MONTHLY",
+        "SUMMARY:Birthday\nDTSTART;VALUE=DATE:20200229\nRRULE:FREQ=YEARLY",
+        "SUMMARY:Trip\nDTSTART;VALUE=DATE:20261220\nDTEND;VALUE=DATE:20270301",
+    ))).replace("\n", "\r\n").encode()
+
+    def send(day):
+        return client.post("/api/calendar/import", data={"file": (io.BytesIO(data), "x.ics"), "today": str(day)}).get_json()
+
+    assert send(TODAY)["added"] == 7
+    for weeks in (0, 1, 3, 7):
+        assert (send(TODAY + timedelta(weeks=weeks))["added"], len(client.get("/api/tasks").get_json())) == (0, 7), weeks
+
+
+def test_a_moved_day_of_a_repeating_event():
+    series = "UID:a\nSUMMARY:Team\nDTSTART:20261228T090000\nRRULE:FREQ=WEEKLY"
+    moved = "UID:a\nSUMMARY:Team\nRECURRENCE-ID:%sT090000\nDTSTART:%sT140000"
+    # The first day of the series was moved: only the new day shows, then the series goes on.
+    found, counts = events(series, moved % ("20261228", "20261229"))
+    assert [(t["date"], t["recurrence"]) for t in found] == [("2027-01-04", "weekly"), ("2026-12-29", "")] and counts["moved"] == 0
+    # Kairos cannot skip a later day, so it says so. A cancelled day counts as well.
+    found, counts = events(series, moved % ("20270111", "20270112"), "UID:a\nRECURRENCE-ID:20270118T090000\nDTSTART:20270118T090000\nSTATUS:CANCELLED")
+    assert [t["date"] for t in found] == ["2026-12-28", "2027-01-12"] and counts["moved"] == 2
+
+
+def test_a_repeat_kairos_does_not_have_is_added_on_its_first_day_or_named():
+    series = "UID:a\nSUMMARY:Team\nDTSTART:%sT090000\nRRULE:FREQ=WEEKLY;INTERVAL=2"
+    cancelled = "UID:a\nRECURRENCE-ID:20261228T090000\nDTSTART:20261228T090000\nSTATUS:CANCELLED"
+    for parts, days, once, missed in (
+        ((series % "20261228",), ["2026-12-28"], 1, 0),
+        ((series % "20261130",), [], 0, 1),  # it may well be going on still, so it is not called past
+        ((series % "20261228", cancelled), [], 0, 1),
+        ((series % "20261130" + ";UNTIL=20261214T090000Z",), [], 0, 0),
+        # The last of the 30th and 31st skips February; a Kairos task on the 31st would not.
+        (("SUMMARY:Pay\nDTSTART:20261231T090000\nRRULE:FREQ=MONTHLY;BYMONTHDAY=30,31;BYSETPOS=-1",), ["2026-12-31"], 1, 0),
+    ):
+        found, counts = events(*parts)
+        assert ([t["date"] for t in found], counts["once"], counts["missed"]) == (days, once, missed), parts
+        assert counts["past"] == (not found and not missed)
+
+
+def test_streaks_go_back_further_than_the_heatmap():
+    app, client = client_for()
+    with app.app_context():
+        user = User.query.one()
+        for back in [*range(1, 151), *range(200, 400)]:
+            db.session.add(Task(user_id=user.id, content="Done", due_date=TODAY - timedelta(days=back), completed=True))
+        db.session.commit()
+    summary = client.get(f"/api/stats?date={TODAY}&range=7").get_json()["summary"]
+    assert (summary["streak"], summary["best_streak"]) == (150, 200)
 
 
 def test_weekly_review():

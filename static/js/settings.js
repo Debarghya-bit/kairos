@@ -478,14 +478,10 @@ export function syncSettingsUI(root, prefs) {
   const { alpha: opacityPct, blur: blurPx } = glassSpecs(prefs);
   const summary = `${themeLabel(prefs.theme)} · ${accentLabel(prefs.accent)}`;
 
-  root.querySelectorAll('[data-pref="theme"]').forEach(btn => {
-    const active = btn.dataset.value === prefs.theme;
-    btn.classList.toggle('is-selected', active);
-    btn.setAttribute('aria-pressed', String(active));
-  });
-
-  root.querySelectorAll('[data-pref="accent"]').forEach(btn => {
-    const active = btn.dataset.value === prefs.accent;
+  const chosen = { ...prefs, 'depth-step': prefs.depth };
+  root.querySelectorAll('[data-pref][data-value]').forEach(btn => {
+    const active = btn.dataset.value === String(chosen[btn.dataset.pref]);
+    btn.classList.toggle('is-active', active); // the tiles are styled by one name, the segments by the other
     btn.classList.toggle('is-selected', active);
     btn.setAttribute('aria-pressed', String(active));
   });
@@ -501,39 +497,8 @@ export function syncSettingsUI(root, prefs) {
   if (customLabel) customLabel.textContent = isCustomAccent ? customHex.toUpperCase() : 'Custom';
   if (customInput && customInput.value !== customHex) customInput.value = customHex;
 
-  root.querySelectorAll('[data-pref="motion"]').forEach(btn => {
-    const active = btn.dataset.value === prefs.motion;
-    btn.classList.toggle('is-active', active);
-    btn.classList.toggle('is-selected', active);
-    btn.setAttribute('aria-pressed', String(active));
-  });
-
-  root.querySelectorAll('[data-pref="glass"]').forEach(btn => {
-    const active = btn.dataset.value === prefs.glass;
-    btn.classList.toggle('is-active', active);
-    btn.setAttribute('aria-pressed', String(active));
-  });
-
-  root.querySelectorAll('[data-pref="glassBackdrop"]').forEach(btn => {
-    const active = btn.dataset.value === prefs.glassBackdrop;
-    btn.classList.toggle('is-active', active);
-    btn.setAttribute('aria-pressed', String(active));
-  });
-
   root.querySelectorAll('[data-glass-only]').forEach(row => {
     row.hidden = prefs.glass === 'off';
-  });
-
-  root.querySelectorAll('[data-pref="clockFormat"]').forEach(btn => {
-    const active = btn.dataset.value === (prefs.clockFormat || 'auto');
-    btn.classList.toggle('is-active', active);
-    btn.setAttribute('aria-pressed', String(active));
-  });
-
-  root.querySelectorAll('[data-pref="depth-step"]').forEach(btn => {
-    const active = Number(btn.dataset.value) === prefs.depth;
-    btn.classList.toggle('is-selected', active);
-    btn.setAttribute('aria-pressed', String(active));
   });
 
   const depthSlider = root.querySelector('[data-pref="depth"]');
@@ -589,7 +554,7 @@ export function syncWorkspaceSettingsUI(root) {
   if (autoEl) autoEl.checked = ws.pomo.auto;
 }
 
-export function bindPrefs(root, onChange = () => {}, _options = {}) {
+export function bindPrefs(root, onChange = () => {}) {
   const applyAndSync = partial => {
     const current = getPrefs();
     const prefs = applyPrefs({ ...current, ...partial });

@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { localDateString } from './tasks.js';
+import { localDateString } from './task-format.js';
 
 const REPEAT_LABEL = {
   daily: 'every day', weekdays: 'every weekday', weekly: 'every week', monthly: 'every month', yearly: 'every year',

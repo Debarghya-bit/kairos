@@ -1,9 +1,14 @@
 // Find in the open note. The desktop window has no Ctrl+F of its own.
 import { scrollToPosition } from './text_edit.js';
 
-const allMatches = (text, query) => {
+// İ is the one letter that gets longer in lower case, which would shift every place after it.
+const lower = text => text.replace(/İ/g, 'i').toLowerCase();
+
+/** Where `query` stands in `text`, whatever the case. */
+export const allMatches = (text, query) => {
+  const [inside, q] = [lower(text), lower(query)];
   const out = [];
-  for (let at = text.indexOf(query); at !== -1; at = text.indexOf(query, at + query.length)) out.push(at);
+  for (let at = inside.indexOf(q); at !== -1; at = inside.indexOf(q, at + q.length)) out.push(at);
   return out;
 };
 
@@ -20,14 +25,14 @@ export function createFindBar({ bar, textarea, previewEl, getMode }) {
   };
 
   const search = () => {
-    const q = input.value.toLowerCase();
-    spots = q && getMode() !== 'reading' ? allMatches(textarea.value.toLowerCase(), q) : [];
+    const q = input.value;
+    spots = q && getMode() !== 'reading' ? allMatches(textarea.value, q) : [];
     ranges = [];
     if (q && getMode() !== 'source') {
       const walker = document.createTreeWalker(previewEl, NodeFilter.SHOW_TEXT);
       while (walker.nextNode()) {
         const node = walker.currentNode;
-        for (const at of allMatches(node.data.toLowerCase(), q)) {
+        for (const at of allMatches(node.data, q)) {
           const range = new Range();
           range.setStart(node, at);
           range.setEnd(node, at + q.length);

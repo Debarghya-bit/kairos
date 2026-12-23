@@ -5,7 +5,7 @@ from flask_login import current_user, login_required
 
 from ..extensions import db
 from ..models import Note
-from .links import refresh_incoming_targets, sync_note_metadata, unique_title
+from .links import sync_note_metadata, unique_title
 from .models import NoteLink, NoteTag, delete_note_fts
 
 TRASH_DAYS = 30
@@ -62,6 +62,5 @@ def register_trash_routes(bp, serialize_detail):
         note.deleted_at = None
         db.session.flush()
         sync_note_metadata(note)
-        refresh_incoming_targets(current_user.id)
         db.session.commit()
         return jsonify(serialize_detail(note))

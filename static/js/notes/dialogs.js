@@ -6,11 +6,6 @@ export const ACTIVE_KEY = accountKey('routine.notes.activeId');
 export const TEMPLATE_KEY = accountKey('routine.notes.dailyTemplate');
 export const DEFAULT_TEMPLATE = '---\ntags: [daily]\n---\n# {{date}}\n\n## Focus\n- [ ] \n\n## Notes\n';
 
-export function localToday() {
-  const d = new Date();
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-}
-
 export function createDailyCalendarHook() {
   let dailyDates = new Set();
 

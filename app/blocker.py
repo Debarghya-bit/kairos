@@ -77,7 +77,7 @@ def _change(action):
     except site_blocker.BlockerError as exc:
         return jsonify({"error": str(exc)}), 409
     except OSError:
-        current_app.logger.exception("Website blocking could not start")
+        current_app.logger.exception("Website blocking could not change the Windows setting")
         return jsonify({"error": "Windows did not accept the change, so blocking is off."}), 500
     return _state()
 
@@ -97,5 +97,4 @@ def resume():
 @bp.route("/stop", methods=["POST"])
 @login_required
 def stop():
-    site_blocker.stop()
-    return _state()
+    return _change(site_blocker.stop)

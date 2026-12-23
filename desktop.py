@@ -12,6 +12,8 @@ import ctypes
 import gc
 import logging
 import os
+import socket
+import tempfile
 import threading
 import urllib.request
 import webbrowser
@@ -103,12 +105,19 @@ def _start_server(flask_app, preferred: int = PREFERRED_PORT):
     """Bind Waitress directly on a deterministic localhost port (or fallback)."""
     from waitress import create_server
 
-    for candidate in range(preferred, preferred + PORT_SCAN_LIMIT):
+    for candidate in [*range(preferred, preferred + PORT_SCAN_LIMIT), 0]:
+        # Not Waitress's own socket: it asks Windows to share the port, so the Kairos of a second
+        # Windows account would open on the first one's port and could show that person's data.
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        if os.name == "nt":
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         try:
-            return create_server(flask_app, host="127.0.0.1", port=candidate, threads=SERVER_THREADS)
+            listener.bind(("127.0.0.1", candidate))
         except OSError:
+            listener.close()
             continue
-    return create_server(flask_app, host="127.0.0.1", port=0, threads=SERVER_THREADS)
+        return create_server(flask_app, sockets=[listener], threads=SERVER_THREADS)
+    raise OSError("Windows has no free port left for Kairos.")
 
 
 def _resource_path(rel_path: str) -> Path:
@@ -210,6 +219,8 @@ def main(argv=None) -> int:
     os.environ.setdefault("FLASK_ENV", "production")
     os.environ.setdefault("FLASK_DEBUG", "0")
 
+    if args.smoke_test and "KAIROS_DATA_DIR" not in os.environ:  # never on someone's real data: a start signs them out
+        os.environ["KAIROS_DATA_DIR"] = tempfile.mkdtemp(prefix="kairos-smoke-")
     mutex = None
     if not args.smoke_test:
         mutex = _acquire_single_instance_mutex()
@@ -253,7 +264,10 @@ def main(argv=None) -> int:
             _run_browser_fallback(url, logger)
         else:
             icon_path = _resource_path("build_assets/kairos.ico")
+            # The window ends with this process, and with it the session. A browser has no such end.
+            flask_app.config["SESSION_LIMITS"] = False
             if not _run_webview(url, data_dir / "webview", icon_path, logger):
+                flask_app.config["SESSION_LIMITS"] = True
                 _run_browser_fallback(url, logger)
         return 0
     except Exception as exc:

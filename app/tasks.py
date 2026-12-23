@@ -56,10 +56,10 @@ def _note_of(task):
 
 
 def _delete(task, note):
-    content = task.content
+    line = task.content, task.due_date, task.priority, task.completed
     db.session.delete(task)
     if note:
-        detach_note_line(note, content)
+        detach_note_line(note, *line)
 
 
 def _parse_time(raw):
@@ -172,8 +172,9 @@ def _payload(data, existing=None):
         if start_min is None:
             return None, "Start time is required for timed events."
         if end_min is None:
+            start_min = min(start_min, 23 * 60 + 58)
             end_min = min(start_min + 60, 23 * 60 + 59)
-            end_str = _format_minutes(end_min)
+            start_str, end_str = _format_minutes(start_min), _format_minutes(end_min)
         if end_min <= start_min:
             return None, "End time must be after start time."
 
@@ -286,13 +287,13 @@ def detail(task_id):
         for field, value in data.items():
             setattr(task, field, value)
         if note and before != (task.content, task.due_date, task.priority):
-            update_note_line(note, before[0], task)
+            update_note_line(note, *before, task)
     if "completed" in body and body["completed"] != task.completed:
         task.completed = body["completed"]
         if task.completed and task.recurrence and task.due_date:
             spawn_next(task)
         if note:
-            set_note_checkbox(note, task.content, task.completed)
+            set_note_checkbox(note, task)
     db.session.commit()
     return jsonify(_serialize(task))
 
@@ -348,9 +349,9 @@ def overdue():
             # Only this one moves or goes; the series carries on from its own schedule.
             spawn_next(task, after=target or today - timedelta(days=1))
         if target:
-            task.due_date = target
+            old_due, task.due_date = task.due_date, target
             if note:
-                update_note_line(note, task.content, task)
+                update_note_line(note, task.content, old_due, task.priority, task)
         else:
             _delete(task, note)
     db.session.commit()

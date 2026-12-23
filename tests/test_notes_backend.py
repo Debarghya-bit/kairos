@@ -3,17 +3,17 @@ import json
 import shutil
 import sqlite3
 import zipfile
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from sqlalchemy import text
 
 from app import create_app
 from app.extensions import db
 from app.models import Note
 from app.notes.links import parse_aliases, parse_links, parse_tags
 from app.notes.migrate import migrate_notes_schema
-from app.notes.models import Folder
+from app.notes.models import Folder, NoteLink
 
 
 def make_app(db_uri="sqlite:///:memory:"):
@@ -38,19 +38,15 @@ def signup(client, username="alice", password="password123"):
 
 
 def test_migration_preserves_legacy_html_and_is_idempotent(tmp_path):
-    bak_src = Path(__file__).resolve().parents[1] / "instance" / "productivity.db.bak"
     test_db = tmp_path / "copy_prod.db"
-    if bak_src.exists():
-        shutil.copy2(bak_src, test_db)
-    else:
-        conn = sqlite3.connect(test_db)
-        conn.execute("CREATE TABLE user (id INTEGER PRIMARY KEY, username VARCHAR(32) UNIQUE NOT NULL, password VARCHAR(255) NOT NULL)")
-        conn.execute("CREATE TABLE note (id INTEGER PRIMARY KEY, title VARCHAR(100) NOT NULL, content TEXT NOT NULL, updated_at DATETIME, user_id INTEGER NOT NULL)")
-        conn.execute("CREATE TABLE task (id INTEGER PRIMARY KEY, content VARCHAR(200) NOT NULL, date DATE, priority VARCHAR(10) NOT NULL, completed BOOLEAN NOT NULL, user_id INTEGER NOT NULL)")
-        conn.execute("INSERT INTO user VALUES (1, 'u1', 'h')")
-        conn.execute("INSERT INTO note VALUES (1, 'Legacy', '<p>Hello <strong>world</strong></p><ul><li>One</li></ul>', '2026-12-01 00:00:00', 1)")
-        conn.commit()
-        conn.close()
+    conn = sqlite3.connect(test_db)
+    conn.execute("CREATE TABLE user (id INTEGER PRIMARY KEY, username VARCHAR(32) UNIQUE NOT NULL, password VARCHAR(255) NOT NULL)")
+    conn.execute("CREATE TABLE note (id INTEGER PRIMARY KEY, title VARCHAR(100) NOT NULL, content TEXT NOT NULL, updated_at DATETIME, user_id INTEGER NOT NULL)")
+    conn.execute("CREATE TABLE task (id INTEGER PRIMARY KEY, content VARCHAR(200) NOT NULL, date DATE, priority VARCHAR(10) NOT NULL, completed BOOLEAN NOT NULL, user_id INTEGER NOT NULL)")
+    conn.execute("INSERT INTO user VALUES (1, 'u1', 'h')")
+    conn.execute("INSERT INTO note VALUES (1, 'Legacy', '<p>Hello <strong>world</strong></p><ul><li>One</li></ul>', '2026-12-01 00:00:00', 1)")
+    conn.commit()
+    conn.close()
 
     # Add a rich HTML note into the copy to verify HTML->MD conversion thoroughly
     conn = sqlite3.connect(test_db)
@@ -77,6 +73,12 @@ def test_migration_preserves_legacy_html_and_is_idempotent(tmp_path):
         migrate_notes_schema(app)
         after = [(n.id, n.title, n.content, n.legacy_html) for n in Note.query.order_by(Note.id.asc()).all()]
         assert after == snapshot
+
+
+def test_a_new_database_gets_no_upgrade_copy(tmp_path):
+    make_app(f"sqlite:///{tmp_path / 'new.db'}")
+    make_app(f"sqlite:///{tmp_path / 'new.db'}")
+    assert not list(tmp_path.glob("*.bak"))
 
 
 def test_migration_aborts_if_backup_fails(tmp_path):
@@ -120,6 +122,34 @@ def test_parser_wikilinks_tags_code_fences_and_escapes():
     ]
     tags = parse_tags(sample)
     assert tags == ["inline/tag", "meta/spec", "project", "work"]
+
+
+# text, its tag as the server stores it. The page has to agree: test_features.py runs the same list there.
+TAGS = [
+    ("#café", "café"), ("#Übung!", "übung"), ("#école/été/", "école/été"), ("#日本", "日本"), ("#हिन्दी", "हिन्दी"), ("#বাংলা।", "বাংলা"),
+    ("#می\u200cخواهم", "می\u200cخواهم"), ("#2026-plan", "2026-plan"), ("#2026", None), ("#²", None), ("#-", None), ("x#é", None), ("#work,", "work"),
+]
+
+
+def test_tags_in_every_language():
+    for typed, tag in TAGS:
+        assert parse_tags(f"see {typed} there") == ([tag] if tag else []), typed
+    assert parse_tags("---\ntags: [Café, two words, 12]\n---\n") == ["café"]
+
+
+def test_tags_cut_by_an_older_version_are_read_again_once():
+    app = make_app()
+    client = app.test_client()
+    signup(client)
+    client.post("/api/notes", json={"title": "Menu", "content": "#café"})
+    names = lambda: [t["name"] for t in client.get("/api/tags").get_json()]  # noqa: E731
+    with app.app_context():
+        for version, want in ((0, ["café"]), (1, ["caf"])):
+            db.session.execute(text("UPDATE note_tag SET name = 'caf'"))
+            db.session.execute(text(f"PRAGMA user_version = {version}"))
+            db.session.commit()
+            migrate_notes_schema(app)
+            assert names() == want
 
 
 def test_rename_updates_all_links_atomically_and_rolls_back_on_error():
@@ -208,6 +238,9 @@ def test_per_user_isolation_across_all_notes_endpoints():
     assert c_b.delete(f"/api/notes/{na['id']}").status_code == 404
     assert c_b.get(f"/api/notes/{na['id']}/backlinks").status_code == 404
     assert c_b.patch(f"/api/folders/{fa['id']}", json={"name": "Hack"}).status_code == 404
+    nb = c_b.post("/api/notes", json={"title": "Mine"}).get_json()
+    assert c_b.patch(f"/api/notes/{nb['id']}", json={"folder_id": fa["id"]}).status_code == 404
+    assert c_b.post("/api/notes", json={"title": "Mine too", "folder_id": fa["id"]}).status_code == 404
     assert c_b.get("/api/notes?q=TopSecret").get_json() == []
     assert c_b.get("/api/tags").get_json() == []
     graph_b = c_b.get("/api/graph").get_json()
@@ -296,6 +329,48 @@ def test_export_import_roundtrip_and_zip_slip_rejection():
     bad_imp = client.post("/api/notes/import", data={"files": (bad_buf, "evil.zip")}, content_type="multipart/form-data")
     assert bad_imp.status_code == 400
     assert "traversal" in bad_imp.get_json()["error"].lower()
+
+
+def test_import_keeps_titles_links_and_tags():
+    app = make_app()
+    client = signup(app.test_client())
+
+    def upload(target, *entries, data=None):
+        buf = io.BytesIO(data or b"")
+        if entries:
+            with zipfile.ZipFile(buf, "w") as zf:
+                for name, content in entries:
+                    zf.writestr(name, content)
+            buf.seek(0)
+        resp = target.post("/api/notes/import", data={"files": (buf, "notes.zip")}, content_type="multipart/form-data")
+        assert resp.status_code == 201
+        return {n["title"]: target.get(f"/api/notes/{n['id']}").get_json() for n in target.get("/api/notes").get_json()}
+
+    # A file name cannot hold these titles, but links use them.
+    client.post("/api/notes", json={"title": "Trip: 2026", "content": "[[Q&A?]]"})
+    client.post("/api/notes", json={"title": "Q&A?", "content": "[[Trip: 2026]] [[...]]"})
+    client.post("/api/notes", json={"title": "...", "content": "dots"})
+    data = client.get("/api/notes/export").data
+    other = signup(app.test_client(), "other")
+    assert {"Trip: 2026", "Q&A?", "..."} <= set(upload(other, data=data))
+    graph = other.get("/api/graph").get_json()
+    assert len(graph["edges"]) == 3 and not any(n.get("ghost") for n in graph["nodes"])
+
+    # Renaming a file inside the zip renames the note.
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        info = next(i for i in zf.infolist() if i.comment == b"Trip: 2026")
+        content, info.filename = zf.read(info), "Journey.md"
+    assert "Journey" in upload(signup(app.test_client(), "third"), (info, content))
+
+    # Links to a note that comes later, by title and by alias; a file with a BOM; twice the same name.
+    with pytest.warns(UserWarning, match="Duplicate name"):
+        notes = upload(signup(app.test_client(), "fourth"), ("A.md", "[[B]] [[Bee]]"),
+                       ("B.md", "\ufeff---\ntags: [x]\naliases: [Bee]\n---\nhi"), ("Same.md", "one"), ("Same.md", "two"))
+    assert notes["B"]["tags"] == ["x"] and notes["B"]["content"].startswith("---")
+    assert (notes["Same"]["content"], notes["Same 2"]["content"]) == ("one", "two")
+    with app.app_context():
+        targets = {link.target_title: link.target_id for link in NoteLink.query.filter_by(source_id=notes["A"]["id"])}
+    assert targets == {"B": notes["B"]["id"], "Bee": notes["B"]["id"]}
 
 
 def test_daily_notes_folders_unlinked_mentions_and_limits():

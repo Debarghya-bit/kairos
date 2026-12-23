@@ -1,7 +1,7 @@
 import { api } from './api.js';
 import { cssVars } from './analytics.js';
 import { isMotionEnabled } from './prefs.js';
-import { localDateString } from './tasks.js';
+import { addDaysToKey, localDateString } from './task-format.js';
 import { chartReady } from './vendor-loader.js';
 import { escapeHtml } from './text.js';
 
@@ -11,12 +11,6 @@ const CHART_DAYS = 30;
 /** A habit counts from when it was added, or from an earlier day ticked by hand. */
 function startOf(habit) {
   return habit.days[0] && habit.days[0] < habit.created_at ? habit.days[0] : habit.created_at;
-}
-
-function shift(iso, delta) {
-  const d = new Date(`${iso}T12:00:00`);
-  d.setDate(d.getDate() + delta);
-  return localDateString(d);
 }
 
 export function initHabits() {
@@ -43,7 +37,7 @@ export function initHabits() {
     const labels = [];
     const values = [];
     for (let i = CHART_DAYS - 1; i >= 0; i--) {
-      const day = shift(end, -i);
+      const day = addDaysToKey(end, -i);
       // Only habits that existed on that day count towards it.
       const active = habits.filter(h => startOf(h) <= day);
       const done = active.filter(h => h.days.includes(day)).length;
@@ -82,7 +76,7 @@ export function initHabits() {
 
   const render = () => {
     const end = today();
-    const days = Array.from({ length: DAYS_SHOWN }, (_, i) => shift(end, i - DAYS_SHOWN + 1));
+    const days = Array.from({ length: DAYS_SHOWN }, (_, i) => addDaysToKey(end, i - DAYS_SHOWN + 1));
     const head = days
       .map(d => {
         const date = new Date(`${d}T12:00:00`);
@@ -97,7 +91,7 @@ export function initHabits() {
     root.innerHTML = habits.length
       ? `<div class="habit-row habit-row-head"><span></span><div class="habit-days">${head}</div><span></span></div>${habits
           .map(h => {
-            const since = shift(end, -29);
+            const since = addDaysToKey(end, -29);
             const first = startOf(h);
             const counted = h.days.filter(d => d >= since && d <= end).length;
             const possible = Math.min(30, Math.round((new Date(`${end}T12:00:00`) - new Date(`${first}T12:00:00`)) / 864e5) + 1);

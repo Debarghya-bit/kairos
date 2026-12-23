@@ -6,7 +6,6 @@ from datetime import datetime, timedelta, timezone
 from flask import current_app, g, request, session
 from flask_login import login_user, logout_user
 from itsdangerous import BadSignature, URLSafeSerializer
-from sqlalchemy import or_
 
 from .extensions import db
 from .models import AuthSession, LoginThrottle, User
@@ -84,13 +83,13 @@ def _current_session_row():
 
 
 def _session_expired(row: AuthSession, now: datetime) -> bool:
-    if now - row.created_at > SESSION_MAX_AGE:
-        return True
-    if now - row.last_seen > SESSION_IDLE_TIMEOUT:
-        return True
     if row.closing_at is not None and now - row.closing_at > SESSION_CLOSE_GRACE:
         return True
-    return False
+    # The app's own window stays signed in for as long as it is open, also in the tray and after
+    # the computer slept: reminders run in that page. See SESSION_LIMITS in desktop.py.
+    return current_app.config["SESSION_LIMITS"] and (
+        now - row.created_at > SESSION_MAX_AGE or now - row.last_seen > SESSION_IDLE_TIMEOUT
+    )
 
 
 def validate_request_session() -> None:
@@ -141,13 +140,9 @@ def purge_all_sessions() -> None:
 
 
 def _purge_expired_sessions(now: datetime) -> None:
-    AuthSession.query.filter(
-        or_(
-            AuthSession.created_at < now - SESSION_MAX_AGE,
-            AuthSession.last_seen < now - SESSION_IDLE_TIMEOUT,
-            AuthSession.closing_at < now - SESSION_CLOSE_GRACE,
-        )
-    ).delete(synchronize_session=False)
+    for row in AuthSession.query:
+        if _session_expired(row, now):
+            db.session.delete(row)
 
 
 # ---------------------------------------------------------------------------

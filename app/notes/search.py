@@ -5,7 +5,7 @@ from sqlalchemy.orm import defer
 
 from ..extensions import db
 from ..models import Note
-from .models import Folder, NoteTag, ensure_fts_table
+from .models import NoteTag, ensure_fts_table, folder_paths
 
 TOKEN_RE = re.compile(r'((?:-|tag:|path:)?"[^"]*"|\S+)', re.I)
 
@@ -60,30 +60,12 @@ def _build_fts_expr(positives):
 
 
 def _folder_descendants(user_id, path_query):
-    folders = Folder.query.filter_by(user_id=user_id).all()
-    by_id = {f.id: f for f in folders}
-    path_cache = {}
-
-    def full_path(fid):
-        if fid in path_cache:
-            return path_cache[fid]
-        parts = []
-        cur = by_id.get(fid)
-        seen = set()
-        while cur and cur.id not in seen:
-            seen.add(cur.id)
-            parts.append(cur.name.lower())
-            cur = by_id.get(cur.parent_id)
-        p = "/".join(reversed(parts))
-        path_cache[fid] = p
-        return p
-
-    matched_ids = set()
-    for f in folders:
-        fp = full_path(f.id)
-        if fp == path_query or fp.startswith(path_query + "/") or f.name.lower() == path_query:
-            matched_ids.add(f.id)
-    return matched_ids
+    found = set()
+    for fid, names in folder_paths(user_id).items():
+        path = "/".join(names).lower()
+        if path == path_query or path.startswith(path_query + "/") or names[-1].lower() == path_query:
+            found.add(fid)
+    return found
 
 
 def _make_snippet(note, positives):

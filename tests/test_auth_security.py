@@ -284,6 +284,28 @@ def test_idle_and_absolute_expiry(clock):
     assert timedelta(hours=12) <= lived <= timedelta(hours=12, minutes=4)
 
 
+def test_the_apps_own_window_stays_signed_in(clock):
+    """Reminders run in the page, so it must survive the tray, the night and a sleeping computer."""
+    app = make_app(SESSION_LIMITS=False)
+    client = app.test_client()
+    signup(client)
+    clock.advance(hours=30)
+    assert authed(client)
+    signup(app.test_client(), "bob")  # a new sign-in clears expired sessions; this one is not
+    assert authed(client)
+    client.post("/api/auth/closing")
+    clock.advance(minutes=1)
+    assert not authed(client)
+
+
+def test_logout_works_when_windows_refuses_to_end_the_block():
+    client = make_app().test_client()
+    signup(client)
+    with patch("app.auth.site_blocker.stop", side_effect=OSError("registry")):
+        assert logout(client).status_code == 302
+    assert not authed(client)
+
+
 def test_login_rotates_session_and_cookie_flags():
     app = make_app()
     client = app.test_client()
