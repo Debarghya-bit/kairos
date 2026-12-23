@@ -231,7 +231,7 @@ python -m pytest -q
 python tests/check_contrast.py
 ```
 
-The first command runs the test suite. The tests of the page scripts need [Node.js](https://nodejs.org/) and are skipped without it. The second command checks that every theme and accent combination meets the WCAG AA contrast ratio.
+The first command runs the test suite. The tests of the page scripts need [Node.js](https://nodejs.org/) and are skipped without it. One test walks through the real page in a hidden Edge or Chrome window; it needs Node.js 22 or newer. The second command checks that every theme and accent combination meets the WCAG AA contrast ratio.
 
 ### Building the executable
 
