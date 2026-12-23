@@ -1,5 +1,5 @@
 import { getBacklinks, getRelated, linkUnlinkedMention, listProjects } from './api.js';
-import { extractHeadings, extractLinks, plainText } from './markdown.js';
+import { extractHeadings, extractLinks, linkKey, plainText } from './markdown.js';
 import { api, emit } from '../api.js';
 import { escapeHtml } from '../text.js';
 
@@ -133,14 +133,14 @@ export function createBacklinksPanel({
 
   const refreshBacklinks = async noteId => {
     currentNoteId = noteId;
+    const tok = ++fetchToken;
     if (!noteId) {
-      linkedEl.innerHTML = '';
-      unlinkedEl.innerHTML = '';
+      for (const el of [linkedEl, unlinkedEl, outgoingEl, outlineEl]) el.innerHTML = '';
       renderRelated({ related: [], tasks: [] });
+      projectEl.value = '';
       projectEl.disabled = true;
       return;
     }
-    const tok = ++fetchToken;
     try {
       const [data, related] = await Promise.all([getBacklinks(noteId), getRelated(noteId)]);
       if (tok !== fetchToken) return;
@@ -155,7 +155,7 @@ export function createBacklinksPanel({
     const known = getKnownTitles();
     const links = extractLinks(markdown);
     outgoingEl.innerHTML = links.length
-      ? links.map(t => `<a href="#" class="wikilink outgoing-link${known.has(t.toLowerCase()) ? '' : ' is-unresolved'}" data-wikilink-target="${escapeHtml(t)}" data-wikilink-heading="">${escapeHtml(t)}</a>`).join('')
+      ? links.map(t => `<a href="#" class="wikilink outgoing-link${known.has(linkKey(t)) ? '' : ' is-unresolved'}" data-wikilink-target="${escapeHtml(t)}" data-wikilink-heading="">${escapeHtml(t)}</a>`).join('')
       : '<p class="notes-empty">This note links to nothing yet.</p>';
     const headings = extractHeadings(markdown);
     outlineEl.innerHTML = headings.length

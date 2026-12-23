@@ -8,6 +8,7 @@ MD_LINK_DEST_RE = re.compile(r"\]\([^)\n]+\)")
 TAG_RE = re.compile(r"(?:^|(?<=\s))#(\S+)")
 
 MAX_LINKS_PER_NOTE = 500
+MAX_TITLE = 100  # characters; a longer title is cut, and so is a link to it
 
 
 def _blank_span(buf, start, end):
@@ -137,7 +138,7 @@ def parse_aliases(text):
         low = item.lower()
         if low not in seen:
             seen.add(low)
-            out.append(item[:100])
+            out.append(item[:MAX_TITLE].strip())
     return out
 
 
@@ -156,7 +157,7 @@ def parse_links(text):
         if not target_title:
             continue
         links.append({
-            "target_title": target_title[:200],
+            "target_title": target_title[:MAX_TITLE].strip(),
             "heading": heading.strip()[:200] if heading and heading.strip() else None,
             "display": display.strip() if display and display.strip() else None,
             "is_embed": is_embed,

@@ -208,17 +208,18 @@ function closePanel() {
 
 /** Snoozed notices are kept in storage, so they survive a restart. */
 function snooze(notice) {
-  const { title, body, kind, task, focus } = notice;
-  const later = { at: Date.now() + data.settings.snooze * 60000, title, body, kind, focus, task: task && { id: task.id, date: task.date } };
+  const { title, body, kind, task, focus, conflict, review, habit } = notice;
+  const later = { at: Date.now() + data.settings.snooze * 60000, title, body, kind, focus, conflict, review, habit, task: task && { id: task.id, date: task.date } };
   localStorage.setItem(snoozedKey(), JSON.stringify([...Object.values(readJson(snoozedKey(), [])), later]));
 }
 
-/** Snoozed notices whose time has come. Those of a task that was finished, moved or deleted are dropped. */
+/** Snoozed notices whose time has come. Those of a task that was finished, moved or deleted are dropped, and of a habit that is done. */
 function takeSnoozed(now) {
   const all = Object.values(readJson(snoozedKey(), []));
   const due = all.filter(n => n.at <= now);
   if (due.length) localStorage.setItem(snoozedKey(), JSON.stringify(all.filter(n => n.at > now)));
-  return due.filter(n => !n.task || data.tasks.some(t => t.id === n.task.id && t.date === n.task.date && !t.completed));
+  return due.filter(n => (!n.task || data.tasks.some(t => t.id === n.task.id && t.date === n.task.date && !t.completed))
+    && (!n.habit || data.habits.some(h => h.id === n.habit && !h.done)));
 }
 
 const send = (name, detail) => document.dispatchEvent(new CustomEvent(name, { detail }));

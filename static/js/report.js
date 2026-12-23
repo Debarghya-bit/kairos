@@ -202,4 +202,5 @@ export function initReport() {
   root.addEventListener('change', load);
   for (const name of ['tasks-changed', 'focus-changed', 'habits-changed']) document.addEventListener(`routine:${name}`, () => load());
   document.addEventListener('routine:view-changed', event => { if (event.detail.view === 'analytics') load(); });
+  document.addEventListener('routine:day-changed', ({ detail }) => { if (anchor === detail.from) anchor = detail.to; }); // main.js loads the page again
 }

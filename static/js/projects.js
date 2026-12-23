@@ -34,6 +34,7 @@ export function initProjects() {
   let projects = null;
   let project = null; // the open one, with its tasks and notes
   let openId = Number(localStorage.getItem(accountKey('routine.project'))) || null;
+  let shownId = null; // the one on the page now
   let tab = 'overview';
   let seq = 0;
 
@@ -89,10 +90,11 @@ export function initProjects() {
         <p class="task-list-hint">Drag a card to Done to finish it, or to Scheduled to give it a time. The tick boxes under Tasks do the same.</p>`;
     },
     timeline: () => {
+      const dated = project.task_list.filter(t => t.date);
       const rows = [
         ...(project.start_date || project.deadline ? [{ title: 'Whole project', from: project.start_date || today(), to: project.deadline || today(), kind: 'is-project' }] : []),
         ...project.milestone_list.filter(m => m.due_date).map(m => ({ title: m.title, from: m.due_date, to: m.due_date, kind: `is-milestone ${m.done ? 'is-complete' : ''}` })),
-        ...project.task_list.filter(t => t.date).slice(0, 80).map(t => {
+        ...dated.slice(0, 80).map(t => {
           const ends = [t.date, ...t.sessions.map(s => s.date), ...(t.deadline ? [t.deadline] : [])].sort();
           return { id: t.id, title: t.content, from: ends[0], to: ends.at(-1), kind: t.completed ? 'is-complete' : '' };
         }),
@@ -106,7 +108,7 @@ export function initProjects() {
         ${rows.map(r => `<div class="timeline-row"><${r.id ? `button type="button" data-project-task="${r.id}"` : 'span'} class="timeline-name">${escapeHtml(r.title)}</${r.id ? 'button' : 'span'}>
           <div class="timeline-track"><i class="timeline-today" style="left:${((at(today()) + 0.5) / total) * 100}%"></i>
             <b class="timeline-bar ${r.kind}" style="${place(r)}" title="${escapeHtml(r.from === r.to ? day(r.from) : `${day(r.from)} – ${day(r.to)}`)}"></b></div></div>`).join('')}
-        <p class="task-list-hint">A bar runs from the day a task is planned to its deadline. The line is today.</p></div>`;
+        <p class="task-list-hint">A bar runs from the day a task is planned to its deadline. The line is today.${dated.length > 80 ? ` ${dated.length - 80} more tasks are under Tasks.` : ''}</p></div>`;
     },
     notes: () => `<ul class="overview-note-list">${project.notes.map(n => `<li class="overview-note-row"><button type="button" class="overview-note-btn" data-project-note="${n.id}"><span class="overview-note-title">${escapeHtml(n.title)}</span></button></li>`).join('')
       || '<li class="overview-empty">No notes yet. Choose this project at the top of a note, or start one here.</li>'}</ul>
@@ -118,7 +120,10 @@ export function initProjects() {
       detailEl.innerHTML = '<p class="overview-empty">Choose a project, or make a new one.</p>';
       return;
     }
-    const typing = detailEl.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' ? document.activeElement.closest('[data-add]')?.dataset.add : null;
+    // This also runs while someone types a new task here, so the form stays the same one, with its text.
+    const adding = shownId === project.id ? detailEl.querySelector('[data-add]') : null;
+    const typing = adding?.contains(document.activeElement) ? document.activeElement : null;
+    shownId = project.id;
     detailEl.innerHTML = `
       <header class="project-head"><div><h2>${escapeHtml(project.title)}</h2>
         <p><span class="project-status is-${project.status}">${STATUS[project.status]}</span> ${project.priority} priority ${project.start_date ? `· from ${escapeHtml(day(project.start_date))}` : ''} ${project.deadline ? `· ${dueText(project)}` : ''}</p></div>
@@ -126,7 +131,8 @@ export function initProjects() {
       ${progressBar(project)}
       <div class="analytics-segmented" role="tablist" aria-label="Views of this project">${TABS.map(([name, title]) => `<button type="button" class="analytics-seg ${name === tab ? 'is-active' : ''}" role="tab" aria-selected="${name === tab}" data-project-tab="${name}">${title}</button>`).join('')}</div>
       <div class="project-pane">${views[tab]()}</div>`;
-    if (typing) detailEl.querySelector(`[data-add="${typing}"] input`)?.focus();
+    if (adding) detailEl.querySelector(`[data-add="${adding.dataset.add}"]`)?.replaceWith(adding);
+    typing?.focus();
   };
 
   const load = async () => {
@@ -229,11 +235,12 @@ export function initProjects() {
     event.preventDefault();
     const [text, date] = event.target.querySelectorAll('input');
     if (event.target.dataset.add === 'milestone') {
-      await save(`/api/projects/${project.id}/milestones`, 'POST', { title: text.value, due_date: date.value || null });
+      if (await save(`/api/projects/${project.id}/milestones`, 'POST', { title: text.value, due_date: date.value || null })) event.target.reset();
       return;
     }
     try {
       await quickAdd(text.value.trim(), { date: today(), project_id: project.id });
+      event.target.reset();
       await load();
       tasksChanged();
     } catch (err) {

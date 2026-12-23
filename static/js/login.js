@@ -334,8 +334,9 @@ signupForm?.addEventListener('submit', event => {
   if (message) {
     event.preventDefault();
     if (errEl) errEl.textContent = message;
-  } else if (errEl) {
-    errEl.textContent = '';
+  } else {
+    if (errEl) errEl.textContent = '';
+    signupForm.querySelector('[type="submit"]').disabled = true; // a double click would ask for the same account twice
   }
 });
 

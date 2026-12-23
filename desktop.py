@@ -11,6 +11,7 @@ import argparse
 import ctypes
 import gc
 import logging
+import logging.handlers
 import os
 import socket
 import tempfile
@@ -59,7 +60,7 @@ def _configure_logging(log_file: Path) -> logging.Logger:
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-        handlers=[logging.FileHandler(log_file, encoding="utf-8")],
+        handlers=[logging.handlers.RotatingFileHandler(log_file, maxBytes=1_000_000, backupCount=1, encoding="utf-8")],
     )
     return logging.getLogger("kairos.desktop")
 

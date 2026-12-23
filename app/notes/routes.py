@@ -17,7 +17,7 @@ from .links import (
     unique_title,
 )
 from .models import Folder, NoteTag, note_aliases_list
-from .parser import parse_frontmatter
+from .parser import MAX_TITLE, parse_frontmatter
 from .search import search_notes
 from .trash import move_to_trash, register_trash_routes
 
@@ -50,7 +50,7 @@ def _text(value):
 
 
 def _clean_title(value):
-    return _text(value).strip()[:100] or "Untitled note"
+    return _text(value).strip()[:MAX_TITLE].strip() or "Untitled note"
 
 
 def _title_error(title):

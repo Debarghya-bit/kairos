@@ -1,4 +1,5 @@
-"""The way through the real page that everything depends on, with a real mouse and keyboard in a hidden Edge or Chrome window.
+"""The real page with a real mouse and keyboard in a hidden Edge or Chrome window: the way that everything depends on, and what
+went wrong on it before.
 
 Node talks to the browser (Chrome DevTools Protocol), so nothing has to be installed. Any script error on the way fails the test.
 """
@@ -18,7 +19,7 @@ from app.extensions import db
 BROWSERS = [Path(os.environ.get(base, "")) / name for base in ("ProgramFiles(x86)", "ProgramFiles", "LocalAppData")
             for name in ("Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe")]
 
-DRIVER = r"""
+HELPERS = r"""
   const [base, port] = process.argv.slice(1);
   const sleep = ms => new Promise(done => setTimeout(done, ms));
   const same = (name, got, want) => {
@@ -112,23 +113,34 @@ DRIVER = r"""
     };
   }` });
 
+  const signUp = async (gender, clicks = 1) => {
+    await send('Page.navigate', { url: `${base}/login?mode=signup` });
+    await type('#signup-form [name="username"]', 'walker');
+    for (const field of ['password', 'confirm_password']) await type(`#signup-form [name="${field}"]`, 'only-for-this-test');
+    await click(`#signup-form .gender-option:has([value="${gender}"])`);
+    const button = await middle('#signup-form [type="submit"]');
+    for (let n = 0; n < clicks; n++) {
+      await mouse('mousePressed', button);
+      await mouse('mouseReleased', button, 0);
+    }
+    await until('signed in', `document.querySelector('#view-home.is-active') !== null`);
+  };
+  const open = async view => {
+    await click(`#app-sidebar [data-view="${view}"]:not(.mobile-only-nav)`);
+    await until(`${view} is open`, `document.querySelector('.view.is-active')?.id === 'view-${view}'`);
+  };
+"""
+
+MAIN_WAY = r"""
   // Make an account, sign out, sign in.
-  await send('Page.navigate', { url: `${base}/login?mode=signup` });
-  await type('#signup-form [name="username"]', 'walker');
-  await type('#signup-form [name="password"]', 'only-for-this-test');
-  await type('#signup-form [name="confirm_password"]', 'only-for-this-test');
-  await click('#signup-form .gender-option:last-child');
-  await click('#signup-form [type="submit"]');
+  await signUp('male');
   await click('.sidebar-logout-btn');
   await click('.account-tile');
   await type('#unlock-password', 'only-for-this-test');
   await click('#unlock-form [type="submit"]');
 
   // Every page opens.
-  for (const view of ['notes', 'projects', 'habits', 'analytics', 'settings', 'home', 'tasks']) {
-    await click(`#app-sidebar [data-view="${view}"]:not(.mobile-only-nav)`);
-    await until(`${view} is open`, `document.querySelector('.view.is-active')?.id === 'view-${view}'`);
-  }
+  for (const view of ['notes', 'projects', 'habits', 'analytics', 'settings', 'home', 'tasks']) await open(view);
 
   // Add a task, drag it from the list to 10:00, then on to 12:00, and tick it.
   await click('[data-cal-view="day"]');
@@ -162,7 +174,164 @@ DRIVER = r"""
   const talk = await task('Prepare talk', 't.start_time');
   same('an hour in the working day', [talk.start_time >= '09:00', talk.end_time <= '18:00', talk.all_day], [true, true, false]);
   await until('the plan is closed', `!document.querySelector('dialog[open]')`);
+"""
 
+WENT_WRONG = r"""
+  const ask = (path, method = 'GET', body = undefined) => js(`fetch('${path}', {
+    method: '${method}', body: ${JSON.stringify(JSON.stringify(body))},
+    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content },
+  }).then(r => (r.status === 204 ? null : r.json()))`);
+  const tell = (name, detail = {}) => js(`document.dispatchEvent(new CustomEvent('routine:${name}', { detail: ${JSON.stringify(detail)} }))`);
+  const texts = selector => js(`[...document.querySelectorAll('${selector}')].map(el => el.textContent.trim())`);
+  const set = (selector, value) => js(`(() => {
+    const el = document.querySelector('${selector}');
+    el.value = '${value}';
+    for (const name of ['input', 'change']) el.dispatchEvent(new Event(name, { bubbles: true }));
+  })()`);
+  /** Kairos was open all the time, and so many minutes went by. */
+  const later = minutes => js(`{
+    const Before = Date;
+    globalThis.Date = class extends Before {
+      constructor(...given) { if (given.length) super(...given); else super(Before.now() + ${minutes} * 60000); }
+      static now() { return Before.now() + ${minutes} * 60000; }
+    };
+    document.dispatchEvent(new Event('visibilitychange'));
+  }`);
+
+  // A double click on "Create account" makes one account and opens it.
+  await signUp('female', 2);
+
+  // The page is drawn again every minute while the focus timer runs. What is being typed in a project stays.
+  await open('notes');
+  await until('the first note', `document.querySelector('#note-title').value === 'Welcome'`);
+  await ask('/api/projects', 'POST', { title: 'Garden' });
+  await open('projects');
+  await click('[data-project-tab="tasks"]');
+  await type('[data-add="task"] input', 'Plant ro');
+  await js(`document.querySelector('.project-head').dataset.old = 'yes'`);
+  await tell('focus-changed');
+  await until('drawn again', `document.querySelector('.project-head:not([data-old])') !== null`);
+  await send('Input.insertText', { text: 'ses' });
+  await click('[data-add="task"] [type="submit"]');
+  await task('Plant roses');
+  await until('the field is empty', `document.querySelector('[data-add="task"] input').value === ''`);
+
+  // A note made in a project is in the list and in the tabs of Notes, which was open before.
+  await click('[data-project-tab="notes"]');
+  await click('[data-project-action="new-note"]');
+  await until('the new note', `document.querySelector('#note-title').value === 'Garden notes'`);
+  await until('its tab', `[...document.querySelectorAll('.note-tab-open')].some(el => el.textContent === 'Garden notes')`);
+  same('it is in the list', (await texts('.note-item-title')).includes('Garden notes'), true);
+
+  // When the last note is closed or deleted, nothing of it is left in the tabs and in the panel beside it.
+  const folder = await ask('/api/folders', 'POST', { name: 'Old' });
+  const plan = await ask('/api/notes', 'POST', { title: 'Plan', content: '# Milestones\n[[Nowhere]]', folder_id: folder.id });
+  const beside = async () => (await Promise.all(['.note-tab-open', '#notes-outline-list > *', '#outgoing-links > *'].map(texts))).flat();
+  const openPlan = async () => {
+    await tell('open-note', { id: plan.id });
+    await until('the plan', `document.querySelector('.outline-item')?.textContent === 'Milestones'`);
+    same('beside the plan', await beside(), ['Plan', 'Milestones', 'Nowhere']);
+  };
+  const menu = async (button, item) => {
+    await js(`document.querySelector('${button}').click()`);
+    await js(`[...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent.startsWith('${item}')).click()`);
+  };
+  await js('window.confirm = () => true');
+  await tell('open-note', { id: plan.id });
+  await until('the plan is open', `document.querySelector('#note-title').value === 'Plan'`);
+  for (const { id } of (await ask('/api/notes')).filter(note => note.id !== plan.id)) {
+    await until('its menu', `document.querySelector('[data-note-menu="${id}"]') !== null`);
+    await menu(`[data-note-menu="${id}"]`, 'Delete');
+    await until('it is gone', `document.querySelector('[data-note-menu="${id}"]') === null`);
+  }
+  await openPlan();
+  await click('.note-tab-close');
+  await until('closed', `document.querySelector('#note-title').value === ''`);
+  same('after closing it', await beside(), []);
+  await openPlan();
+  await menu(`[data-folder-menu="${folder.id}"]`, 'Delete');
+  await click('#folder-del-all');
+  await until('deleted', `document.querySelector('#save-status').textContent === 'Folder deleted.'`);
+  same('after deleting it', await beside(), []);
+
+  // A link finds a note whose title was too long to be kept whole.
+  const long = 'How '.repeat(30) + 'it ends';
+  const target = await ask('/api/notes', 'POST', { title: long });
+  const source = await ask('/api/notes', 'POST', { title: 'Source', content: `[[${long}]]` });
+  await tell('open-note', { id: source.id });
+  await click('#outgoing-links .wikilink:not(.is-unresolved)');
+  await until('the linked note', `document.querySelector('#note-title').value === ${JSON.stringify(target.title)}`);
+
+  // Without animations the graph stands still at once.
+  await js(`document.documentElement.dataset.motion = 'off'`);
+  await click('#notes-graph-toggle');
+  await until('the graph', `document.querySelector('#graph-count').textContent.startsWith('2 notes')`);
+  await sleep(150);
+  const picture = () => js(`document.querySelector('#notes-graph-canvas').toDataURL()`);
+  const first = await picture();
+  await sleep(250);
+  same('the graph moves', (await picture()) !== first, false);
+
+  // A weekly task keeps its days when its date moves, and an end "until a date" needs the date.
+  const gym = await ask('/api/tasks', 'POST', { content: 'Gym', date: '2026-12-21', recurrence: 'weekly', repeat: { days: ['MO', 'WE', 'FR'] } });
+  await open('tasks');
+  await tell('open-task-modal', { task: gym });
+  await set('#event-date', '2026-12-23');
+  await set('#event-repeat-end', 'until');
+  await click('#event-form [type="submit"]');
+  same('it is not saved without the last day', await js(`document.querySelector('#event-modal').open && document.querySelector('#event-repeat-until').matches(':invalid')`), true);
+  await set('#event-repeat-until', '2027-01-31');
+  await click('#event-form [type="submit"]');
+  await until('the window is closed', `!document.querySelector('dialog[open]')`);
+  const saved = await ask(`/api/tasks/${gym.id}`);
+  same('the repeat', [saved.date, saved.repeat], ['2026-12-23', { days: ['MO', 'WE', 'FR'], until: '2027-01-31' }]);
+
+  // A snoozed notice comes back with its buttons, unless its habit is done by then.
+  const known = () => js(`performance.getEntriesByType('resource').filter(entry => entry.name.includes('/api/reminders')).length`);
+  const readAgain = async () => {
+    const before = await known();
+    await tell('habits-changed');
+    await until('the reminders are read', `performance.getEntriesByType('resource').filter(entry => entry.name.includes('/api/reminders')).length > ${before}`);
+    await sleep(100);
+  };
+  const notices = () => js(`[...document.querySelectorAll('.notify-toast')].map(el => el.textContent.replace(/\\s+/g, ' ')).filter(text => /Two things|Read/.test(text)).map(text => /Two things/.test(text) ? (/View/.test(text) ? 'clash with View' : 'clash') : 'habit')`);
+  for (const [content, start_time, end_time] of [['Meeting', '15:00', '16:00'], ['Call', '15:30', '16:30']]) {
+    await ask('/api/tasks', 'POST', { content, date: '2026-12-21', kind: 'event', all_day: false, start_time, end_time });
+  }
+  const [habit] = await ask('/api/habits?today=2026-12-21', 'POST', { name: 'Read', at_time: '09:30' });
+  await readAgain();
+  await later(40);
+  await until('both notices', `document.querySelectorAll('.notify-toast').length > 1`);
+  same('at first', (await notices()).sort(), ['clash with View', 'habit']);
+  await js(`document.querySelectorAll('.notify-toast [data-toast-action]').forEach(el => { if (el.textContent.startsWith('Snooze')) el.click(); })`);
+  await js(`document.querySelectorAll('.notify-toast').forEach(el => el.remove())`);
+  await ask(`/api/habits/${habit.id}/days/2026-12-21?today=2026-12-21`, 'PUT', { done: true });
+  await readAgain();
+  await later(60);
+  await until('the snoozed notice', `document.querySelector('.notify-toast') !== null`);
+  same('after the snooze', await notices(), ['clash with View']);
+
+  // The hormone curves peak in the ovulatory phase, also when the period is late. The server has the real date.
+  const start = new Date(Date.now() - 39 * 86400000).toLocaleDateString('sv');
+  const { summary } = await ask('/api/cycle/period', 'POST', { start, days: 5 });
+  await send('Page.reload');
+  await open('cycle');
+  const peak = await until('the chart', `(() => {
+    const lh = window.Chart?.getChart('cycle-hormone-chart')?.data.datasets.find(curve => curve.label === 'LH').data;
+    return lh && lh.indexOf(Math.max(...lh)) + 1;
+  })()`);
+  const [from, to] = summary.phase_ranges.ovulatory;
+  same(`the peak on day ${peak} is in ${from}-${to}`, peak >= from && peak <= to, true);
+
+  // Kairos stays open for a week: the report shows the new one.
+  await open('analytics');
+  await click('[data-analytics-tab="report"]');
+  const week = await until('the report', `document.querySelector('#report-range').textContent`);
+  await later(7 * 24 * 60);
+  await until('the next week', `document.querySelector('#report-range').textContent !== ${JSON.stringify(week)}`);
+"""
+
+END = r"""
   same('no errors on the page', problems, []);
   await send('Browser.close').catch(() => {});
   process.exit(0);
@@ -193,7 +362,8 @@ def browser(tmp_path):
         process.wait(10)
 
 
-def test_the_main_way_through_the_page(tmp_path, browser):
+@pytest.mark.parametrize("steps", [MAIN_WAY, WENT_WRONG], ids=["main way", "went wrong before"])
+def test_the_page(tmp_path, browser, steps):
     node = shutil.which("node")
     if not node or subprocess.run([node, "-p", "typeof WebSocket"], capture_output=True, text=True).stdout.strip() != "function":
         pytest.skip("node 22 or newer is not installed")
@@ -202,7 +372,7 @@ def test_the_main_way_through_the_page(tmp_path, browser):
     server = make_server("127.0.0.1", 0, app, threaded=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        run = subprocess.run([node, "--input-type=module", "-e", DRIVER, "--", f"http://127.0.0.1:{server.server_port}", browser],
+        run = subprocess.run([node, "--input-type=module", "-e", HELPERS + steps + END, "--", f"http://127.0.0.1:{server.server_port}", browser],
                              capture_output=True, text=True, encoding="utf-8", timeout=90)
         assert run.returncode == 0, run.stderr
     finally:

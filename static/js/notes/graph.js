@@ -148,10 +148,10 @@ export function createGraphView({ canvas, tooltipEl, countEl, getSettings, getAc
     }
     model = next;
     focus = focus && model.nodes.find(n => n.id === focus.id);
-    if (!focus) setHover(null);
     sim.nodes(model.nodes);
     applyForces();
     sim.alpha(fresh > model.nodes.length / 2 ? 1 : heat);
+    if (!focus) setHover(null);
     const notes = model.nodes.filter(n => !n.tag).length;
     const count = `${notes} ${notes === 1 ? 'note' : 'notes'} · ${model.links.length} ${model.links.length === 1 ? 'link' : 'links'}`;
     if (countEl) countEl.textContent = notes ? count : 'Nothing to show. Check the filters.';

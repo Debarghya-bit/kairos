@@ -34,6 +34,7 @@ export function createPlanFields() {
     const kind = repeat.value;
     $('repeat-details').hidden = !kind;
     $('repeat-every-row').hidden = kind === 'weekdays';
+    $('repeat-every').disabled = !kind || kind === 'weekdays'; // the browser checks a field that is not disabled, also a hidden one
     const every = Number($('repeat-every').value) || 1;
     $('repeat-unit').textContent = `${UNITS[kind] || ''}${every === 1 ? '' : 's'}`;
     $('repeat-days').hidden = kind !== 'weekly';
@@ -48,8 +49,10 @@ export function createPlanFields() {
       nth.innerHTML = choices.map(([value, label]) => `<option value="${value}">${escapeHtml(kind === 'yearly' && !value ? 'On this date' : label)}</option>`).join('');
       nth.value = choices.some(([value]) => value === chosen) ? chosen : '';
     }
-    $('repeat-until').hidden = $('repeat-end').value !== 'until';
-    $('repeat-count').hidden = $('repeat-end').value !== 'count';
+    for (const end of ['until', 'count']) {
+      $(`repeat-${end}`).hidden = $('repeat-end').value !== end;
+      $(`repeat-${end}`).disabled = !kind || $('repeat-end').value !== end;
+    }
     $('repeat-skipped').hidden = !skip.length || !kind;
     $('repeat-skipped-text').textContent = `Skipped: ${skip.map(shortDay).join(', ')}`;
   };
@@ -91,7 +94,8 @@ export function createPlanFields() {
   $('repeat-details').addEventListener('input', () => syncRepeat());
   date.addEventListener('change', () => {
     if (!repeat.value || repeat.value === 'daily' || repeat.value === 'weekdays') return;
-    if (repeat.value === 'weekly') checkDays([]);
+    // A single weekday follows the date; several stay as they were chosen.
+    if (repeat.value === 'weekly' && $('repeat-days').querySelectorAll('input:checked').length < 2) checkDays([]);
     syncRepeat();
   });
   $('repeat-restore').addEventListener('click', () => {

@@ -258,6 +258,22 @@ def test_per_user_isolation_across_all_notes_endpoints():
     assert c_b.get(f"/api/graph?center={na['id']}").status_code == 404
 
 
+def test_a_link_finds_a_title_that_was_cut():
+    client = make_app().test_client()
+    signup(client, "nupur")
+    long = "How " * 30 + "it ends"  # 127 characters; the cut falls on a space
+    target = client.post("/api/notes", json={"title": long}).get_json()
+    source = client.post("/api/notes", json={"title": "Source", "content": f"See [[{long}#Part|this]]."}).get_json()
+    assert target["title"] == long[:100].strip()
+    assert client.get("/api/notes/resolve", query_string={"title": long}).get_json()["note"]["id"] == target["id"]
+    assert [link["source_id"] for link in client.get(f"/api/notes/{target['id']}/backlinks").get_json()["linked"]] == [source["id"]]
+    client.patch(f"/api/notes/{target['id']}", json={"title": "Short"})
+    assert client.get(f"/api/notes/{source['id']}").get_json()["content"] == "See [[Short#Part|this]]."
+    assert client.patch(f"/api/notes/{target['id']}", json={"title": long.upper()}).get_json()["title"] == long[:100].strip().upper()
+    client.patch(f"/api/notes/{target['id']}", json={"title": "Short", "content": f"---\naliases: [{long}]\n---\n"})  # another name is cut as well
+    assert client.get("/api/notes/resolve", query_string={"title": long}).get_json()["note"]["id"] == target["id"]
+
+
 def test_titles_stay_linkable():
     app = make_app()
     client = app.test_client()

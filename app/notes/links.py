@@ -7,7 +7,7 @@ from sqlalchemy import update
 from ..extensions import db
 from ..models import Note
 from .models import NoteLink, NoteTag, note_aliases_list, sync_note_fts
-from .parser import parse_aliases, parse_links, parse_tags
+from .parser import MAX_TITLE, parse_aliases, parse_links, parse_tags
 
 MAX_NOTE_BYTES = 1_048_576
 # Links read these as marks, [[Note#Heading|text]], so a title with one could never be linked.
@@ -39,7 +39,7 @@ def titles_in_use(user_id, exclude_note_id=None):
 
 def unique_title(user_id, desired, exclude_note_id=None, existing=None):
     """`existing` saves reading all titles again for each of many notes; the caller adds the new ones to it."""
-    base = str(desired or "").strip()[:100] or "Untitled note"
+    base = str(desired or "").strip()[:MAX_TITLE].strip() or "Untitled note"
     if existing is None:
         existing = titles_in_use(user_id, exclude_note_id)
     if base.lower() not in existing:
@@ -47,7 +47,7 @@ def unique_title(user_id, desired, exclude_note_id=None, existing=None):
     suffix = 2
     while True:
         tag = f" {suffix}"
-        candidate = f"{base[: 100 - len(tag)]}{tag}"
+        candidate = f"{base[: MAX_TITLE - len(tag)]}{tag}"
         if candidate.lower() not in existing:
             return candidate
         suffix += 1

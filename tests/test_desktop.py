@@ -1,5 +1,6 @@
 """The desktop shell without a window: its port, and the quick-add box and notifications of the tray."""
 
+import logging
 import os
 import socket
 import sys
@@ -26,6 +27,15 @@ def test_a_second_kairos_gets_its_own_port(monkeypatch):
     finally:
         first.close()
         second.close()
+
+
+def test_the_log_stays_small(monkeypatch, tmp_path):
+    monkeypatch.setattr(logging.root, "handlers", [])
+    logger = desktop._configure_logging(tmp_path / "logs" / "kairos.log")
+    for n in range(300):
+        logger.error("The automatic backup failed again. %s", "x" * 10_000)
+    logging.root.handlers[0].close()
+    assert sum(path.stat().st_size for path in (tmp_path / "logs").iterdir()) < 2_100_000
 
 
 def test_the_hotkey_still_works_after_the_box_was_closed_from_outside(monkeypatch, tmp_path):

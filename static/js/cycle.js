@@ -350,7 +350,7 @@ function renderCharts(s) {
   };
 
   const L = Math.max(s.avg_cycle, s.cycle_day || 0);
-  const curves = hormoneCurves(L, s.avg_period, s.luteal_days);
+  const curves = hormoneCurves(L, s.avg_period, s.luteal_days + L - s.avg_cycle); // a late period adds days after ovulation
   const hormoneEl = document.querySelector('#cycle-hormone-chart');
   if (hormoneEl) {
     charts.hormones = new Chart(hormoneEl, {

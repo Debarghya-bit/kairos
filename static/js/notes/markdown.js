@@ -85,6 +85,9 @@ export const plainText = md => md
   .replace(/(\*\*|__|==|~~|`)(.+?)\1/g, '$2')
   .replace(/(^|\W)[*_](\S(?:.*?\S)?)[*_](?=\W|$)/g, '$1$2');
 
+/** What a link is looked up by: the server cuts titles after 100 characters. */
+export const linkKey = title => [...title].slice(0, 100).join('').trim().toLowerCase();
+
 /** Titles this note links to, in order and without repeats. */
 export function extractLinks(markdown) {
   const inFence = fenceTracker();
@@ -138,7 +141,7 @@ function transformInlineTokens(text, knownTitlesSet, phPrefix, allPlaceholders) 
       return stash(`<div class="note-embed" data-embed-target="${escapeHtml(target)}" data-embed-heading="${escapeHtml(heading)}">Loading ${escapeHtml(target)}…</div>`);
     }
     const label = (displayPart || [target, heading].filter(Boolean).join(' › ')).trim();
-    const resolved = !target || knownTitlesSet.has(target.toLowerCase()); // [[#Heading]] stays in this note
+    const resolved = !target || knownTitlesSet.has(linkKey(target)); // [[#Heading]] stays in this note
     const cls = resolved ? 'wikilink' : 'wikilink is-unresolved';
     return stash(`<a href="#" class="${cls}" data-wikilink-target="${escapeHtml(target)}" data-wikilink-heading="${escapeHtml(heading)}">${escapeHtml(label)}</a>`);
   });

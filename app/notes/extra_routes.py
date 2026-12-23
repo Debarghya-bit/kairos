@@ -12,13 +12,14 @@ from .graph import build_graph
 from .review import build_review
 from .links import MAX_NOTE_BYTES, sync_note_metadata
 from .models import Folder, NoteTag, note_aliases_list
+from .parser import MAX_TITLE
 
 
 def register_extra_routes(bp, serialize_summary, serialize_detail, owned_note):
     @bp.route("/notes/resolve")
     @login_required
     def resolve_note():
-        raw_title = (request.args.get("title") or "").strip()
+        raw_title = (request.args.get("title") or "").strip()[:MAX_TITLE].strip()
         if not raw_title:
             return jsonify({"found": False, "note": None})
         low = raw_title.lower()

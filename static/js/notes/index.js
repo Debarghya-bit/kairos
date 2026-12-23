@@ -28,6 +28,7 @@ export function initNotes() {
   const $ = sel => root.querySelector(sel);
 
   let allNotes = [];
+  let listed = false; // whether allNotes has been read
   let folders = [];
   let tags = [];
   let filter = { q: '', folder: null, tag: null, sort: 'modified' };
@@ -89,7 +90,7 @@ export function initNotes() {
       if (t) t.title = note.title;
     }
     const valid = new Set(allNotes.map(n => n.id));
-    if (allNotes.length) openTabs = openTabs.filter(t => valid.has(t.id));
+    if (listed) openTabs = openTabs.filter(t => valid.has(t.id));
     const activeId = editor.getActiveNote()?.id || note?.id || null;
     localStorage.setItem(TABS_KEY, JSON.stringify(openTabs));
     if (activeId) localStorage.setItem(ACTIVE_KEY, String(activeId));
@@ -107,6 +108,7 @@ export function initNotes() {
     if (!isTokenValid()) return;
     folders = fList;
     allNotes = full || filtered;
+    listed = true;
     tags = tList;
     sidebar.setData({ notes: filtered, folders, tags, searching: Boolean(filter.q) });
     syncTabs(editor.getActiveNote());
@@ -220,6 +222,13 @@ export function initNotes() {
     },
   });
 
+  /** No note is open: the panel beside the editor shows nothing either. */
+  const showNoNote = message => {
+    editor.clear(message);
+    backlinks.refreshBacklinks(null);
+    localGraph.refresh();
+  };
+
   const deleteById = guarded(async id => {
     const note = allNotes.find(n => n.id === id);
     if (!note || !window.confirm(`Move “${note.title}” to the trash? You can restore it for 30 days.`)) return;
@@ -232,7 +241,7 @@ export function initNotes() {
     if (wasActive) {
       const next = openTabs[0]?.id || allNotes[0]?.id;
       if (next) await openNoteById(next);
-      else editor.clear('Note moved to the trash. Create a note to begin.');
+      else showNoNote('Note moved to the trash. Create a note to begin.');
     }
     dailyHook.refresh();
   });
@@ -278,7 +287,7 @@ export function initNotes() {
     await refreshLists();
     if (choice === 'move') await editor.reloadIfChanged();
     if (editor.getActiveNote() && !allNotes.some(n => n.id === editor.getActiveNote().id)) {
-      editor.clear('Folder deleted.');
+      showNoNote('Folder deleted.');
       if (allNotes[0]) await openNoteById(allNotes[0].id);
     }
   });
@@ -480,7 +489,7 @@ export function initNotes() {
     if (isOpen) {
       const nextId = openTabs[openTabs.length - 1]?.id || null;
       if (nextId) await openNoteById(nextId);
-      else { editor.clear(); syncTabs(null); }
+      else { showNoNote(); syncTabs(null); }
     } else syncTabs(editor.getActiveNote());
   };
 
@@ -511,6 +520,7 @@ export function initNotes() {
     const id = Number(event.detail?.id);
     if (!id) return;
     await ensureLoaded({ openLast: false });
+    if (!allNotes.some(n => n.id === id)) await showList(); // made on another page
     await openNoteById(id);
   });
 
