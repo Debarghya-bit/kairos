@@ -94,14 +94,20 @@
 
 #view-notes .notes-workspace {
   display: grid;
-  grid-template-columns: 245px minmax(0, 1fr) 235px;
+  grid-template-columns: var(--notes-left-w) minmax(0, 1fr) var(--notes-right-w);
   gap: var(--space-3);
-  min-height: 600px;
+  min-height: var(--notes-min-h);
   align-items: stretch;
   transition: grid-template-columns 140ms ease;
 }
-#view-notes .notes-workspace.is-right-collapsed {
-  grid-template-columns: var(--notes-left-w, 245px) minmax(0, 1fr);
+#view-notes .notes-workspace:has(.is-resizing-now) { transition: none; }
+#view-notes .notes-workspace:is(.is-right-collapsed, .is-right-wrapped) {
+  grid-template-columns: var(--notes-left-w) minmax(0, 1fr);
+}
+#view-notes .notes-workspace.is-right-wrapped .notes-right-panel { grid-column: 1 / -1; }
+@media (min-width: 851px) {
+  /* Extra height goes to the editor row, not to the panel wrapped below it. */
+  #view-notes .notes-workspace.is-right-wrapped:not(.is-right-collapsed) { grid-template-rows: 1fr auto; }
 }
 #view-notes .notes-workspace.is-right-collapsed .notes-right-panel { display: none; }
 #view-notes .notes-workspace.is-focus-mode {
@@ -378,7 +384,7 @@
 #view-notes .prop-values { display: flex; flex-wrap: wrap; gap: 4px; }
 #view-notes .prop-pill { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; font-size: 0.74rem; }
 
-#view-notes .notes-panes { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); min-height: 360px; }
+#view-notes .notes-panes { flex: 1; display: grid; grid-template-columns: minmax(0, var(--notes-split-left)) minmax(0, var(--notes-split-right)); gap: var(--space-3); min-height: 360px; }
 #view-notes .notes-workspace[data-editor-mode="source"] .notes-panes { grid-template-columns: minmax(0, 1fr); }
 #view-notes .notes-workspace[data-editor-mode="source"] .notes-reading-pane { display: none; }
 #view-notes .notes-workspace[data-editor-mode="reading"] .notes-panes { grid-template-columns: minmax(0, 1fr); }
@@ -593,11 +599,6 @@
 
 .gcal-mini-day.has-daily-note { box-shadow: inset 0 -2px 0 var(--accent); }
 
-@media (max-width: 1080px) {
-  #view-notes .notes-workspace { grid-template-columns: min(var(--notes-left-w, 220px), 34vw) minmax(0, 1fr); }
-  #view-notes .notes-right-panel { grid-column: 1 / -1; }
-  #view-notes .notes-workspace.is-right-collapsed { grid-template-columns: min(var(--notes-left-w, 220px), 34vw) minmax(0, 1fr); }
-}
 @media (max-width: 850px) {
   #view-notes .notes-page-header .notes-mobile-toggle { display: inline-flex; }
   #view-notes .notes-panel-toggle-btn { display: none; }

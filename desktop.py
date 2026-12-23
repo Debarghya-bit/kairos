@@ -1,6 +1,6 @@
 import sys
 
-import site_blocker
+from windows import site_blocker
 
 if __name__ == "__main__" and sys.argv[1:2] == [site_blocker.GUARD_ARG]:
     # The website blocker's crash helper: runs before the imports below to stay small.
@@ -21,7 +21,7 @@ from waitress import create_server
 
 from app import create_app, default_data_dir
 from app.extensions import db
-from desktop_backdrop import BackdropController, DesktopApi
+from windows.backdrop import BackdropController, DesktopApi
 
 PREFERRED_PORT = 52140
 PORT_SCAN_LIMIT = 20

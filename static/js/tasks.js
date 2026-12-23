@@ -4,6 +4,7 @@ import { rafThrottle } from './frame.js';
 import { closeOpenModal, openModal } from './modal.js';
 import { ALL_DAY_PRESETS, MAX_REMINDERS, TIMED_PRESETS, notify, reminderLabel } from './notifications.js';
 import { bindQuickPreview, quickAdd } from './quickadd.js';
+import { reapplyFolderResize } from './resizable.js';
 import { escapeHtml } from './text.js';
 
 const HOUR_HEIGHT = 56;
@@ -533,6 +534,7 @@ export function initTasks() {
     } else {
       renderScheduleView(byDate);
     }
+    reapplyFolderResize('calendar'); // the render above removed the resize handles
   };
 
   let loadSeq = 0;

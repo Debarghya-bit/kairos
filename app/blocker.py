@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 from flask import Blueprint, current_app, jsonify
 from flask_login import current_user, login_required
 
-import site_blocker
+from windows import site_blocker
 
 from .extensions import db, json_body
 

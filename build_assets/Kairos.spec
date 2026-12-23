@@ -1,9 +1,14 @@
+from pathlib import Path
+
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
+ROOT = Path(SPECPATH).parent
+ICON = str(ROOT / "build_assets" / "kairos.ico")
+
 datas = [
-    ("templates", "templates"),
-    ("static", "static"),
-    ("build_assets/kairos.ico", "build_assets"),
+    (str(ROOT / "templates"), "templates"),
+    (str(ROOT / "static"), "static"),
+    (ICON, "build_assets"),
 ]
 binaries = []
 hiddenimports = ["sqlalchemy.dialects.sqlite"]
@@ -55,8 +60,8 @@ datas = [d for d in datas if _keep(d)]
 binaries = [b for b in binaries if _keep(b)]
 
 a = Analysis(
-    ["desktop.py"],
-    pathex=["."],
+    [str(ROOT / "desktop.py")],
+    pathex=[str(ROOT)],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
@@ -116,5 +121,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=["build_assets/kairos.ico"],
+    icon=[ICON],
 )

@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-import site_blocker
+from windows import site_blocker
 from app.blocker import clean_sites
 from tests.test_backend import make_app, signup
 

@@ -4,7 +4,7 @@ from flask import Blueprint, flash, jsonify, make_response, redirect, render_tem
 from flask_login import current_user, login_required
 from werkzeug.security import check_password_hash, generate_password_hash
 
-import site_blocker
+from windows import site_blocker
 
 from .extensions import db, json_body, limiter, login_manager
 from .models import Note, User

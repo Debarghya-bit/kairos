@@ -157,7 +157,7 @@ The build script expects its own environment in `.venv-build`:
 ```powershell
 py -3.13 -m venv .venv-build
 .venv-build\Scripts\pip install -r requirements.txt
-.\build_exe.ps1
+.\build_assets\build_exe.ps1
 ```
 
 The result is written to `release\Kairos.exe`. Do not redirect the script's output: PowerShell treats PyInstaller's log as an error when it is redirected.
@@ -208,12 +208,12 @@ static/               Styles, scripts, fonts, animations and vendored libraries
 templates/            Jinja templates
 tests/                Test suite
 tools/kairos_anim/    Animation source
+windows/              Windows-only features
+  backdrop.py         Windows 11 acrylic window effect
+  site_blocker.py     Website blocking through the Windows proxy setting
+build_assets/         App icon, PyInstaller configuration and build script
 desktop.py            Desktop launcher
-desktop_backdrop.py   Windows 11 acrylic window effect
-site_blocker.py       Website blocking through the Windows proxy setting
 run.py                Development server
-Kairos.spec           PyInstaller configuration
-build_exe.ps1         Build script
 ```
 
 Kairos is designed to stay light while it is open all day. Charts load only when first needed, timers update once a second, and the clock stops while the window is hidden.

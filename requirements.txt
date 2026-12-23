@@ -13,7 +13,7 @@ sqlcipher3-wheels==0.5.7
 waitress==3.0.2
 pywebview==6.2.1
 
-# Development only: tests, and building release\Kairos.exe (build_exe.ps1)
+# Development only: tests, and building release\Kairos.exe (build_assets\build_exe.ps1)
 pytest==9.2.0
 pyinstaller==6.22.3
 pyinstaller-hooks-contrib==2026.10

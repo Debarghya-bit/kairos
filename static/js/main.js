@@ -1,7 +1,7 @@
 import { applyPrefs, defaults, getPrefs } from './prefs.js';
 import { bindPrefs, settingsMarkup, syncSettingsUI, syncWorkspaceSettingsUI } from './settings.js';
 import { initModals } from './modal.js';
-import { initNotes } from './notes.js';
+import { initNotes } from './notes/index.js';
 import { initTasks } from './tasks.js';
 import { recolorChart, showAnalytics } from './analytics.js';
 import { initClock } from './clock.js';

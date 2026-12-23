@@ -183,6 +183,17 @@
   max-height: calc(100dvh - 24px);
 }
 
+/* Let the calculator fill a window dragged taller than its content. */
+.calculator-modal.is-custom-sized[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.calculator-modal.is-custom-sized #calculator-root {
+  flex: 1 0 auto;
+  display: grid;
+}
+
 .modal-outer-handle {
   position: absolute;
   z-index: 15;
@@ -450,20 +461,6 @@
   --notes-min-h: 600px;
   --notes-split-left: 1fr;
   --notes-split-right: 1fr;
-  grid-template-columns: var(--notes-left-w) minmax(0, 1fr) var(--notes-right-w);
-  min-height: var(--notes-min-h);
-}
-
-.notes-workspace.is-right-wrapped {
-  grid-template-columns: var(--notes-left-w) minmax(0, 1fr);
-}
-
-.notes-workspace.is-right-wrapped .notes-right-panel {
-  grid-column: 1 / -1;
-}
-
-.notes-workspace[data-editor-mode="split"] .notes-panes {
-  grid-template-columns: minmax(0, var(--notes-split-left)) minmax(0, var(--notes-split-right));
 }
 
 .notes-workspace:not([data-editor-mode="split"]) .notes-source-wrap > .android-resize-handle,
@@ -500,17 +497,25 @@
   min-height: var(--cal-min-h);
 }
 
+/* Fill the space left under the day headers; size containment keeps the 24h grid from stretching the page. */
 .gcal-time-scroll {
-  height: calc(var(--cal-min-h) - 80px);
+  flex: 1 1 0;
+  height: auto;
   min-height: 360px;
+  contain: size;
+}
+
+.gcal-schedule {
+  max-height: var(--cal-min-h);
+}
+
+/* Width handles that would do nothing: no neighbour beside the panel. */
+.gcal-shell.is-sidebar-collapsed .gcal-main > [data-resize-edge="left"],
+.notes-workspace.is-right-wrapped .notes-right-panel > [data-resize-edge="left"] {
+  display: none;
 }
 
 /* Responsive overrides to guarantee 0 horizontal overflow */
-@media (max-width: 1080px) {
-  .notes-workspace {
-    grid-template-columns: min(var(--notes-left-w, 220px), 34vw) minmax(0, 1fr);
-  }
-}
 
 @media (max-width: 960px) {
   .bento-grid.overview-bento-grid,
@@ -528,15 +533,22 @@
   .gcal-body {
     grid-template-columns: 1fr;
   }
+
+  .gcal-sidebar > .android-resize-handle,
+  .gcal-body [data-resize-edge="left"],
+  .gcal-body [data-resize-edge="right"] {
+    display: none;
+  }
 }
 
 @media (max-width: 850px) {
-  .notes-workspace {
-    grid-template-columns: minmax(0, 1fr) !important;
+  .notes-workspace [data-resize-edge="left"],
+  .notes-workspace [data-resize-edge="right"] {
+    display: none;
   }
 
-  .notes-workspace[data-editor-mode="split"] .notes-panes {
-    grid-template-columns: minmax(0, 1fr);
+  .notes-workspace {
+    grid-template-columns: minmax(0, 1fr) !important;
   }
 }
 

@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
 $PyInstaller = Join-Path $Root ".venv-build\Scripts\pyinstaller.exe"
@@ -13,7 +13,7 @@ if (-not (Test-Path $PyInstaller)) {
 $DistDir = Join-Path $Root "release"
 $WorkDir = Join-Path $env:TEMP "kairos-pyinstaller-work"
 
-& $PyInstaller --clean --noconfirm --distpath $DistDir --workpath $WorkDir Kairos.spec
+& $PyInstaller --clean --noconfirm --distpath $DistDir --workpath $WorkDir build_assets\Kairos.spec
 if ($LASTEXITCODE -ne 0) {
     throw "PyInstaller build failed with exit code $LASTEXITCODE."
 }

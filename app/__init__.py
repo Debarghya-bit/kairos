@@ -6,7 +6,7 @@ from pathlib import Path
 from flask import Flask
 from sqlalchemy import text
 
-import site_blocker
+from windows import site_blocker
 
 from .extensions import csrf, db, limiter, login_manager
 
