@@ -1,3 +1,5 @@
+import tempfile
+
 from app import create_app
 from tests.auth_helpers import login_as
 
@@ -9,6 +11,7 @@ def make_app(csrf_enabled=False):
             "WTF_CSRF_ENABLED": csrf_enabled,
             "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
             "RATELIMIT_ENABLED": False,
+            "BACKUP_DIR": tempfile.gettempdir() + "/kairos-test-backups",
         }
     )
 

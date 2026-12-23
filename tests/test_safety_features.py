@@ -269,12 +269,13 @@ def test_calendar_repeats_text_and_past_events():
         "SUMMARY:Overnight\nDTSTART:20270104T220000\nDTEND:20270105T020000",
     )
     assert [(t["content"], t["date"], t["recurrence"]) for t in found] == [
-        ("Stand-up, daily", "2026-12-23", "weekdays"), ("Class", "2026-12-28", "weekly"), ("Class", "2026-12-24", "weekly"),
-        ("Birthday", "2027-02-28", "yearly"), ("Every second week", "2027-01-04", ""), ("Trip", "2026-12-23", ""),
+        ("Stand-up, daily", "2026-12-23", "weekdays"), ("Class", "2026-12-24", "weekly"),
+        ("Birthday", "2027-02-28", "yearly"), ("Every second week", "2027-01-04", "weekly"), ("Trip", "2026-12-23", ""),
         ("Overnight", "2027-01-04", ""),
     ]
-    assert counts == {"past": 2, "once": 1, "missed": 0, "moved": 0, "unreadable": 1}
-    assert found[5]["description"] == "Until 2026-12-27\nOslo\nBring\nboots" and found[6]["end_time"] == "23:59"
+    assert counts == {"past": 2, "once": 0, "missed": 0, "moved": 0, "unreadable": 1}
+    assert found[1]["repeat"] == {"days": ["MO", "TH"]} and found[3]["repeat"] == {"every": 2}  # one record for one series
+    assert found[4]["description"] == "Until 2026-12-27\nOslo\nBring\nboots" and found[5]["end_time"] == "23:59"
 
 
 def test_calendar_file_roundtrip_and_reimport():
@@ -316,9 +317,9 @@ def test_importing_the_same_calendar_weeks_later_adds_nothing():
     def send(day):
         return client.post("/api/calendar/import", data={"file": (io.BytesIO(data), "x.ics"), "today": str(day)}).get_json()
 
-    assert send(TODAY)["added"] == 7
+    assert send(TODAY)["added"] == 6
     for weeks in (0, 1, 3, 7):
-        assert (send(TODAY + timedelta(weeks=weeks))["added"], len(client.get("/api/tasks").get_json())) == (0, 7), weeks
+        assert (send(TODAY + timedelta(weeks=weeks))["added"], len(client.get("/api/tasks").get_json())) == (0, 6), weeks
 
 
 def test_a_moved_day_of_a_repeating_event():
@@ -327,13 +328,16 @@ def test_a_moved_day_of_a_repeating_event():
     # The first day of the series was moved: only the new day shows, then the series goes on.
     found, counts = events(series, moved % ("20261228", "20261229"))
     assert [(t["date"], t["recurrence"]) for t in found] == [("2027-01-04", "weekly"), ("2026-12-29", "")] and counts["moved"] == 0
-    # Kairos cannot skip a later day, so it says so. A cancelled day counts as well.
+    # A later day that was moved or cancelled is skipped, and the moved one stands on its new day.
     found, counts = events(series, moved % ("20270111", "20270112"), "UID:a\nRECURRENCE-ID:20270118T090000\nDTSTART:20270118T090000\nSTATUS:CANCELLED")
-    assert [t["date"] for t in found] == ["2026-12-28", "2027-01-12"] and counts["moved"] == 2
+    assert [t["date"] for t in found] == ["2026-12-28", "2027-01-12"] and counts["moved"] == 0
+    assert found[0]["repeat"] == {"skip": ["2027-01-11", "2027-01-18"]}
+    # Extra days outside the rule can't be followed; the user is told how many.
+    assert events(series + "\nRDATE:20270113T090000,20270114T090000")[1]["moved"] == 2
 
 
 def test_a_repeat_kairos_does_not_have_is_added_on_its_first_day_or_named():
-    series = "UID:a\nSUMMARY:Team\nDTSTART:%sT090000\nRRULE:FREQ=WEEKLY;INTERVAL=2"
+    series = "UID:a\nSUMMARY:Team\nDTSTART:%sT090000\nRRULE:FREQ=HOURLY;INTERVAL=2"
     cancelled = "UID:a\nRECURRENCE-ID:20261228T090000\nDTSTART:20261228T090000\nSTATUS:CANCELLED"
     for parts, days, once, missed in (
         ((series % "20261228",), ["2026-12-28"], 1, 0),
