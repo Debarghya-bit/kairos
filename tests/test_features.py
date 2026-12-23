@@ -92,6 +92,34 @@ def test_note_checkboxes_become_tasks():
     assert client.get("/api/tasks?start=2026-12-01&end=2026-12-31").get_json() == []
 
 
+def test_ticking_a_repeating_task_in_its_note_schedules_the_next_one():
+    _, client = client_for()
+    note = client.post("/api/notes", json={"title": "Plan", "content": "- [ ] Water plants @2026-12-20"}).get_json()
+
+    def tasks():
+        rows = client.get("/api/tasks?start=2026-12-01&end=2026-12-31").get_json()
+        return sorted((t["date"], t["completed"], t["recurrence"]) for t in rows)
+
+    task_id = client.get("/api/tasks?start=2026-12-01&end=2026-12-31").get_json()[0]["id"]
+    client.patch(f"/api/tasks/{task_id}", json={"recurrence": "daily"})
+    for _ in range(2):  # saving the ticked note again must not add another copy
+        client.patch(f"/api/notes/{note['id']}", json={"content": "- [x] Water plants @2026-12-20"})
+        assert tasks() == [("2026-12-20", True, ""), ("2026-12-21", False, "daily")]
+
+
+def test_renaming_a_note_updates_the_source_shown_on_its_tasks():
+    _, client = client_for()
+    note = client.post("/api/notes", json={"title": "Plan", "content": "- [ ] One @2026-12-20\n- [ ] Two @2026-12-21"}).get_json()
+
+    def tasks():
+        return {t["content"]: t for t in client.get("/api/tasks?start=2026-12-01&end=2026-12-31").get_json()}
+
+    client.patch(f"/api/tasks/{tasks()['Two']['id']}", json={"description": "My own words"})
+    client.patch(f"/api/notes/{note['id']}", json={"title": "Garden"})
+    assert tasks()["One"]["description"] == "From note [[Garden]]"
+    assert tasks()["Two"]["description"] == "My own words"
+
+
 def test_note_task_scan_is_linear():
     # \s* in LINE_RE used to span newlines: 40k blank lines took ~10 s, 1 MB about 1.5 hours.
     text = "\n" * 1_000_000 + "  - [ ] Indented @2026-12-20"
@@ -223,14 +251,75 @@ def test_backup_restores_undated_tasks_and_gender_rejects_bad_json():
         assert client.post("/profile/gender", json=body).status_code == 400
 
 
-def test_frontend_logic():
-    """Plain-logic checks of the JS modules."""
+def run_node(script):
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
-    script = """
+    stubs = """
       globalThis.document = { querySelector: () => null, documentElement: { dataset: {} } };
       globalThis.localStorage = { getItem: () => null };
+      const same = (name, got, want) => {
+        if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${name}: ${JSON.stringify(got)} != ${JSON.stringify(want)}`);
+      };
+    """
+    root = Path(__file__).resolve().parents[1]
+    run = subprocess.run([node, "--input-type=module", "-e", stubs + script], cwd=root, capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stderr
+
+
+def test_notes_editing_rules():
+    """Typing rules, suggestions, sections and the graph model, without a page."""
+    run_node(r"""
+      const t = await import('./static/js/notes/text_edit.js');
+      const run = (value, e) => e && value.slice(0, e.from) + e.text + value.slice(e.to);
+      const enter = v => run(v, t.continueBlock(v, v.length));
+      for (const [v, want] of [
+        ['- a', '- a\n- '], ['- [x] a', '- [x] a\n- [ ] '], ['9. a', '9. a\n10. '], ['> a', '> a\n> '],
+        ['- a\n- ', '- a\n'], ['\t- ', '- '], ['plain', null], ['```\n- a', null],
+      ]) same('enter ' + v, enter(v), want);
+      const fmt = (v, a, from = 0, to = v.length) => run(v, t.formatEdit(v, from, to, a));
+      same('bold', fmt('hi', 'bold'), '**hi**');
+      same('bold off', fmt('**hi**', 'bold', 2, 4), 'hi');
+      same('italic in bold', fmt('**hi**', 'italic', 2, 4), '***hi***');
+      same('list all lines', fmt('a\nb', 'ol'), '1. a\n2. b');
+      same('heading off', fmt('## a', 'heading'), 'a');
+      same('tick', run('- [ ] a', t.toggleTask('- [ ] a', 7)), '- [x] a');
+      same('tick in quote', run('> - [x] a', t.toggleTask('> - [x] a', 9)), '> - [ ] a');
+
+      const { findTrigger } = await import('./static/js/notes/wikilinks.js');
+      same('note', findTrigger('see [[Pro'), { kind: 'note', start: 4, query: 'pro', typed: 'Pro' });
+      same('heading', findTrigger('[[Pro#in'), { kind: 'heading', start: 0, target: 'Pro', query: 'in' });
+      same('alias asks for nothing', findTrigger('[[Pro|x'), null);
+      same('closed link', findTrigger('[[Pro]] x'), null);
+
+      const { sectionOf } = await import('./static/js/notes/markdown.js');
+      same('section', sectionOf('# A\nx\n## B\ny\n### C\nz\n## D\nw', 'B'), '## B\ny\n### C\nz');
+      same('no section', sectionOf('# A', 'Q'), null);
+
+      const { buildModel } = await import('./static/js/notes/graph_model.js');
+      const raw = {
+        nodes: [
+          { id: 1, title: 'A', tags: ['work'], folder_id: 7 }, { id: 2, title: 'B', tags: [], folder_id: null },
+          { id: 3, title: 'Alone', tags: [], folder_id: null }, { id: 'g', title: 'Ghost', tags: [], ghost: true },
+        ],
+        edges: [{ source: 1, target: 2 }, { source: 2, target: 1 }, { source: 1, target: 'g' }],
+      };
+      const show = (o = {}) => buildModel(raw, { orphans: true, size: 1, groups: [], ...o }, id => (id === 7 ? 'Projects/Kairos' : ''));
+      const names = o => show(o).nodes.map(n => n.title);
+      same('all', names(), ['A', 'B', 'Alone', 'Ghost']);
+      same('two way link is one line', show().links.length, 2);
+      same('existing', names({ existing: true }), ['A', 'B', 'Alone']);
+      same('orphans', names({ orphans: false }), ['A', 'B', 'Ghost']);
+      same('#tag', names({ q: '#work' }), ['A']);
+      same('path:', names({ q: 'path:projects' }), ['A']);
+      same('tags', names({ tags: true, q: '#work' }), ['A', '#work']);
+      same('group colour', show({ groups: [{ query: '#work', color: 'red' }] }).nodes.map(n => n.color), ['red', null, null, null]);
+    """)
+
+
+def test_frontend_logic():
+    """Plain-logic checks of the JS modules."""
+    run_node("""
       const { bmi, evaluate } = await import('./static/js/calc-engine.js');
       const near = (a, b) => { if (Math.abs(a - b) > 1e-9) throw new Error(`${a} != ${b}`); };
       near(evaluate('sinh(1)', { angle: 'DEG' }), 1.1752011936);
@@ -241,10 +330,18 @@ def test_frontend_logic():
         [175, 70, '22.9 Healthy weight'], [100, 18.4, '18.4 Underweight'], [100, 18.5, '18.5 Healthy weight'],
         [100, 24.96, '25 Overweight'], [100, 30, '30 Obesity'], [1.75, 70, null], [175, 0, null],
       ]) if (cat(cm, kg) !== want) throw new Error(`bmi ${cm}/${kg}: ${cat(cm, kg)}`);
-      const { parseCallout } = await import('./static/js/notes/markdown.js');
+      near(evaluate('ncr(200,2)', {}), 19900);
+      near(evaluate('npr(200,2)', {}), 39800);
+      near(evaluate('ncr(5,0)', {}), 1);
+      const { deleteLast } = await import('./static/js/calculator.js');
+      for (const [from, want] of [
+        ['2*sin(', '2*'], ['asin(', ''], ['log2(', ''], ['12', '1'], ['7 mod ', '7'], ['21/(', '21/'], ['pi', ''],
+        ['1 << 2', '1 << '], ['A AND ', 'A'], ['5<<', '5'], ['2ln(', '2'], ['eln(', 'e'], ['', ''],
+      ]) same('DEL ' + from, deleteLast(from), want);
+      const { parseCallout } = await import('./static/js/notes/callouts.js');
       for (const [html, want] of [
         ['[!tip] T<br>\\nline 1<br>\\nline 2', 'tip|T|line 1<br>\\nline 2'], ['[!NOTE] Only title', 'note|Only title|'],
-        ['[!info]<br>\\nbody', 'info|INFO|body'], ['plain quote', ''], ['[!other] x', ''],
+        ['[!info]<br>\\nbody', 'info|Info|body'], ['plain quote', ''], ['[!other] x', 'note|x|'],
       ]) {
         const c = parseCallout(html);
         const got = c ? [c.kind, c.title, c.body].join('|') : '';
@@ -255,7 +352,4 @@ def test_frontend_logic():
       const now = new Date('2026-12-18T15:00:00').getTime();
       const late = lateNewReminders([task(1, '09:00')], [task(1, '09:00'), task(2, '09:00'), task(3, '15:00')], now);
       if (late.length !== 1 || !late[0].startsWith('2|')) throw new Error(JSON.stringify(late));
-    """
-    root = Path(__file__).resolve().parents[1]
-    run = subprocess.run([node, "--input-type=module", "-e", script], cwd=root, capture_output=True, text=True, timeout=60)
-    assert run.returncode == 0, run.stderr
+    """)

@@ -9,6 +9,7 @@ from ..extensions import db
 from ..models import Note
 from .links import build_title_lookup, sync_note_metadata, unique_title
 from .models import ensure_fts_table
+from .trash import purge_trash
 
 
 class _HtmlToMarkdownParser(HTMLParser):
@@ -137,6 +138,7 @@ def migrate_notes_schema(app):
         ("aliases", "ALTER TABLE note ADD COLUMN aliases TEXT NOT NULL DEFAULT '[]'"),
         ("legacy_html", "ALTER TABLE note ADD COLUMN legacy_html TEXT"),
         ("migrated_md", "ALTER TABLE note ADD COLUMN migrated_md BOOLEAN NOT NULL DEFAULT 0"),
+        ("deleted_at", "ALTER TABLE note ADD COLUMN deleted_at DATETIME"),
     ]
     changed = False
     for col_name, ddl in added:
@@ -149,6 +151,7 @@ def migrate_notes_schema(app):
         db.session.commit()
 
     ensure_fts_table()
+    purge_trash()
 
     # Convert legacy HTML notes once (migrated_md == 0)
     unmigrated = Note.query.filter_by(migrated_md=False).order_by(Note.id.asc()).all()

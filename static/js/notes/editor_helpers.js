@@ -1,5 +1,5 @@
 import { resolveNoteByTitle } from './api.js';
-import { renderMarkdownToElement, splitFrontmatter } from './markdown.js';
+import { renderMarkdownToElement, sectionOf, splitFrontmatter } from './markdown.js';
 import { escapeHtml } from '../text.js';
 
 export function renderPropertiesPanel(markdown, propsEl, propsBody) {
@@ -24,7 +24,7 @@ export function renderPropertiesPanel(markdown, propsEl, propsBody) {
 // Preview re-renders while typing; without a cache each render re-fetched every embed.
 const EMBED_CACHE_MS = 5000;
 const embedCache = new Map();
-function resolveEmbedCached(title) {
+export function resolveNoteCached(title) {
   const key = title.toLowerCase();
   const hit = embedCache.get(key);
   if (hit && Date.now() - hit.at < EMBED_CACHE_MS) return hit.promise;
@@ -46,7 +46,7 @@ export async function resolveEmbedsInContainer(container, visited, depth, getKno
       continue;
     }
     try {
-      const res = await resolveEmbedCached(target);
+      const res = await resolveNoteCached(target);
       if (!res.found || !res.note) {
         el.innerHTML = `<p class="embed-missing">Missing note: ${escapeHtml(target)}</p>`;
         continue;
@@ -55,10 +55,15 @@ export async function resolveEmbedsInContainer(container, visited, depth, getKno
       nextVisited.add(key);
       const header = document.createElement('div');
       header.className = 'embed-title';
-      header.textContent = res.note.title;
+      const heading = el.dataset.embedHeading;
+      header.innerHTML = `<a href="#" class="wikilink" data-wikilink-target="${escapeHtml(res.note.title)}" data-wikilink-heading="${escapeHtml(heading)}"></a>`;
+      header.firstChild.textContent = heading ? `${res.note.title} › ${heading}` : res.note.title;
       const body = document.createElement('div');
       body.className = 'embed-body';
-      renderMarkdownToElement(body, res.note.content || '', getKnownTitles());
+      const section = heading ? sectionOf(res.note.content, heading) : res.note.content || '';
+      renderMarkdownToElement(body, section ?? `*No heading “${heading}” in this note.*`, getKnownTitles());
+      // Their line numbers belong to the other note, so ticking them here would edit this one.
+      body.querySelectorAll('.md-task-checkbox').forEach(box => { box.disabled = true; });
       el.innerHTML = '';
       el.append(header, body);
       await resolveEmbedsInContainer(body, nextVisited, depth + 1, getKnownTitles);
@@ -66,33 +71,4 @@ export async function resolveEmbedsInContainer(container, visited, depth, getKno
       el.textContent = `Could not load embed: ${target}`;
     }
   }
-}
-
-export function applyMarkdownAction(textarea, action) {
-  textarea.focus();
-  const start = textarea.selectionStart;
-  const end = textarea.selectionEnd;
-  const val = textarea.value;
-  const sel = val.slice(start, end);
-  const wrap = (pre, post, placeholder) => {
-    const inner = sel || placeholder;
-    const rep = `${pre}${inner}${post}`;
-    textarea.value = val.slice(0, start) + rep + val.slice(end);
-    textarea.setSelectionRange(start + pre.length, start + pre.length + inner.length);
-  };
-  const prefixLine = prefix => {
-    const lineStart = val.lastIndexOf('\n', start - 1) + 1;
-    textarea.value = val.slice(0, lineStart) + prefix + val.slice(lineStart);
-    textarea.setSelectionRange(start + prefix.length, end + prefix.length);
-  };
-  if (action === 'bold') wrap('**', '**', 'bold');
-  else if (action === 'italic') wrap('*', '*', 'italic');
-  else if (action === 'highlight') wrap('==', '==', 'highlight');
-  else if (action === 'code') sel.includes('\n') ? wrap('```\n', '\n```', 'code') : wrap('`', '`', 'code');
-  else if (action === 'link') wrap('[', '](https://)', 'link text');
-  else if (action === 'heading') prefixLine('## ');
-  else if (action === 'ul') prefixLine('- ');
-  else if (action === 'ol') prefixLine('1. ');
-  else if (action === 'task') prefixLine('- [ ] ');
-  else if (action === 'quote') prefixLine('> ');
 }

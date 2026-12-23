@@ -17,11 +17,8 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from waitress import create_server
-
-from app import create_app, default_data_dir
-from app.extensions import db
 from windows.backdrop import BackdropController, DesktopApi
+from windows.tray import Companion, bring_to_front
 
 PREFERRED_PORT = 52140
 PORT_SCAN_LIMIT = 20
@@ -90,17 +87,22 @@ def _acquire_single_instance_mutex():
 def _focus_existing_window() -> bool:
     if os.name != "nt":
         return False
+    # Other programs' windows can have the same title (a folder called "Kairos"), so check the kind of window too.
     user32 = ctypes.windll.user32
-    hwnd = user32.FindWindowW(None, APP_TITLE)
-    if not hwnd:
-        return False
-    user32.ShowWindow(hwnd, 9)  # SW_RESTORE
-    user32.SetForegroundWindow(hwnd)
-    return True
+    kind = ctypes.create_unicode_buffer(64)
+    hwnd = None
+    while hwnd := user32.FindWindowExW(None, hwnd, None, APP_TITLE):
+        user32.GetClassNameW(hwnd, kind, 64)
+        if kind.value.startswith("WindowsForms10."):
+            bring_to_front(hwnd)
+            return True
+    return False
 
 
 def _start_server(flask_app, preferred: int = PREFERRED_PORT):
     """Bind Waitress directly on a deterministic localhost port (or fallback)."""
+    from waitress import create_server
+
     for candidate in range(preferred, preferred + PORT_SCAN_LIMIT):
         try:
             return create_server(flask_app, host="127.0.0.1", port=candidate, threads=SERVER_THREADS)
@@ -136,6 +138,14 @@ def _run_browser_fallback(url: str, logger: logging.Logger) -> None:
         webbrowser.open(url)
 
 
+def _preload_window_library() -> None:
+    """Load pywebview and .NET (about a second) while the main thread starts the server."""
+    try:
+        import webview.platforms.winforms  # noqa: F401
+    except Exception:
+        pass  # _run_webview() meets the same error and reports it
+
+
 def _run_webview(url: str, storage_dir: Path, icon_path: Path, logger: logging.Logger) -> bool:
     """Launch the native Edge WebView2 window. Returns False if WebView2 cannot start."""
     try:
@@ -150,6 +160,7 @@ def _run_webview(url: str, storage_dir: Path, icon_path: Path, logger: logging.L
     os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", WEBVIEW2_ARGS)
 
     backdrop = BackdropController(storage_dir.parent / "window.json", WINDOW_BACKGROUND)
+    api = DesktopApi(backdrop)
     window = webview.create_window(
         APP_TITLE,
         url,
@@ -159,10 +170,13 @@ def _run_webview(url: str, storage_dir: Path, icon_path: Path, logger: logging.L
         text_select=True,
         zoomable=True,
         background_color=WINDOW_BACKGROUND,
-        js_api=DesktopApi(backdrop),
+        js_api=api,
     )
     backdrop.attach(window)
     window.events.shown += backdrop.apply_saved
+    companion = Companion(window, url, icon_path, storage_dir.parent / "desktop.json")
+    api._companion = companion
+    window.events.shown += companion.start
 
     try:
         webview.start(
@@ -196,10 +210,6 @@ def main(argv=None) -> int:
     os.environ.setdefault("FLASK_ENV", "production")
     os.environ.setdefault("FLASK_DEBUG", "0")
 
-    data_dir = default_data_dir()
-    log_file = data_dir / "kairos.log"
-    logger = _configure_logging(log_file)
-
     mutex = None
     if not args.smoke_test:
         mutex = _acquire_single_instance_mutex()
@@ -208,15 +218,23 @@ def main(argv=None) -> int:
                 webbrowser.open(f"http://127.0.0.1:{PREFERRED_PORT}")
             return 0
 
+    if os.name == "nt" and not (args.smoke_test or args.browser):
+        threading.Thread(target=_preload_window_library, name="kairos-window-preload", daemon=True).start()
+
+    # Imported here, not at the top: a second launch only has to focus the open window,
+    # and the first one loads these while the window library loads.
+    from app import create_app, default_data_dir
+    from app.extensions import db
+
+    data_dir = default_data_dir()
+    log_file = data_dir / "kairos.log"
+    logger = _configure_logging(log_file)
+
     flask_app = None
     server = None
     try:
         flask_app = create_app()
-        preferred = 0 if args.smoke_test else PREFERRED_PORT
-        if preferred == 0:
-            server = create_server(flask_app, host="127.0.0.1", port=0, threads=SERVER_THREADS)
-        else:
-            server = _start_server(flask_app, preferred)
+        server = _start_server(flask_app, 0 if args.smoke_test else PREFERRED_PORT)
         # Everything imported so far lives until exit: move it out of the garbage
         # collector's reach so later collections only scan objects made at run time.
         gc.collect()

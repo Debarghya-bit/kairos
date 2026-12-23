@@ -40,6 +40,7 @@ function FindProxyForURL(url, host) {
 
 _lock = threading.RLock()
 _session = None
+_paused = None  # what start() needs to carry on with a paused block
 
 
 class BlockerError(Exception):
@@ -148,8 +149,10 @@ class _Session(socketserver.ThreadingTCPServer):
     # for minutes. The default of 5 overflowed as soon as one busy page was blocked.
     request_queue_size = 128
 
-    def __init__(self, sites, minutes, restore_file):
+    def __init__(self, sites, minutes, restore_file, total=None):
         super().__init__(("127.0.0.1", 0), _Handler)
+        self.sites = sites
+        self.total = total or (minutes * 60 if minutes else None)  # seconds, for the progress bar
         port = self.server_address[1]
         self.rule = _RULE % (json.dumps(sites), port)
         self.rule_path = f"/{secrets.token_urlsafe(16)}.pac"
@@ -162,7 +165,7 @@ class _Session(socketserver.ThreadingTCPServer):
         pass  # browsers drop connections all the time
 
 
-def start(sites, minutes, restore_file):
+def start(sites, minutes, restore_file, total=None):
     """Block sites (and their subdomains) for some minutes, or until stop() when minutes is None."""
     global _session
     if os.name != "nt":
@@ -176,7 +179,7 @@ def start(sites, minutes, restore_file):
                 "Windows is already using a proxy or setup script, perhaps from a VPN or your workplace. "
                 "Kairos left it alone, so blocking is off."
             )
-        session = _Session(sites, minutes, restore_file)
+        session = _Session(sites, minutes, restore_file, total)
         threading.Thread(target=session.serve_forever, name="kairos-blocker", daemon=True).start()
         _session = session
         try:
@@ -194,9 +197,35 @@ def start(sites, minutes, restore_file):
         threading.Thread(target=_watch, args=(session,), name="kairos-blocker-timer", daemon=True).start()
 
 
-def stop():
-    global _session
+def pause():
+    """Open the sites again but keep the rest of the time. Windows gets its own setting back meanwhile."""
+    global _paused
     with _lock:
+        if not status()["active"]:
+            return
+        session, left = _session, _session.ends_at - time.time()
+        stop()
+        _paused = {"sites": session.sites, "minutes": None if math.isinf(left) else max(left, 1) / 60,
+                   "restore_file": session.restore_file, "total": session.total}
+
+
+def resume():
+    global _paused
+    with _lock:
+        held = _paused
+        if held is None:
+            return
+        try:
+            start(**held)
+        except (BlockerError, OSError):
+            _paused = held  # still there to try again
+            raise
+
+
+def stop():
+    global _session, _paused
+    with _lock:
+        _paused = None
         session, _session = _session, None
         if session is None:
             return
@@ -214,10 +243,14 @@ def status():
             flags, url = read_proxy()
             if time.time() >= _session.ends_at or url != _session.rule_url or not flags & FLAG_SCRIPT:
                 stop()
-        if _session is None:
-            return {"active": False, "remaining": None}
-        left = _session.ends_at - time.time()
-        return {"active": True, "remaining": None if math.isinf(left) else max(0, math.ceil(left))}
+        if _paused is not None:
+            left, total = (_paused["minutes"] or math.inf) * 60, _paused["total"]
+        elif _session is not None:
+            left, total = _session.ends_at - time.time(), _session.total
+        else:
+            return {"active": False, "paused": False, "remaining": None, "total": None}
+        return {"active": _session is not None, "paused": _paused is not None,
+                "remaining": None if math.isinf(left) else max(0, math.ceil(left)), "total": total}
 
 
 def _watch(session):
@@ -236,7 +269,7 @@ atexit.register(stop)
 
 def _start_guard(restore_file):
     command = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).resolve())]
-    # The reset makes a one-file build unpack its own copy: Kairos's copy is deleted when Kairos dies.
+    # The reset makes the packaged app start its helper as a fresh instance, not as part of Kairos.
     env = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
     subprocess.Popen(
         [*command, GUARD_ARG, str(os.getpid()), str(restore_file)],

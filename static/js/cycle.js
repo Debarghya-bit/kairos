@@ -102,7 +102,7 @@ function ringSvg(s) {
   return `<svg class="cycle-ring" viewBox="0 0 220 220" role="img" aria-label="Cycle day ${s.cycle_day} of about ${s.avg_cycle}, ${PHASE_INFO[s.phase].name} phase">
     <circle cx="110" cy="110" r="${R}" fill="none" stroke="var(--well)" stroke-width="16"/>
     ${arcs}
-    <circle cx="${mx}" cy="${my}" r="11" fill="var(--surface)" stroke="var(--ink)" stroke-width="3"/>
+    <circle cx="${mx}" cy="${my}" r="11" fill="var(--solid)" stroke="var(--ink)" stroke-width="3"/>
   </svg>`;
 }
 
@@ -462,7 +462,8 @@ function render() {
 
 async function load() {
   state = await api('/api/cycle');
-  render();
+  // Loaded at start-up for the reminder; opening the Cycle view draws it (and its charts).
+  if (document.querySelector('#view-cycle')?.classList.contains('is-active')) render();
   remind();
 }
 

@@ -1,5 +1,5 @@
 .sidebar {
-  --opt-glass-fill: color-mix(in srgb, color-mix(in srgb, var(--surface) 68%, #fff) 62%, transparent);
+  --opt-glass-fill: color-mix(in srgb, color-mix(in srgb, var(--solid) 68%, #fff) 62%, transparent);
   --opt-glass-rim: rgba(255, 255, 255, 0.75);
   --opt-glass-edge: rgba(255, 255, 255, 0.4);
   --opt-glass-sheen: rgba(255, 255, 255, 0.55);
@@ -9,7 +9,7 @@
 }
 
 html[data-theme="graphite"] .sidebar {
-  --opt-glass-fill: color-mix(in srgb, color-mix(in srgb, var(--surface) 80%, #fff) 46%, transparent);
+  --opt-glass-fill: color-mix(in srgb, color-mix(in srgb, var(--solid) 80%, #fff) 46%, transparent);
   --opt-glass-rim: rgba(255, 255, 255, 0.3);
   --opt-glass-edge: rgba(255, 255, 255, 0.1);
   --opt-glass-sheen: rgba(255, 255, 255, 0.16);
@@ -20,13 +20,21 @@ html[data-theme="graphite"] .sidebar {
 
 @media (prefers-color-scheme: dark) {
   html[data-theme="system"] .sidebar {
-    --opt-glass-fill: color-mix(in srgb, color-mix(in srgb, var(--surface) 80%, #fff) 46%, transparent);
+    --opt-glass-fill: color-mix(in srgb, color-mix(in srgb, var(--solid) 80%, #fff) 46%, transparent);
     --opt-glass-rim: rgba(255, 255, 255, 0.3);
     --opt-glass-edge: rgba(255, 255, 255, 0.1);
     --opt-glass-sheen: rgba(255, 255, 255, 0.16);
     --opt-glass-shadow:
       0 14px 28px -12px rgba(0, 0, 0, 0.7),
       0 3px 8px -2px rgba(0, 0, 0, 0.4);
+  }
+}
+
+/* "Expand when hovered" opens over the page, so its glass needs a real blur to stay readable. */
+@media (min-width: 851px) {
+  html[data-sidebar-mode="hover"]:not([data-glass="off"]) .sidebar {
+    -webkit-backdrop-filter: blur(max(var(--blur), 20px)) saturate(var(--glass-saturate));
+    backdrop-filter: blur(max(var(--blur), 20px)) saturate(var(--glass-saturate));
   }
 }
 
@@ -65,8 +73,6 @@ html:not([data-glass="off"]) .sidebar .tool-launch:not(.primary)::before {
     transform: scale(1.045);
     background: var(--opt-glass-fill);
     color: var(--ink);
-    -webkit-backdrop-filter: blur(16px) saturate(180%);
-    backdrop-filter: blur(16px) saturate(180%);
     box-shadow:
       inset 0 1px 0 var(--opt-glass-rim),
       inset 0 -1px 0 color-mix(in srgb, var(--opt-glass-rim) 35%, transparent),

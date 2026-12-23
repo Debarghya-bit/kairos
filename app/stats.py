@@ -4,7 +4,8 @@ from datetime import date, timedelta
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 
-from .models import Task
+from .extensions import db, json_body
+from .models import FocusDay, Task
 
 bp = Blueprint("stats", __name__, url_prefix="/api/stats")
 PRIORITIES = ("High", "Medium", "Low")
@@ -46,6 +47,27 @@ def _resolve_range(anchor, raw_range):
         span = int(raw_range)
         return anchor - timedelta(days=span - 1), anchor
     return None, None
+
+
+@bp.route("/focus", methods=["POST"])
+@login_required
+def log_focus():
+    """Add finished Pomodoro focus minutes to a day."""
+    body = json_body()
+    minutes = body.get("minutes")
+    try:
+        day = date.fromisoformat(str(body.get("date")))
+    except ValueError:
+        return jsonify({"error": "Date must use YYYY-MM-DD."}), 400
+    if type(minutes) is not int or not 1 <= minutes <= 24 * 60:
+        return jsonify({"error": "Minutes must be 1 to 1440."}), 400
+    row = FocusDay.query.filter_by(user_id=current_user.id, day=day).first()
+    if row is None:
+        row = FocusDay(user_id=current_user.id, day=day, minutes=0)
+        db.session.add(row)
+    row.minutes = min(24 * 60, row.minutes + minutes)
+    db.session.commit()
+    return jsonify({"minutes": row.minutes})
 
 
 @bp.route("")

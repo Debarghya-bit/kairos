@@ -1,35 +1,32 @@
-import { createFolder, importNotesFiles, updateNote } from './api.js';
+import { importNotesFiles } from './api.js';
 import { DEFAULT_TEMPLATE, showActionPrompt, TEMPLATE_KEY } from './dialogs.js';
 
-export function buildNotesCommands({ root, editor, toggleGraph, openToday, createAndOpen, refreshLists }) {
+/** Every notes command. `shortcut` is both what the palette shows and the keys that run it; `also` is a second one. */
+export function buildNotesCommands({
+  root, editor, palette, toggleGraph, openToday, createAndOpen, newFolder, stepTrail, insertTemplate, openFind, closeTab,
+  openReview, openTrash,
+}) {
   return [
-    { label: 'New note', shortcut: '', run: () => createAndOpen() },
-    {
-      label: 'New folder',
-      shortcut: '',
-      run: async () => {
-        const r = await showActionPrompt(root, { title: 'New folder', placeholder: 'Folder name', confirmLabel: 'Create' });
-        if (r.ok && r.value.trim()) {
-          await createFolder(r.value.trim());
-          await refreshLists();
-        }
-      },
-    },
-    { label: "Open today's daily note", shortcut: '', run: openToday },
-    {
-      label: 'Toggle editor mode (Source / Split / Reading)',
-      shortcut: '',
-      run: () => {
-        const order = ['source', 'split', 'reading'];
-        editor.setMode(order[(order.indexOf(editor.getMode()) + 1) % order.length]);
-      },
-    },
-    { label: 'Toggle graph view', shortcut: '', run: () => toggleGraph() },
-    { label: 'Export all notes (.zip)', shortcut: '', run: () => { window.location.href = '/api/notes/export'; } },
-    { label: 'Import .md or .zip notes', shortcut: '', run: () => root.querySelector('#notes-import-input').click() },
+    { label: 'Open note…', shortcut: 'Ctrl+O', also: 'Ctrl+K', palette: true, run: () => palette.toggle('switcher') },
+    { label: 'Command palette', shortcut: 'Ctrl+P', also: 'Ctrl+Shift+P', palette: true, run: () => palette.toggle('commands') },
+    { label: 'New note', shortcut: 'Ctrl+N', run: () => createAndOpen() },
+    { label: 'New folder', run: () => newFolder() },
+    { label: "Open today's daily note", run: openToday },
+    { label: 'Weekly review: this week', run: () => openReview(0) },
+    { label: 'Weekly review: last week', run: () => openReview(-7) },
+    { label: 'Insert template', run: insertTemplate },
+    { label: 'Find in this note', shortcut: 'Ctrl+F', run: openFind },
+    { label: 'Switch between editing and reading', shortcut: 'Ctrl+E', run: editor.toggleReading },
+    { label: 'Show source and preview side by side', run: () => editor.setMode('split') },
+    { label: 'Graph view', shortcut: 'Ctrl+G', run: () => toggleGraph() },
+    { label: 'Back', shortcut: 'Alt+←', run: () => stepTrail(-1) },
+    { label: 'Forward', shortcut: 'Alt+→', run: () => stepTrail(1) },
+    { label: 'Close this tab', shortcut: 'Ctrl+W', run: closeTab },
+    { label: 'Export all notes (.zip)', run: () => { window.location.href = '/api/notes/export'; } },
+    { label: 'Import .md or .zip notes', run: () => root.querySelector('#notes-import-input').click() },
+    { label: 'Trash', run: openTrash },
     {
       label: 'Edit daily note template',
-      shortcut: '',
       run: async () => {
         const res = await showActionPrompt(root, {
           title: 'Daily note template ({{date}})',
@@ -44,8 +41,8 @@ export function buildNotesCommands({ root, editor, toggleGraph, openToday, creat
 }
 
 export function bindNotesDomEvents({
-  root, editor, graph, palette, createAndOpen, openToday, toggleGraph,
-  openNoteById, refreshLists, closeTabById,
+  root, editor, graph, palette, sidebar, createAndOpen, newFolder, openToday, toggleGraph, stepTrail,
+  openNoteById, refreshLists, closeTabById, changeNote, togglePin, openReview, openTrash,
 }) {
   const $ = sel => root.querySelector(sel);
   const workspace = $('#notes-workspace');
@@ -112,15 +109,13 @@ export function bindNotesDomEvents({
     }
 
     if (e.target.closest('[data-action="new-note"]')) return createAndOpen();
-    if (e.target.closest('[data-action="new-folder"]')) {
-      const r = await showActionPrompt(root, { title: 'New folder', placeholder: 'Folder name', confirmLabel: 'Create' });
-      if (r.ok && r.value.trim()) {
-        await createFolder(r.value.trim());
-        await refreshLists();
-      }
-      return;
-    }
+    if (e.target.closest('[data-action="new-folder"]')) return newFolder();
+    if (e.target.closest('[data-action="toggle-folders"]')) return sidebar.toggleAll();
+    if (e.target.closest('#note-back')) return stepTrail(-1);
+    if (e.target.closest('#note-forward')) return stepTrail(1);
     if (e.target.closest('[data-action="daily-note"]')) return openToday();
+    if (e.target.closest('[data-action="weekly-review"]')) return openReview(0);
+    if (e.target.closest('[data-action="notes-trash"]')) return openTrash();
     if (e.target.closest('[data-action="toggle-graph"]')) return toggleGraph();
     if (e.target.closest('[data-action="quick-switcher"]')) return palette.open('switcher');
     if (e.target.closest('[data-action="command-palette"]')) return palette.open('commands');
@@ -145,14 +140,7 @@ export function bindNotesDomEvents({
 
     if (e.target.closest('#note-pin-btn')) {
       const cur = editor.getActiveNote();
-      if (!cur) return;
-      await editor.flush();
-      const latest = editor.getActiveNote();
-      if (!latest) return;
-      const updated = await updateNote(latest.id, { pinned: !latest.pinned }, latest.updated_at);
-      await editor.loadNote(updated.id);
-      await refreshLists();
-      return;
+      return cur && togglePin(cur.id);
     }
 
     const tabOpen = e.target.closest('[data-tab-open]');
@@ -160,21 +148,20 @@ export function bindNotesDomEvents({
     const tabClose = e.target.closest('[data-tab-close]');
     if (tabClose) return closeTabById(Number(tabClose.dataset.tabClose));
 
-    if (e.target.closest('#graph-zoom-in')) graph.zoomBy(1.2);
-    if (e.target.closest('#graph-zoom-out')) graph.zoomBy(0.82);
-    if (e.target.closest('#graph-reset')) graph.resetView();
+    if (e.target.closest('#graph-zoom-in')) graph.zoomBy(1.35);
+    if (e.target.closest('#graph-zoom-out')) graph.zoomBy(1 / 1.35);
+    if (e.target.closest('#graph-reset')) graph.fit();
+    const cog = e.target.closest('#graph-settings-toggle');
+    if (cog) {
+      const panel = $('#graph-settings');
+      panel.hidden = !panel.hidden;
+      cog.setAttribute('aria-expanded', String(!panel.hidden));
+    }
   });
 
-  $('#note-folder-select').addEventListener('change', async e => {
+  $('#note-folder-select').addEventListener('change', e => {
     const cur = editor.getActiveNote();
-    if (!cur) return;
-    const nextFolderId = e.target.value ? Number(e.target.value) : null;
-    await editor.flush();
-    const latest = editor.getActiveNote();
-    if (!latest) return;
-    await updateNote(latest.id, { folder_id: nextFolderId }, latest.updated_at);
-    await editor.loadNote(latest.id);
-    await refreshLists();
+    if (cur) changeNote(cur.id, { folder_id: e.target.value ? Number(e.target.value) : null });
   });
 
   $('#notes-import-input').addEventListener('change', async e => {

@@ -7,7 +7,8 @@ from sqlalchemy import func
 from ..extensions import db, json_body
 from ..models import Note
 from .links import refresh_incoming_targets
-from .models import Folder, delete_note_fts
+from .models import Folder
+from .trash import move_to_trash
 
 
 def _owned_folder(folder_id):
@@ -134,7 +135,7 @@ def register_folder_routes(bp):
             db.session.commit()
             return "", 204
 
-        # mode == "delete": delete folder subtree and all contained notes
+        # mode == "delete": delete the folder subtree and move its notes to the trash
         subtree_ids = []
         stack = [folder.id]
         while stack:
@@ -145,8 +146,8 @@ def register_folder_routes(bp):
 
         notes_to_delete = Note.query.filter(Note.user_id == current_user.id, Note.folder_id.in_(subtree_ids)).all()
         for n in notes_to_delete:
-            delete_note_fts(n.id)
-            db.session.delete(n)
+            move_to_trash(n)
+            n.folder_id = None
         for fid in reversed(subtree_ids):
             f_obj = db.session.get(Folder, fid)
             if f_obj:

@@ -66,6 +66,12 @@ export const linkUnlinkedMention = (targetId, sourceId, occurrenceIndex) =>
 export const resolveNoteByTitle = title => notesApi(`/api/notes/resolve?title=${encodeURIComponent(title)}`);
 export const openDailyNote = (dateStr, template) =>
   notesApi('/api/notes/daily', { method: 'POST', body: JSON.stringify({ date: dateStr, template }) });
+export const openWeeklyReview = (today, date) =>
+  notesApi('/api/notes/weekly', { method: 'POST', body: JSON.stringify({ today, date }) });
+export const listTrash = () => notesApi('/api/trash');
+export const emptyTrash = () => notesApi('/api/trash', { method: 'DELETE' });
+export const restoreNote = id => notesApi(`/api/trash/${id}`, { method: 'POST' });
+export const deleteForever = id => notesApi(`/api/trash/${id}`, { method: 'DELETE' });
 export const getDailyDates = () => notesApi('/api/notes/daily-dates');
 
 export const listTags = () => notesApi('/api/tags');

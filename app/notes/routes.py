@@ -10,14 +10,16 @@ from .extra_routes import register_extra_routes
 from .folders import register_folder_routes
 from .links import (
     MAX_NOTE_BYTES,
+    TITLE_MARKS,
     refresh_incoming_targets,
     rewrite_links_for_rename,
     sync_note_metadata,
     unique_title,
 )
-from .models import Folder, NoteTag, delete_note_fts, note_aliases_list
+from .models import Folder, NoteTag, note_aliases_list
 from .parser import parse_frontmatter
 from .search import search_notes
+from .trash import move_to_trash, register_trash_routes
 
 bp = Blueprint("notes", __name__, url_prefix="/api")
 register_folder_routes(bp)
@@ -51,6 +53,12 @@ def _clean_title(value):
     return _text(value).strip()[:100] or "Untitled note"
 
 
+def _title_error(title):
+    if TITLE_MARKS.search(title):
+        return jsonify({"error": "A note title can't contain # | [ or ], because links use them."}), 400
+    return None
+
+
 def _serialize_summary(note, tags=None, snippet=None):
     return {
         "id": note.id,
@@ -74,6 +82,7 @@ def _serialize_detail(note):
 
 
 register_extra_routes(bp, _serialize_summary, _serialize_detail, _owned_note)
+register_trash_routes(bp, _serialize_detail)
 
 
 @bp.route("/notes", methods=["GET", "POST"])
@@ -112,7 +121,10 @@ def notes_collection():
             return jsonify({"error": "Folder not found."}), 404
 
     # Same rules as a rename: trimmed, at most 100 characters.
-    title = unique_title(current_user.id, _clean_title(data.get("title")))
+    title = _clean_title(data.get("title"))
+    if error := _title_error(title):
+        return error
+    title = unique_title(current_user.id, title)
     now = datetime.now(timezone.utc)
     note = Note(
         title=title,
@@ -136,7 +148,7 @@ def notes_collection():
 def note_detail(note_id):
     note = _owned_note(note_id)
     if not note:
-        return jsonify({"error": "Note not found."}), 404
+        return jsonify({"error": "This note is in the trash or no longer exists."}), 404
 
     if request.method == "GET":
         resp = make_response(jsonify(_serialize_detail(note)))
@@ -144,14 +156,18 @@ def note_detail(note_id):
         return resp
 
     if request.method == "DELETE":
-        delete_note_fts(note.id)
-        db.session.delete(note)
+        move_to_trash(note)
         db.session.flush()
         refresh_incoming_targets(current_user.id)
         db.session.commit()
         return "", 204
 
     data = json_body()
+    # An older title with such a mark stays valid until it is changed.
+    if "title" in data and _clean_title(data["title"]) != note.title:
+        if error := _title_error(_clean_title(data["title"])):
+            return error
+
     expected = request.headers.get("If-Match") or data.get("expected_updated_at")
     if expected is not None and _norm_ts(expected) != _norm_ts(_iso(note.updated_at)):
         return jsonify({"error": "Note was updated elsewhere.", "server_note": _serialize_detail(note)}), 409

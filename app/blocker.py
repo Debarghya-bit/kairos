@@ -68,14 +68,30 @@ def start():
         return jsonify({"error": "Add at least one website to block."}), 400
     current_user.blocked_sites = "\n".join(sites)
     db.session.commit()
+    return _change(lambda: site_blocker.start(sites, minutes, restore_file(current_app)))
+
+
+def _change(action):
     try:
-        site_blocker.start(sites, minutes, restore_file(current_app))
+        action()
     except site_blocker.BlockerError as exc:
         return jsonify({"error": str(exc)}), 409
     except OSError:
         current_app.logger.exception("Website blocking could not start")
         return jsonify({"error": "Windows did not accept the change, so blocking is off."}), 500
     return _state()
+
+
+@bp.route("/pause", methods=["POST"])
+@login_required
+def pause():
+    return _change(site_blocker.pause)
+
+
+@bp.route("/resume", methods=["POST"])
+@login_required
+def resume():
+    return _change(site_blocker.resume)
 
 
 @bp.route("/stop", methods=["POST"])

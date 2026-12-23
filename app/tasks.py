@@ -1,6 +1,6 @@
 import json
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
@@ -46,6 +46,20 @@ def _parse_reminders(raw):
 
 def _task(task_id):
     return Task.query.filter_by(id=task_id, user_id=current_user.id).first()
+
+
+def _note_of(task):
+    """The note a task was written in, also while that note is in the trash."""
+    if not task.note_id:
+        return None
+    return Note.query.execution_options(with_trash=True).filter_by(id=task.note_id, user_id=task.user_id).first()
+
+
+def _delete(task, note):
+    content = task.content
+    db.session.delete(task)
+    if note:
+        detach_note_line(note, content)
 
 
 def _parse_time(raw):
@@ -249,12 +263,9 @@ def detail(task_id):
     task = _task(task_id)
     if not task:
         return jsonify({"error": "Task not found."}), 404
-    note = Note.query.filter_by(id=task.note_id, user_id=current_user.id).first() if task.note_id else None
+    note = _note_of(task)
     if request.method == "DELETE":
-        content = task.content
-        db.session.delete(task)
-        if note:
-            detach_note_line(note, content)
+        _delete(task, note)
         db.session.commit()
         return "", 204
     body = json_body()
@@ -279,19 +290,22 @@ def detail(task_id):
     if "completed" in body and body["completed"] != task.completed:
         task.completed = body["completed"]
         if task.completed and task.recurrence and task.due_date:
-            _spawn_next(task)
+            spawn_next(task)
         if note:
             set_note_checkbox(note, task.content, task.completed)
     db.session.commit()
     return jsonify(_serialize(task))
 
 
-def _spawn_next(task):
-    """Completing a repeating task schedules the next one; the series moves to the copy."""
+def spawn_next(task, after=None):
+    """Completing a repeating task schedules the next one (later than `after`, if given); the series moves to the copy."""
     subtasks = [{**item, "done": False} for item in json.loads(task.subtasks or "[]")]
     day = task.repeat_day or task.due_date.day
+    due = next_occurrence(task.recurrence, task.due_date, day)
+    while after and due <= after:
+        due = next_occurrence(task.recurrence, due, day)
     db.session.add(Task(
-        content=task.content, due_date=next_occurrence(task.recurrence, task.due_date, day),
+        content=task.content, due_date=due,
         repeat_day=day if task.recurrence in ("monthly", "yearly") else None,
         start_time=task.start_time, end_time=task.end_time, all_day=task.all_day,
         description=task.description, color=task.color, priority=task.priority,
@@ -307,6 +321,40 @@ def _client_today():
         return date.fromisoformat(str(request.args.get("today") or json_body().get("today")))
     except ValueError:
         return date.today()
+
+
+@bp.route("/overdue", methods=["GET", "POST"])
+@login_required
+def overdue():
+    """List unfinished tasks from before today, or move some of them to a date (null drops them)."""
+    today = _client_today()
+    late = Task.query.filter(Task.user_id == current_user.id, Task.completed.is_(False), Task.due_date < today)
+    if request.method == "GET":
+        return jsonify([_serialize(task) for task in late.order_by(Task.due_date, Task.id)])
+    body = json_body()
+    ids = body.get("ids")
+    if not isinstance(ids, list) or not ids or any(type(i) is not int for i in ids):
+        return jsonify({"error": "Choose at least one task."}), 400
+    try:
+        target = date.fromisoformat(body["date"]) if body.get("date") else None
+    except (TypeError, ValueError):
+        return jsonify({"error": "Date must use YYYY-MM-DD."}), 400
+    if target and target < today:
+        return jsonify({"error": "Choose today or a later date."}), 400
+    tasks = late.filter(Task.id.in_(ids)).all()
+    for task in tasks:
+        note = _note_of(task)
+        if task.recurrence:
+            # Only this one moves or goes; the series carries on from its own schedule.
+            spawn_next(task, after=target or today - timedelta(days=1))
+        if target:
+            task.due_date = target
+            if note:
+                update_note_line(note, task.content, task)
+        else:
+            _delete(task, note)
+    db.session.commit()
+    return jsonify({"count": len(tasks)})
 
 
 @bp.route("/parse")
@@ -326,7 +374,7 @@ def quick_add():
     parsed = parse_quick(text[:300], _client_today())
     data = {
         "content": parsed["content"],
-        "date": parsed["date"] or body.get("date"),
+        "date": parsed["date"] or body.get("date") or _client_today().isoformat(),
         "priority": parsed["priority"] or body.get("priority") or "Medium",
         "recurrence": parsed["recurrence"],
         "all_day": parsed["start_time"] is None,

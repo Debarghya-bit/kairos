@@ -55,7 +55,7 @@ def test_clean_sites():
 
 def test_start_blocks_and_stop_restores(client, proxy):
     state = client.post("/api/blocker/start", json={"sites": ["youtube.com"], "minutes": None}).get_json()
-    assert state == {"sites": ["youtube.com"], "active": True, "remaining": None}
+    assert state == {"sites": ["youtube.com"], "active": True, "paused": False, "remaining": None, "total": None}
     flags, url = proxy["now"]
     assert flags == ORIGINAL[0] | site_blocker.FLAG_SCRIPT and url.startswith("http://127.0.0.1:")
     assert proxy["guards"] == 1
@@ -63,7 +63,7 @@ def test_start_blocks_and_stop_restores(client, proxy):
     assert ask(url, "CONNECT", "youtube.com:443")[0] == 403
     assert ask(url, "GET", "http://youtube.com/")[0] == 403
 
-    assert client.post("/api/blocker/stop").get_json() == {"sites": ["youtube.com"], "active": False, "remaining": None}
+    assert client.post("/api/blocker/stop").get_json()["active"] is False
     assert proxy["now"] == ORIGINAL and not proxy["file"].exists()
     with pytest.raises(OSError):  # nothing is left to refuse a site
         ask(url)
@@ -99,6 +99,29 @@ def test_timer_ends_the_block(client, proxy):
     site_blocker.stop()
     site_blocker.start(["a.com"], 0.005, proxy["file"])  # 0.3 s, and nobody asks for the status
     time.sleep(1)
+    assert proxy["now"] == ORIGINAL
+
+
+def test_pause_opens_the_sites_and_resume_keeps_the_time(client, proxy, monkeypatch):
+    assert client.post("/api/blocker/pause").get_json()["paused"] is False  # nothing to pause
+    client.post("/api/blocker/start", json={"sites": ["a.com"], "minutes": 25})
+    now = time.time()
+    monkeypatch.setattr(site_blocker.time, "time", lambda: now + 600)
+    state = client.post("/api/blocker/pause").get_json()
+    assert (state["active"], state["paused"], state["total"]) == (False, True, 1500) and 899 <= state["remaining"] <= 900
+    assert proxy["now"] == ORIGINAL and not proxy["file"].exists()  # nothing of it is left in Windows
+
+    monkeypatch.setattr(site_blocker.time, "time", lambda: now + 6000)
+    proxy["now"] = (0x3, "")  # a VPN was switched on meanwhile
+    assert client.post("/api/blocker/resume").status_code == 409
+    proxy["now"] = ORIGINAL
+    state = client.post("/api/blocker/resume").get_json()
+    assert (state["active"], state["paused"], state["total"]) == (True, False, 1500) and 899 <= state["remaining"] <= 900
+    assert proxy["now"] != ORIGINAL
+
+    client.post("/api/blocker/pause")
+    assert client.post("/api/blocker/stop").get_json()["paused"] is False
+    client.post("/api/blocker/resume")
     assert proxy["now"] == ORIGINAL
 
 

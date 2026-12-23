@@ -1,5 +1,28 @@
 import { api, redirectIfLoggedOut, withAuthHeaders } from './api.js';
 
+/** Settings → Backup: the daily automatic copy. Called with an answer from the server, or to ask for one. */
+export async function syncAutoBackup(state) {
+  const form = document.querySelector('[data-auto-backup]');
+  if (!form) return;
+  state ??= await api('/api/backup/auto').catch(() => null);
+  if (!state) return;
+  form.elements.on.checked = state.on;
+  form.elements.on.disabled = !state.has_password;
+  form.querySelector('button').textContent = state.has_password ? 'Change password' : 'Turn on';
+  const latest = state.latest ? `Latest copy: ${state.latest}.` : 'No copy yet.';
+  form.parentElement.querySelector('[data-auto-status]').textContent = state.error
+    || (state.has_password ? `${state.on ? 'On' : 'Paused'}. ${latest} Saved in ${state.folder}` : '');
+}
+
+async function saveAutoBackup(form, change) {
+  try {
+    await syncAutoBackup(await api('/api/backup/auto', { method: 'POST', body: JSON.stringify(change) }));
+    form.elements.password.value = form.elements.confirm.value = '';
+  } catch (err) {
+    form.parentElement.querySelector('[data-auto-status]').textContent = err.message;
+  }
+}
+
 /** Settings → Backup: download an encrypted backup, or replace everything from one. */
 export function initBackup() {
   const status = (form, text) => {
@@ -7,7 +30,20 @@ export function initBackup() {
     if (el) el.textContent = text;
   };
 
+  document.addEventListener('change', event => {
+    const form = event.target.closest('[data-auto-backup]');
+    if (form && event.target.name === 'on') saveAutoBackup(form, { on: event.target.checked });
+  });
+
   document.addEventListener('submit', async event => {
+    const autoForm = event.target.closest('[data-auto-backup]');
+    if (autoForm) {
+      event.preventDefault();
+      const { password, confirm } = autoForm.elements;
+      if (password.value === confirm.value) await saveAutoBackup(autoForm, { password: password.value });
+      else autoForm.parentElement.querySelector('[data-auto-status]').textContent = 'The two passwords do not match.';
+      return;
+    }
     const form = event.target.closest('[data-backup]');
     if (!form) return;
     event.preventDefault();

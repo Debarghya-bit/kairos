@@ -1,4 +1,6 @@
 import { escapeHtml } from '../text.js';
+import { renderCallouts } from './callouts.js';
+import { fenceTracker, TASK_RE } from './text_edit.js';
 
 let mdInstance = null;
 
@@ -6,6 +8,11 @@ function getMd() {
   if (mdInstance) return mdInstance;
   if (typeof window.markdownit === 'function') {
     mdInstance = window.markdownit({ html: false, linkify: true, breaks: true, typographer: false });
+    // Headings remember their source line, so the outline can jump to the right one of two equal titles.
+    mdInstance.renderer.rules.heading_open = (tokens, i, _options, env, self) => {
+      tokens[i].attrSet('data-line', String(tokens[i].map[0] + env.offset));
+      return self.renderToken(tokens, i);
+    };
   } else {
     mdInstance = { render: s => `<pre>${escapeHtml(s)}</pre>` };
   }
@@ -48,24 +55,48 @@ export function splitFrontmatter(markdown) {
 
 export function extractHeadings(markdown) {
   const { bodyStartLine } = splitFrontmatter(markdown);
-  const lines = String(markdown || '').split(/\r?\n/);
+  const inFence = fenceTracker();
   const headings = [];
-  let fence = null;
-  for (let i = bodyStartLine; i < lines.length; i++) {
-    const line = lines[i];
-    const fm = line.match(/^[ \t]{0,3}(`{3,}|~{3,})/);
-    if (fm) {
-      if (!fence) fence = fm[1][0];
-      else if (line.trim().startsWith(fence.repeat(3))) fence = null;
-      continue;
-    }
-    if (fence) continue;
-    const hm = line.match(/^(#{1,6})\s+(.+?)\s*#*$/);
-    if (hm) {
-      headings.push({ level: hm[1].length, text: hm[2].trim(), line: i });
-    }
-  }
+  String(markdown || '').split(/\r?\n/).forEach((line, i) => {
+    if (i < bodyStartLine || inFence(line)) return;
+    const hm = line.match(/^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*$/);
+    if (hm) headings.push({ level: hm[1].length, text: hm[2].trim(), line: i });
+  });
   return headings;
+}
+
+const sameHeading = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+export const findHeading = (markdown, text) => extractHeadings(markdown).find(h => sameHeading(h.text, text)) || null;
+
+/** The part of a note under one heading, or null when it has no such heading. */
+export function sectionOf(markdown, text) {
+  const headings = extractHeadings(markdown);
+  const at = headings.findIndex(h => sameHeading(h.text, text));
+  if (at === -1) return null;
+  const end = headings.slice(at + 1).find(h => h.level <= headings[at].level)?.line;
+  return String(markdown).split(/\r?\n/).slice(headings[at].line, end).join('\n');
+}
+
+/** Markdown marks removed, for showing a heading as plain text. */
+export const plainText = md => md
+  .replace(/!?\[\[([^\]|]*\|)?([^\]]+)\]\]/g, '$2')
+  .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+  .replace(/(\*\*|__|==|~~|`)(.+?)\1/g, '$2')
+  .replace(/(^|\W)[*_](\S(?:.*?\S)?)[*_](?=\W|$)/g, '$1$2');
+
+/** Titles this note links to, in order and without repeats. */
+export function extractLinks(markdown) {
+  const inFence = fenceTracker();
+  const seen = new Map();
+  String(markdown || '').split(/\r?\n/).forEach(line => {
+    if (inFence(line)) return;
+    for (const [, inner] of line.replace(/`[^`]*`/g, '').matchAll(/(?<!\\)!?\[\[([^[\]\n]+?)\]\]/g)) {
+      const title = inner.split('|')[0].split('#')[0].trim();
+      if (title && !seen.has(title.toLowerCase())) seen.set(title.toLowerCase(), title);
+    }
+  });
+  return [...seen.values()];
 }
 
 function sanitize(html) {
@@ -86,18 +117,18 @@ function transformInlineTokens(text, knownTitlesSet, phPrefix, allPlaceholders) 
     return token;
   };
   let out = text.replace(/\\(\[\[|#)/g, (_, ch) => stash(escapeHtml(ch)));
-  out = out.replace(/==([^=\n]+)==/g, (_, inner) => stash(`<mark class="md-highlight">${escapeHtml(inner)}</mark>`));
+  out = out.replace(/==(?=\S)([^=\n]*[^=\s])==/g, (_, inner) => `${stash('<mark class="md-highlight">')}${inner}${stash('</mark>')}`);
   out = out.replace(/(!?)\[\[([^\[\]\n]+?)\]\]/g, (_, bang, inner) => {
     const [targetPart, displayPart] = inner.split('|');
     const [rawTarget, rawHeading] = (targetPart || '').split('#');
     const target = (rawTarget || '').trim();
     const heading = (rawHeading || '').trim();
-    if (!target) return escapeHtml(inner);
-    if (bang === '!') {
+    if (!target && !heading) return `[[${inner}]]`;
+    if (bang === '!' && target) {
       return stash(`<div class="note-embed" data-embed-target="${escapeHtml(target)}" data-embed-heading="${escapeHtml(heading)}">Loading ${escapeHtml(target)}…</div>`);
     }
-    const label = (displayPart || (heading ? `${target} › ${heading}` : target)).trim();
-    const resolved = knownTitlesSet.has(target.toLowerCase());
+    const label = (displayPart || [target, heading].filter(Boolean).join(' › ')).trim();
+    const resolved = !target || knownTitlesSet.has(target.toLowerCase()); // [[#Heading]] stays in this note
     const cls = resolved ? 'wikilink' : 'wikilink is-unresolved';
     return stash(`<a href="#" class="${cls}" data-wikilink-target="${escapeHtml(target)}" data-wikilink-heading="${escapeHtml(heading)}">${escapeHtml(label)}</a>`);
   });
@@ -113,38 +144,48 @@ function preprocessMarkdown(rawBody, bodyStartLine, knownTitlesSet, phPrefix) {
   const lines = rawBody.split(/\r?\n/);
   const footnotes = {};
   const processedLines = [];
-  let fence = null;
+  const inFence = fenceTracker();
+  let inComment = false;
   const allPlaceholders = [];
 
   for (let idx = 0; idx < lines.length; idx++) {
     let line = lines[idx];
-    const fm = line.match(/^[ \t]{0,3}(`{3,}|~{3,})/);
-    if (fm) {
-      if (!fence) fence = fm[1][0];
-      else if (line.trim().startsWith(fence.repeat(3))) fence = null;
+    // %%comments%% are only for the writer. A lone %% with no partner stays as text.
+    if (inComment) {
+      const end = line.indexOf('%%');
+      if (end !== -1) inComment = false;
+      processedLines.push(end === -1 ? '' : line.slice(end + 2));
+      continue;
+    }
+    if (inFence(line)) {
       processedLines.push(line);
       continue;
     }
-    if (fence) {
-      processedLines.push(line);
-      continue;
+    if (line.includes('%%')) {
+      line = line.replace(/%%.*?%%/g, '');
+      const start = line.indexOf('%%');
+      if (start !== -1 && lines.slice(idx + 1).some(l => l.includes('%%'))) {
+        inComment = true;
+        line = line.slice(0, start);
+      }
     }
     const fnDef = line.match(/^\[\^([A-Za-z0-9_-]+)\]:\s*(.*)$/);
     if (fnDef) {
       footnotes[fnDef[1]] = fnDef[2];
+      processedLines.push(''); // keep the line count, headings report their line
       continue;
     }
     const parts = line.split(/(`+[^`]*`+)/g);
     for (let p = 0; p < parts.length; p++) {
       if (p % 2 === 1) continue;
       if (p === 0) {
-        const taskM = parts[p].match(/^([ \t]*[-*]\s+)\[([ xX])\]\s+(.*)$/);
+        const taskM = parts[p].match(TASK_RE);
         if (taskM) {
-          const checked = taskM[2].toLowerCase() === 'x';
+          const checked = taskM[2] !== ' ';
           const absLine = bodyStartLine + idx;
           const cbToken = `${phPrefix}${allPlaceholders.length}@@`;
           allPlaceholders.push(`<input type="checkbox" class="md-task-checkbox" data-task-line="${absLine}"${checked ? ' checked' : ''}>`);
-          parts[p] = `${taskM[1]}${cbToken} ${taskM[3]}`;
+          parts[p] = `${taskM[1].slice(0, -1)}${cbToken}${parts[p].slice(taskM[0].length)}`;
         }
       }
       parts[p] = transformInlineTokens(parts[p], knownTitlesSet, phPrefix, allPlaceholders);
@@ -163,32 +204,18 @@ function preprocessMarkdown(rawBody, bodyStartLine, knownTitlesSet, phPrefix) {
   return { mdText, placeholders: allPlaceholders };
 }
 
-/** Split a rendered "[!type] Title<br>body" paragraph, or null if it is not a callout. */
-export function parseCallout(html) {
-  // [\s\S]: markdown-it puts a newline after each <br>, which "." would not match.
-  const m = html.match(/^\[!(note|tip|warning|danger|info)\]\s*([\s\S]*)$/i);
-  if (!m) return null;
-  const kind = m[1].toLowerCase();
-  const [title, ...body] = m[2].split('<br>');
-  return { kind, title: title.trim() || kind.toUpperCase(), body: body.join('<br>').trim() };
-}
-
-function postprocessCalloutsAndHeadings(container) {
-  // Style > [!type] Title callouts
-  container.querySelectorAll('blockquote').forEach(bq => {
-    const firstP = bq.querySelector('p');
-    if (!firstP) return;
-    const callout = parseCallout(firstP.innerHTML);
-    if (!callout) return;
-    const { kind, title, body } = callout;
-    bq.classList.add('md-callout', `callout-${kind}`);
-    firstP.innerHTML = `<strong class="callout-title">${title}</strong>${body ? `<span class="callout-body">${body}</span>` : ''}`;
+function postprocess(container) {
+  renderCallouts(container);
+  container.querySelectorAll('.md-task-checkbox').forEach(box => {
+    const item = box.closest('li');
+    item?.classList.add('md-task-item');
+    item?.classList.toggle('is-done', box.checked);
+  });
+  container.querySelectorAll('pre').forEach(pre => {
+    pre.insertAdjacentHTML('beforeend', '<button type="button" class="code-copy" data-copy-code>Copy</button>');
   });
 
-  // Add heading anchors & block unsafe hrefs
-  container.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach(h => {
-    h.dataset.headingText = (h.textContent || '').trim();
-  });
+  // Block unsafe hrefs
   container.querySelectorAll('a').forEach(a => {
     const href = (a.getAttribute('href') || '').trim();
     if (/^(javascript|vbscript|data):/i.test(href)) {
@@ -204,9 +231,9 @@ export function renderMarkdownToElement(container, markdown, knownTitlesSet = ne
   const phPrefix = `@@NPH${Math.random().toString(36).slice(2, 8)}_`;
   const { body, bodyStartLine } = splitFrontmatter(markdown);
   const { mdText, placeholders } = preprocessMarkdown(body, bodyStartLine, knownTitlesSet, phPrefix);
-  let html = getMd().render(mdText);
+  let html = getMd().render(mdText, { offset: bodyStartLine });
   const phRe = new RegExp(`${phPrefix}(\\d+)@@`, 'g');
   html = html.replace(phRe, (_, idx) => placeholders[Number(idx)] ?? '');
   container.innerHTML = sanitize(html);
-  postprocessCalloutsAndHeadings(container);
+  postprocess(container);
 }

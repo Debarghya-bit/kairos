@@ -1,6 +1,7 @@
 import { isMotionEnabled } from './prefs.js';
 
-const ANIM_BASE = '/static/anim/';
+// Relative to this file: the desktop app serves static files under a versioned path.
+const ANIM_BASE = new URL('../anim/', import.meta.url).href;
 let manifestPromise = null;
 const sheetCache = new Map();
 const playing = new WeakMap();

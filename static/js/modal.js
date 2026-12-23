@@ -49,7 +49,7 @@ export function openModal(id) {
   previousFocus = document.activeElement;
   document.body.classList.add('has-modal');
   modal.showModal();
-  modal.querySelector('button, input, select, [tabindex]')?.focus();
+  (modal.querySelector('[autofocus]') || modal.querySelector('button, input, select, [tabindex]'))?.focus();
 }
 
 export function closeOpenModal() {

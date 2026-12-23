@@ -273,7 +273,7 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
               <label>
                 <span class="setting-row-inline"><span>Button depth</span><output data-output="depth">${prefs.depth}px</output></span>
                 <div class="depth-steps" role="group" aria-label="Button depth presets">${depthStepButtons(prefs.depth)}</div>
-                <input class="range-slider" type="range" min="0" max="4" step="1" value="${prefs.depth}" data-pref="depth" aria-label="Button depth">
+                <input type="range" min="0" max="4" step="1" value="${prefs.depth}" data-pref="depth" aria-label="Button depth">
               </label>
             </div>`
       }
@@ -304,7 +304,7 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
       <div class="setting-row" data-glass-only ${prefs.glass === 'off' ? 'hidden' : ''}>
         <label>
           <span class="setting-row-inline"><span>Glass intensity</span><output data-output="transparency">${prefs.transparency}%</output></span>
-          <input class="range-slider" type="range" min="0" max="${GLASS_MAX}" step="1" value="${prefs.transparency}" data-pref="transparency" aria-label="Glass intensity">
+          <input type="range" min="0" max="${GLASS_MAX}" step="1" value="${prefs.transparency}" data-pref="transparency" aria-label="Glass intensity">
         </label>
       </div>
       ${isDesktopShell() ? `<div class="setting-row" data-glass-only ${prefs.glass === 'off' ? 'hidden' : ''}>
@@ -336,7 +336,7 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
       <div class="setting-row">
         <label>
           <span class="setting-row-inline"><span>Daily task goal</span><output data-output="dailyGoal">${ws.dailyGoal} tasks</output></span>
-          <input class="range-slider" type="range" min="1" max="15" step="1" value="${ws.dailyGoal}" data-ws-pref="dailyGoal">
+          <input type="range" min="1" max="15" step="1" value="${ws.dailyGoal}" data-ws-pref="dailyGoal">
         </label>
       </div>
       <div class="setting-row">
@@ -403,7 +403,7 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
           </select>
           <small>Female accounts get the cycle tracker. Cycle data is kept if you switch.</small>
         </label>
-        <p class="account-note">For your security, Kairos signs you out when you close it and asks for your password every time you return.</p>
+        <p class="account-note">For your security, Kairos signs you out when you quit it and asks for your password every time you return.</p>
       </article>
       <article class="surface setting-card backup-card" data-resize-tab="settings-password">
         <h3>Change password</h3>
@@ -441,7 +441,35 @@ export function settingsMarkup(prefs, { compact = false, username = '' } = {}) {
           <button type="submit" class="keycap">Restore…</button>
         </form>
         <p class="backup-status" data-backup-status aria-live="polite"></p>
+        <h3>Automatic backups</h3>
+        <p class="setting-copy">Makes one of these files every day you use Kairos and keeps the last 7. Windows keeps the password for you, but write it down too: you need it to restore on another computer.</p>
+        <form class="backup-form" data-auto-backup>
+          <label class="toggle-switch">
+            <input type="checkbox" name="on" disabled>
+            <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+            <span class="toggle-label">Back up every day</span>
+          </label>
+          <input type="password" name="password" minlength="8" maxlength="256" required autocomplete="new-password" placeholder="Password for these backups" aria-label="Password for automatic backups">
+          <input type="password" name="confirm" minlength="8" maxlength="256" required autocomplete="new-password" placeholder="Repeat password" aria-label="Repeat password for automatic backups">
+          <button type="submit" class="keycap">Turn on</button>
+        </form>
+        <p class="backup-status" data-auto-status aria-live="polite"></p>
       </article>
+      ${isDesktopShell() ? `<article class="surface setting-card backup-card" data-resize-tab="settings-desktop" data-desktop-card>
+        <h3>Desktop</h3>
+        <label class="toggle-switch">
+          <input type="checkbox" data-desktop-option="hotkey" disabled>
+          <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+          <span class="toggle-label">Quick add from any program with <kbd data-desktop-hotkey>Ctrl+Alt+K</kbd></span>
+        </label>
+        <label class="toggle-switch">
+          <input type="checkbox" data-desktop-option="tray" disabled>
+          <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+          <span class="toggle-label">Keep running in the tray when I close the window</span>
+        </label>
+        <p class="setting-copy">In the tray Kairos stays signed in, and website blocking, timers and the shortcut keep working. To quit, right-click its icon by the clock.</p>
+        <p class="backup-status" data-desktop-error aria-live="polite"></p>
+      </article>` : ''}
     </div>`;
 }
 

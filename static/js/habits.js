@@ -126,8 +126,10 @@ export function initHabits() {
       habits = await api(withToday(path), options);
       setError('');
       render();
+      return true;
     } catch (err) {
       setError(err.message);
+      return false;
     }
   };
 
@@ -136,8 +138,7 @@ export function initHabits() {
     const input = form.querySelector('input');
     const name = input.value.trim();
     if (!name) return;
-    await load('/api/habits', { method: 'POST', body: JSON.stringify({ name }) });
-    form.reset();
+    if (await load('/api/habits', { method: 'POST', body: JSON.stringify({ name }) })) form.reset();
   });
 
   root.addEventListener('click', async event => {
@@ -162,5 +163,4 @@ export function initHabits() {
   document.addEventListener('routine:view-changed', event => {
     if (event.detail?.view === 'habits') load();
   });
-  load();
 }

@@ -26,6 +26,14 @@ const PROG_KEYS = [
   [' XOR ', 'XOR'], ['NOT(', 'NOT'], ['<<', '<<'], ['>>', '>>'],
 ];
 
+// Keys that type a whole word. The longest comes first, so "asin(" is found before "sin(".
+const WORDS = ['ans', ...[...SCI_PRIMARY, ...SCI_SECONDARY, ...PROG_KEYS].map(([key]) => key)]
+  .filter(key => /[a-z]{2}|[<>]{2}/i.test(key) && !key.startsWith('base:'))
+  .sort((a, b) => b.length - a.length);
+
+/** DEL takes back one key press: all of "sin(", or one digit. */
+export const deleteLast = expression => expression.slice(0, -(WORDS.find(word => expression.endsWith(word))?.length || 1));
+
 const KEYPAD = [
   'AC', 'DEL', '()', '/',
   '7', '8', '9', '*',
@@ -248,7 +256,7 @@ export function initCalculator() {
       return updateView();
     }
     if (value === 'DEL') {
-      expression = expression.slice(0, -1);
+      expression = deleteLast(expression);
       afterAnswer = false;
       return updateView();
     }
@@ -348,9 +356,9 @@ export function initCalculator() {
 
   document.addEventListener('keydown', event => {
     if (!modal?.open || mode === 'bmi' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.target?.closest?.('select, input, textarea, [data-action="close-modal"], [data-resize-folder], [data-resize-reset]')) {
-      return;
-    }
+    if (event.target?.closest?.('select, input, textarea')) return;
+    // Enter presses these buttons. Digits still go to the display: the window opens with Resize focused.
+    if (event.key === 'Enter' && event.target?.closest?.('[data-action="close-modal"], [data-resize-folder], [data-resize-reset]')) return;
     if (event.key === 'Enter') {
       event.preventDefault();
       handleInput('=');

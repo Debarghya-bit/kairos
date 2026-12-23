@@ -7,7 +7,14 @@ from pathlib import PurePosixPath
 
 from ..extensions import db
 from ..models import Note
-from .links import MAX_NOTE_BYTES, build_title_lookup, refresh_incoming_targets, sync_note_metadata, unique_title
+from .links import (
+    MAX_NOTE_BYTES,
+    TITLE_MARKS,
+    build_title_lookup,
+    refresh_incoming_targets,
+    sync_note_metadata,
+    unique_title,
+)
 from .models import Folder
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -15,6 +22,11 @@ MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
 MAX_ZIP_ENTRIES = 2000
 ALLOWED_NOTE_EXTS = {".md", ".markdown"}
 ALLOWED_UPLOAD_EXTS = ALLOWED_NOTE_EXTS | {".zip"}
+
+
+def _title_from(stem):
+    """File name -> title, without the marks a link could not reach."""
+    return " ".join(TITLE_MARKS.sub("", stem).split())
 
 
 def _safe_segment(name, fallback="untitled"):
@@ -133,7 +145,7 @@ def import_notes_upload(user_id, files):
                 raise ValueError(f"Note '{filename}' exceeds 1 MB limit.")
             text_content = raw.decode("utf-8", errors="replace")
             stem = os.path.splitext(filename)[0]
-            title = unique_title(user_id, stem)
+            title = unique_title(user_id, _title_from(stem))
             note = Note(title=title, content=text_content, user_id=user_id, migrated_md=True)
             db.session.add(note)
             db.session.flush()
@@ -173,7 +185,7 @@ def import_notes_upload(user_id, files):
                     raise ValueError(f"Entry '{info.filename}' exceeds 1 MB limit.")
                 folder_id = _get_or_create_folder_chain(user_id, parts[:-1], folder_cache)
                 stem = PurePosixPath(parts[-1]).stem
-                title = unique_title(user_id, stem)
+                title = unique_title(user_id, _title_from(stem))
                 note = Note(
                     title=title,
                     content=data.decode("utf-8", errors="replace"),

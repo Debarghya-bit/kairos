@@ -1,7 +1,7 @@
 /* Sidebar tools read as navigation, not as buttons. */
 .sidebar .tool-launch:not(.primary) {
   min-height: 34px;
-  padding: 6px 9px;
+  padding: 6px calc((var(--sidebar-tile) - 20px) / 2 - 1px);
   color: var(--muted);
   border-color: transparent;
   background: transparent;
@@ -20,6 +20,7 @@
   font-size: 0.8rem;
   line-height: 1.35;
 }
+.quick-preview.is-error { color: var(--danger); }
 
 .task-list-hint {
   margin: var(--space-2) 2px 0;
@@ -377,4 +378,113 @@
   padding: 0;
   box-shadow: none;
   accent-color: var(--accent);
+}
+
+.backup-form .toggle-switch {
+  flex: 1 0 100%;
+}
+
+/* --- Overdue tasks ------------------------------------------------- */
+.overview-sublabel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.overdue-list {
+  display: grid;
+  gap: 2px;
+  max-height: min(320px, 45vh);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.overdue-list label,
+.overdue-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.overdue-list label:hover {
+  background: var(--well);
+}
+
+.overdue-list span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.overdue-list small,
+.overdue-check {
+  color: var(--muted);
+}
+
+.overdue-list input,
+.overdue-check input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.overdue-pick {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.overdue-pick input {
+  min-width: 0;
+  border: 1px solid var(--field-line);
+  border-radius: 8px;
+  padding: 7px 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+/* --- Quick-add box (the desktop app's global hotkey) ---------------- */
+.quick-add-page {
+  min-height: 100vh;
+  display: grid;
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+
+/* This window has no Windows glass behind it, so the page brings its own backdrop. */
+html:not([data-glass="off"]) body.quick-add-page {
+  background: var(--ground);
+}
+
+.quick-add-box {
+  display: grid;
+  gap: 6px;
+  padding: 14px 18px;
+}
+
+.quick-add-box p {
+  margin: 0;
+}
+
+.quick-add-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.quick-add-row input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--field-line);
+  border-radius: 10px;
+  padding: 11px 13px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
 }

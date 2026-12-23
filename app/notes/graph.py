@@ -13,11 +13,12 @@ def build_graph(user_id, center_id=None, depth=1):
             SELECT
                 n.id AS note_id,
                 n.title AS title,
+                n.folder_id AS folder_id,
                 GROUP_CONCAT(DISTINCT nt.name) AS tags_csv
             FROM note n
             LEFT JOIN note_tag nt ON nt.note_id = n.id AND nt.user_id = n.user_id
-            WHERE n.user_id = :uid
-            GROUP BY n.id, n.title
+            WHERE n.user_id = :uid AND n.deleted_at IS NULL
+            GROUP BY n.id
             """
         ),
         {"uid": user_id},
@@ -43,6 +44,7 @@ def build_graph(user_id, center_id=None, depth=1):
         nodes_map[row.note_id] = {
             "id": row.note_id,
             "title": row.title,
+            "folder_id": row.folder_id,
             "tags": tags,
             "degree": 0,
             "ghost": False,

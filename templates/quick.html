@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block title %}Kairos quick add{% endblock %}
+{% block meta %}{% if current_user.is_authenticated %}<meta name="account-scope" content="{{ account_scope(current_user) }}">{% endif %}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ url_for('static', filename='css/features.css') }}">{% endblock %}
+{% block body_class %}quick-add-page{% endblock %}
+{% block body %}
+{% if current_user.is_authenticated %}
+<form class="quick-add-box" id="quick-form">
+  <label class="eyebrow" for="quick-input">Add a task</label>
+  <div class="quick-add-row">
+    <input id="quick-input" maxlength="300" placeholder="Pay rent fri 5pm !high every month" autocomplete="off" required autofocus>
+    <button type="submit" class="keycap primary">Add</button>
+  </div>
+  <p class="quick-preview" id="quick-preview" aria-live="polite"></p>
+</form>
+{% else %}
+<div class="quick-add-box">
+  <p>Sign in to Kairos first, then press the shortcut again.</p>
+  <button type="button" class="keycap primary" id="quick-open" autofocus>Open Kairos</button>
+</div>
+{% endif %}
+<script type="module" src="{{ url_for('static', filename='js/quick-window.js') }}"></script>
+{% endblock %}

@@ -1,3 +1,5 @@
+import ctypes
+import hashlib
 import os
 import secrets
 import sys
@@ -67,6 +69,26 @@ def _resolve_desktop_secret_key(instance_path: str) -> str:
     return new_secret
 
 
+def _backup_dir(instance_path: str) -> Path:
+    """Where automatic backups go: Documents, so they outlive the app's own folder, or beside a custom or portable database."""
+    data_dir = Path(instance_path).parent
+    local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    if os.name != "nt" or _env("DATA_DIR") or data_dir not in (local / "Kairos", local / "Routine"):
+        return Path(instance_path) / "backups"
+    documents = ctypes.create_unicode_buffer(260)
+    ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, documents)  # CSIDL_PERSONAL; follows a move to OneDrive
+    return Path(documents.value or Path.home() / "Documents") / "Kairos Backups"
+
+
+def _static_version(folder: Path) -> str:
+    """Changes whenever a static file does (path, size or modification time)."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in folder.rglob("*") if p.is_file()):
+        info = path.stat()
+        digest.update(f"{path.relative_to(folder).as_posix()}|{info.st_size}|{info.st_mtime_ns}\n".encode())
+    return digest.hexdigest()[:12]
+
+
 def create_app(test_config=None):
     is_frozen = getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS")
     if is_frozen:
@@ -85,8 +107,16 @@ def create_app(test_config=None):
     is_desktop = is_frozen or _env("DESKTOP") == "1"
     if is_desktop or _env("DATA_DIR"):
         flask_kwargs["instance_path"] = str(default_data_dir() / "instance")
+    if is_desktop:
+        # The window may keep static files without asking again: a changed file changes the
+        # version in every address. The scripts and styles refer to each other by relative
+        # path, so they inherit it. The development server keeps checking on every load.
+        static_dir = (Path(__file__).parent / static_folder).resolve()
+        flask_kwargs["static_url_path"] = f"/static/{_static_version(static_dir)}"
 
     app = Flask(__name__, **flask_kwargs)
+    if is_desktop:
+        app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 365 * 24 * 3600
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
 
     is_production = os.environ.get("FLASK_ENV") == "production"
@@ -118,6 +148,7 @@ def create_app(test_config=None):
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         WTF_CSRF_TIME_LIMIT=None,
         RATELIMIT_STORAGE_URI=os.environ.get("RATELIMIT_STORAGE_URI", "memory://"),
+        BACKUP_DIR=_backup_dir(app.instance_path),
     )
     if test_config:
         app.config.update(test_config)
@@ -161,6 +192,7 @@ def create_app(test_config=None):
     from .auth import bp as auth_bp
     from .backup import bp as backup_bp
     from .blocker import bp as blocker_bp, restore_file
+    from .calendar_file import bp as calendar_file_bp
     from .cycle import bp as cycle_bp
     from .habits import bp as habits_bp
     from .notes import bp as notes_bp, migrate_notes_schema
@@ -175,6 +207,7 @@ def create_app(test_config=None):
     app.register_blueprint(habits_bp)
     app.register_blueprint(backup_bp)
     app.register_blueprint(blocker_bp)
+    app.register_blueprint(calendar_file_bp)
 
     # A block that outlived the last run (power cut, or its helper was killed too).
     try:
@@ -234,6 +267,8 @@ def _migrate_task_columns():
         ("cycle_len", 'ALTER TABLE "user" ADD COLUMN cycle_len INTEGER'),
         ("period_len", 'ALTER TABLE "user" ADD COLUMN period_len INTEGER'),
         ("blocked_sites", 'ALTER TABLE "user" ADD COLUMN blocked_sites TEXT NOT NULL DEFAULT \'\''),
+        ("auto_backup_key", 'ALTER TABLE "user" ADD COLUMN auto_backup_key BLOB'),
+        ("auto_backup_on", 'ALTER TABLE "user" ADD COLUMN auto_backup_on BOOLEAN NOT NULL DEFAULT 0'),
     ]:
         if user_columns and col_name not in user_columns:
             db.session.execute(text(ddl))

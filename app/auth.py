@@ -6,6 +6,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from windows import site_blocker
 
+from .backup import auto_backup
 from .extensions import db, json_body, limiter, login_manager
 from .models import Note, User
 from .security import (
@@ -26,8 +27,14 @@ from .security import (
 
 bp = Blueprint("auth", __name__)
 # Hash checked when the username does not exist, so a failed login takes the same
-# time either way and does not reveal which usernames are registered.
-_DUMMY_PASSWORD_HASH = generate_password_hash("routine-dummy-password", method="scrypt")
+# time either way and does not reveal which usernames are registered. Stored rather
+# than computed because one hash costs ~0.1 s of every launch; it must use the same
+# scrypt settings as real passwords (tests/test_auth_security.py checks that).
+_DUMMY_PASSWORD_HASH = (
+    "scrypt:32768:8:1$7DKBp59bKVX3w7dO$"
+    "935ac711e711f97392190c6e70193136be20d004738b6657c3a27f3765f985b9"
+    "30ed56c9543d00aa0d1ecd98a0fca0750b5a6939c19cfbf825c4fca4fe80637e"
+)
 _GENERIC_LOGIN_ERROR = "We could not sign you in with those details."
 
 
@@ -178,6 +185,12 @@ def login():
     return response
 
 
+@bp.route("/quick-add")
+def quick_add_box():
+    """The small box behind the desktop app's global hotkey."""
+    return render_template("quick.html")
+
+
 @bp.route("/login/forget", methods=["POST"])
 @limiter.limit("30 per minute")
 def forget():
@@ -275,7 +288,8 @@ def logout():
 @bp.route("/api/auth/heartbeat", methods=["POST"])
 @login_required
 def heartbeat():
-    """Keeps the server-side session alive while a page is open."""
+    """Keeps the server-side session alive while a page is open, and makes the daily backup when it is due."""
+    auto_backup(current_user._get_current_object())
     return ("", 204)
 
 

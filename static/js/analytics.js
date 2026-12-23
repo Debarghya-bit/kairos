@@ -164,10 +164,15 @@ function bindControls() {
     if (toggleDrill) {
       const id = toggleDrill.dataset.drillToggle;
       const done = toggleDrill.dataset.done === 'true';
-      await api(`/api/tasks/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ completed: !done }),
-      });
+      try {
+        await api(`/api/tasks/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ completed: !done }),
+        });
+      } catch (err) {
+        setText(document.querySelector('#drilldown-meta'), err.message || 'Could not update the task.');
+        return;
+      }
       await loadDrilldown(state.drillDate);
       await showAnalytics(false);
       document.dispatchEvent(new CustomEvent('routine:drilldown-changed'));

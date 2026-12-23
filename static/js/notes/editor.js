@@ -1,6 +1,10 @@
 import { ApiConflictError, getNote, resolveNoteByTitle, updateNote } from './api.js';
-import { applyMarkdownAction, renderPropertiesPanel, resolveEmbedsInContainer } from './editor_helpers.js';
-import { extractHeadings, renderMarkdownToElement } from './markdown.js';
+import { renderPropertiesPanel, resolveEmbedsInContainer } from './editor_helpers.js';
+import { findHeading, renderMarkdownToElement } from './markdown.js';
+import {
+  applyEdit, continueBlock, formatEdit, indentLines, keepLinkable, pairKey, scrollToPosition, TASK_RE, toggleTask,
+} from './text_edit.js';
+import { isMotionEnabled } from '../prefs.js';
 import { escapeHtml } from '../text.js';
 
 export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, onCreateAndOpen, onFilterTag, onTitleDraft }) {
@@ -56,6 +60,14 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
       btn.setAttribute('aria-pressed', String(active));
     });
     renderPreview();
+  };
+
+  /** Reading and back to the way you were editing. */
+  let editingMode = mode === 'reading' ? 'split' : mode;
+  const toggleReading = () => {
+    if (mode !== 'reading') editingMode = mode;
+    setMode(mode === 'reading' ? editingMode : 'reading');
+    if (mode !== 'reading') textarea.focus();
   };
 
   const performSave = async (snap, { keepalive = false } = {}) => {
@@ -148,10 +160,13 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
     }, 450);
   };
 
+  // Edits go through the textarea like typing does, so its `input` listeners schedule the save.
   const wrapSelection = action => {
-    if (!activeNote) return;
-    applyMarkdownAction(textarea, action);
-    scheduleSave();
+    if (activeNote) applyEdit(textarea, formatEdit(textarea.value, textarea.selectionStart, textarea.selectionEnd, action));
+  };
+
+  const insertText = text => {
+    if (activeNote) applyEdit(textarea, { from: textarea.selectionStart, to: textarea.selectionEnd, text });
   };
 
   const loadNote = async id => {
@@ -215,30 +230,26 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
     setStatus(msg);
   };
 
+  /** Go to a heading by its line, or by its text when the link only knows the name. */
   const jumpToHeading = (headingText, lineIdx = null) => {
-    let targetLine = lineIdx;
-    if (targetLine == null && headingText) {
-      const matchH = extractHeadings(textarea.value).find(
-        h => h.text.toLowerCase() === headingText.toLowerCase()
-      );
-      targetLine = matchH ? matchH.line : 0;
-    }
+    const line = lineIdx ?? findHeading(textarea.value, headingText)?.line;
+    if (line == null) return;
     if (mode !== 'reading') {
-      const lines = textarea.value.split(/\r?\n/);
-      let offset = 0;
-      for (let i = 0; i < Math.min(targetLine || 0, lines.length); i++) offset += lines[i].length + 1;
-      textarea.focus();
+      const offset = textarea.value.split('\n').slice(0, line).reduce((sum, l) => sum + l.length + 1, 0);
+      textarea.focus({ preventScroll: true });
       textarea.setSelectionRange(offset, offset);
+      scrollToPosition(textarea, offset);
     }
     if (mode !== 'source') {
-      const match = [...previewEl.querySelectorAll('h1,h2,h3,h4,h5,h6')].find(
-        h => (h.dataset.headingText || '').toLowerCase() === headingText.toLowerCase()
-      );
-      match?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const match = [...previewEl.querySelectorAll(`[data-line="${line}"]`)].find(h => !h.closest('.note-embed'));
+      match?.scrollIntoView({ behavior: isMotionEnabled() ? 'smooth' : 'auto', block: 'start' });
     }
   };
 
-  titleEl.addEventListener('input', scheduleSave);
+  titleEl.addEventListener('input', () => {
+    keepLinkable(titleEl);
+    scheduleSave();
+  });
   textarea.addEventListener('input', scheduleSave);
   // "@today " / "@tomorrow " become a fixed date so a note task never moves by itself.
   textarea.addEventListener('input', e => {
@@ -251,43 +262,59 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
     if (m[1].toLowerCase() !== 'today') d.setDate(d.getDate() + 1);
     const iso = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     const start = caret - m[0].length;
-    textarea.setRangeText(`@${iso} `, start, caret, 'end');
-    scheduleSave();
+    applyEdit(textarea, { from: start, to: caret, text: `@${iso} ` });
   });
+  // The suggestion list listens first and takes Enter, Tab and the arrows while it is open.
   textarea.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
-      const k = e.key.toLowerCase();
-      if (k === 'b') { e.preventDefault(); wrapSelection('bold'); }
-      else if (k === 'i') { e.preventDefault(); wrapSelection('italic'); }
-      else if (k === 'l') { e.preventDefault(); wrapSelection('link'); }
-    }
+    if (e.defaultPrevented || e.isComposing || e.altKey) return;
+    const { value, selectionStart: start, selectionEnd: end } = textarea;
+    let edit = null;
+    if (e.ctrlKey || e.metaKey) {
+      const action = { b: 'bold', i: 'italic', l: 'link' }[e.key.toLowerCase()];
+      if (action && !e.shiftKey) edit = formatEdit(value, start, end, action);
+      else if (e.key === 'Enter') edit = toggleTask(value, start);
+    } else if (e.key === 'Enter' && !e.shiftKey && start === end) edit = continueBlock(value, start);
+    else if (e.key === 'Tab') edit = indentLines(value, start, end, e.shiftKey);
+    else edit = pairKey(value, start, end, e.key);
+    if (!edit) return;
+    e.preventDefault();
+    applyEdit(textarea, edit);
   });
+
+  /** Follow [[target#heading]]; a note that does not exist yet is created. */
+  const openLink = async (target, heading) => {
+    if (target) {
+      const res = await resolveNoteByTitle(target).catch(err => ({ error: err.message }));
+      if (res.error) return setStatus(res.error, true);
+      if (!res.note) return onCreateAndOpen(target);
+      await onOpenNote(res.note.id);
+    }
+    if (heading) jumpToHeading(heading);
+  };
 
   previewEl.addEventListener('click', async e => {
     const cb = e.target.closest('.md-task-checkbox');
     if (cb && activeNote) {
+      const lines = textarea.value.split('\n');
       const lineNo = Number(cb.dataset.taskLine);
-      const lines = textarea.value.split(/\r?\n/);
-      if (lines[lineNo] !== undefined) {
-        lines[lineNo] = lines[lineNo].replace(/^([ \t]*[-*]\s+\[)[ xX](\])/, (_, a, b) => `${a}${cb.checked ? 'x' : ' '}${b}`);
-        textarea.value = lines.join('\n');
-        scheduleSave();
+      const m = lines[lineNo]?.match(TASK_RE);
+      if (m) {
+        const at = lines.slice(0, lineNo).reduce((sum, l) => sum + l.length + 1, 0) + m[1].length;
+        applyEdit(textarea, { from: at, to: at + 1, text: cb.checked ? 'x' : ' ' });
       }
+      return;
+    }
+    const copy = e.target.closest('[data-copy-code]');
+    if (copy) {
+      await navigator.clipboard.writeText(copy.parentElement.querySelector('code')?.textContent || '')
+        .then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Copy failed'; });
+      setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
       return;
     }
     const wl = e.target.closest('a.wikilink');
     if (wl) {
       e.preventDefault();
-      const target = wl.dataset.wikilinkTarget;
-      const heading = wl.dataset.wikilinkHeading;
-      if (!target) return;
-      const res = await resolveNoteByTitle(target);
-      if (res.found && res.note) {
-        await onOpenNote(res.note.id);
-        if (heading) jumpToHeading(heading, null);
-      } else {
-        await onCreateAndOpen(target);
-      }
+      await openLink(wl.dataset.wikilinkTarget, wl.dataset.wikilinkHeading);
       return;
     }
     const tagBtn = e.target.closest('.inline-tag');
@@ -311,12 +338,17 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
 
   setMode(mode);
   return {
-    loadNote, reloadIfChanged, clear, flush, setMode, getMode: () => mode, wrapSelection, jumpToHeading,
+    loadNote, reloadIfChanged, clear, flush, setMode, toggleReading, getMode: () => mode, wrapSelection, insertText, jumpToHeading, openLink, setStatus,
     getActiveNote: () => activeNote, refreshPreview: renderPreview,
     renderTabs: (tabs, activeId) => {
       tabsEl.innerHTML = tabs
         .map(t => `<div class="note-tab ${t.id === activeId ? 'is-active' : ''}" data-tab-id="${t.id}"><button type="button" class="note-tab-open" data-tab-open="${t.id}">${escapeHtml(t.title)}</button><button type="button" class="note-tab-close" data-tab-close="${t.id}" aria-label="Close ${escapeHtml(t.title)}">×</button></div>`)
         .join('');
+      const active = tabsEl.querySelector('.is-active');
+      if (!active) return;
+      // Scroll the strip only; scrollIntoView would move the page too.
+      const over = active.offsetLeft + active.offsetWidth - tabsEl.clientWidth;
+      tabsEl.scrollLeft = Math.max(over + 8, Math.min(tabsEl.scrollLeft, active.offsetLeft - 8));
     },
   };
 }

@@ -34,4 +34,7 @@ Before parsing wikilinks, embeds, tags, or unlinked mentions:
 
 ## 6. Extended Markdown Rendering (Client)
 - Rendered via `markdown-it` with `html: false`, `linkify: true`, then sanitized with `DOMPurify`.
-- Extensions: `==highlight==`, callouts (`> [!note|tip|warning|danger|info] Title`), interactive `- [ ]` / `- [x]` task checkboxes, GFM tables, fenced code blocks, and footnotes (`[^id]`).
+- Callouts: `> [!type] Title`. Types: note, abstract, info, todo, tip, success, question, warning, failure, danger, bug, example, quote (plus Obsidian's aliases, e.g. `hint`, `check`). Unknown types render as `note`. `[!type]-` starts folded, `[!type]+` starts open and can be folded.
+- `![[Note#Heading]]` embeds that section only, up to the next heading of the same or a higher level. `[[#Heading]]` links inside the same note.
+- `%%comment%%` is removed from the reading view. Checkboxes inside an embed are read-only.
+- Other extensions: `==highlight==` (inline formatting works inside it), interactive `- [ ]` / `- [x]` task checkboxes, GFM tables, fenced code blocks, and footnotes (`[^id]`).

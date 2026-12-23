@@ -161,6 +161,13 @@ class DesktopApi:
 
     def __init__(self, controller: BackdropController):
         self._controller = controller
+        self._companion = None  # windows.tray.Companion, set once the window exists
+
+    def desktop_options(self) -> dict:
+        return self._companion.options()
+
+    def set_desktop_option(self, name="", on=False) -> dict:
+        return self._companion.set_option(str(name), bool(on))
 
     def set_backdrop(self, mode="none", dark=False) -> bool:
         return bool(self._controller.apply(str(mode), bool(dark)))

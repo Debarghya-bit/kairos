@@ -167,6 +167,16 @@ def test_unknown_usernames_lock_identically(clock):
     assert [r.status_code for r in responses] == [401, 401, 429]
 
 
+def test_dummy_hash_costs_the_same_as_a_real_password():
+    from werkzeug.security import generate_password_hash
+
+    from app.auth import _DUMMY_PASSWORD_HASH
+
+    method, _salt, digest = _DUMMY_PASSWORD_HASH.split("$")
+    real_method, _salt, real_digest = generate_password_hash("x", method="scrypt").split("$")
+    assert (method, len(digest)) == (real_method, len(real_digest))
+
+
 def test_success_resets_counter(clock):
     app = make_app()
     client = app.test_client()
@@ -488,3 +498,28 @@ def test_change_password_shares_the_login_lockout(clock):
     assert login(app.test_client()).status_code == 429
     clock.advance(seconds=31)
     assert change(client).status_code == 200
+
+
+def test_desktop_static_files_are_versioned_and_cached(tmp_path, monkeypatch):
+    monkeypatch.setenv("KAIROS_DESKTOP", "1")
+    monkeypatch.setenv("KAIROS_DATA_DIR", str(tmp_path))
+    client = make_app().test_client()
+    page = client.get("/login").get_data(as_text=True)
+    assets = re.findall(r'(?:href|src)="(/static/[^"]+)"', page)
+    assert assets and all(re.match(r"/static/[0-9a-f]{12}/", a) for a in assets)
+    for asset in assets:
+        response = client.get(asset)
+        assert response.status_code == 200, asset
+        assert "max-age=31536000" in response.headers["Cache-Control"]
+    # Pages and data must still never be cached.
+    assert "no-store" in client.get("/login").headers["Cache-Control"]
+
+
+def test_static_version_follows_file_changes(tmp_path):
+    from app import _static_version
+
+    (tmp_path / "a.js").write_text("one")
+    before = _static_version(tmp_path)
+    assert before == _static_version(tmp_path)
+    (tmp_path / "a.js").write_text("three")
+    assert _static_version(tmp_path) != before

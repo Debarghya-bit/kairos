@@ -17,6 +17,7 @@
   --glass-saturate: 100%;
   --depth: 0px;
   --field-line: color-mix(in srgb, var(--muted) 45%, var(--line));
+  --solid: var(--surface); /* stays opaque when glass.css makes --surface see-through */
 
   /* Default theme: Clay (warm light neutral) */
   --ink: #1f1b16;

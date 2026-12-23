@@ -1,4 +1,5 @@
 import { accountKey } from './account-storage.js';
+import { api } from './api.js';
 import { setText } from './frame.js';
 import { openModal } from './modal.js';
 import { notify } from './notifications.js';
@@ -39,6 +40,13 @@ export function formatTime(ms, centis = false) {
   return `${hPrefix}${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}${
     centis ? `.${String(cs).padStart(2, '0')}` : ''
   }`;
+}
+
+/** Fill a .time-bar; `done` runs from 0 to 1. */
+export function setTimeBar(bar, done) {
+  const percent = Math.max(0, Math.min(1, done || 0)) * 100;
+  bar.firstElementChild.style.transform = `translateX(${(percent - 100).toFixed(2)}%)`;
+  bar.setAttribute('aria-valuenow', String(Math.round(percent)));
 }
 
 // Countdowns show whole seconds (rounded down), so the display next changes when the
@@ -110,15 +118,18 @@ export function initClock() {
   const timerToggle = $('#timer-toggle');
   const timerReset = $('#timer-reset');
 
+  const timerBar = $('#timer-bar');
+
   const renderTimer = ms => {
     setText(timerDisplay, formatTime(ms, false));
+    setTimeBar(timerBar, 1 - ms / state.timerTotal);
   };
 
   const setTimerFromInputs = () => {
     const h = Math.max(0, Number(timerHours.value) || 0);
     const m = Math.max(0, Number(timerMinutes.value) || 0);
     const s = Math.max(0, Number(timerSeconds.value) || 0);
-    state.remaining = (h * 3600 + m * 60 + s) * 1000;
+    state.remaining = state.timerTotal = (h * 3600 + m * 60 + s) * 1000;
     renderTimer(state.remaining);
   };
   setTimerFromInputs();
@@ -165,7 +176,6 @@ export function initClock() {
     }
     if (state.remaining <= 0) setTimerFromInputs();
     if (state.remaining <= 0) return;
-    if (timerToggle.textContent === 'Start') state.timerTotal = state.remaining;
     if (window.Notification?.permission === 'default') {
       Notification.requestPermission().catch(() => {});
     }
@@ -266,7 +276,7 @@ export function initClock() {
   // --- Pomodoro Timer ---
   const pomoDisplay = $('#pomo-display');
   const pomoStatus = $('#pomo-status');
-  const pomoRing = $('#pomo-ring-progress');
+  const pomoBar = $('#pomo-bar');
   const pomoToggle = $('#pomo-toggle');
   const pomoSkip = $('#pomo-skip');
   const pomoReset = $('#pomo-reset');
@@ -276,7 +286,6 @@ export function initClock() {
   const pomoShortIn = $('#pomo-short-mins');
   const pomoLongIn = $('#pomo-long-mins');
   const pomoPane = modal.querySelector('[data-clock-pane="pomodoro"]');
-  const RING_CIRCUMFERENCE = 2 * Math.PI * 78;
 
   const todayKey = () => {
     const d = new Date();
@@ -305,6 +314,7 @@ export function initClock() {
     cycle: 1,
     totalMs: 25 * 60000,
     remainingMs: 25 * 60000,
+    savedMs: 25 * 60000, // what remained when focus time was last saved
     endAt: 0,
     timeout: 0,
   };
@@ -327,15 +337,26 @@ export function initClock() {
   if (pomoShortIn) pomoShortIn.value = String(pomo.short);
   if (pomoLongIn) pomoLongIn.value = String(pomo.long);
   if (pomoAutoEl) pomoAutoEl.checked = pomo.auto;
-  if (pomoRing) {
-    pomoRing.style.strokeDasharray = String(RING_CIRCUMFERENCE);
-  }
 
   const phaseLabel = phase => (phase === 'focus' ? 'Focus' : phase === 'short' ? 'Short break' : 'Long break');
 
   const phaseDurationMs = phase => {
     const mins = phase === 'focus' ? pomo.focus : phase === 'short' ? pomo.short : pomo.long;
     return mins * 60000;
+  };
+
+  const refillPomo = () => {
+    pomo.totalMs = pomo.remainingMs = pomo.savedMs = phaseDurationMs(pomo.phase);
+  };
+
+  // Focus time goes to the weekly review a minute at a time, so closing the app loses less than a minute.
+  const saveFocus = () => {
+    if (pomo.phase !== 'focus') return;
+    const minutes = Math.floor((pomo.savedMs - pomo.remainingMs + 500) / 60000);
+    if (minutes < 1) return;
+    pomo.savedMs -= minutes * 60000;
+    api('/api/stats/focus', { method: 'POST', body: JSON.stringify({ date: todayKey(), minutes }) })
+      .catch(() => {}); // only this minute is lost
   };
 
   let lastDispatchedSec = -1;
@@ -358,7 +379,6 @@ export function initClock() {
   };
 
   let renderedPhase = '';
-  let ringOffset = '';
   const renderPomo = (forceEmit = false) => {
     if (!pomoDisplay) return;
     if (pomo.sessionsDate !== todayKey()) {
@@ -369,18 +389,7 @@ export function initClock() {
     setText(pomoDisplay, formatTime(pomo.remainingMs, false));
     setText(pomoStatus, `${phaseLabel(pomo.phase)} · Cycle ${pomo.cycle}/4`);
     setText(pomoSessionsEl, `Completed today: ${pomo.sessions}`);
-    if (pomoRing) {
-      // Sub-pixel steps are invisible; skip style writes that would not move the ring.
-      const ratio = pomo.totalMs > 0 ? Math.max(0, Math.min(1, pomo.remainingMs / pomo.totalMs)) : 0;
-      const offset = (RING_CIRCUMFERENCE * (1 - ratio)).toFixed(1);
-      if (offset !== ringOffset) {
-        ringOffset = offset;
-        pomoRing.style.strokeDashoffset = offset;
-      }
-    }
-    // While counting down the ring moves once a second; .is-running eases each step
-    // over that second so it still turns smoothly.
-    pomoPane?.classList.toggle('is-running', Boolean(pomo.endAt));
+    setTimeBar(pomoBar, 1 - pomo.remainingMs / pomo.totalMs);
     if (renderedPhase !== pomo.phase) {
       renderedPhase = pomo.phase;
       pomoPane?.setAttribute('data-phase', pomo.phase);
@@ -403,8 +412,7 @@ export function initClock() {
       if (pomoToggle) pomoToggle.textContent = 'Start';
     }
     pomo.phase = phase;
-    pomo.totalMs = phaseDurationMs(phase);
-    pomo.remainingMs = pomo.totalMs;
+    refillPomo();
     renderPomo();
   };
 
@@ -427,6 +435,7 @@ export function initClock() {
     pomo.timeout = 0;
     if (!pomo.endAt) return;
     pomo.remainingMs = Math.max(0, pomo.endAt - performance.now());
+    saveFocus();
     if (pomo.remainingMs > 0) {
       pomo.timeout = setTimeout(pomoTick, untilNextSecond(pomo.remainingMs));
       renderPomo();
@@ -464,10 +473,7 @@ export function initClock() {
       renderPomo(true);
       return;
     }
-    if (pomo.remainingMs <= 0) {
-      pomo.totalMs = phaseDurationMs(pomo.phase);
-      pomo.remainingMs = pomo.totalMs;
-    }
+    if (pomo.remainingMs <= 0) refillPomo();
     if (window.Notification?.permission === 'default') {
       Notification.requestPermission().catch(() => {});
     }
@@ -495,8 +501,7 @@ export function initClock() {
     pomo.long = Math.max(1, Math.min(90, Number(pomoLongIn?.value) || 15));
     savePomoPrefs();
     if (!pomo.timeout) {
-      pomo.totalMs = phaseDurationMs(pomo.phase);
-      pomo.remainingMs = pomo.totalMs;
+      refillPomo();
       renderPomo();
     }
   });
@@ -514,8 +519,7 @@ export function initClock() {
     if (pomoLongIn) pomoLongIn.value = String(pomo.long);
     if (pomoAutoEl) pomoAutoEl.checked = pomo.auto;
     if (!pomo.timeout) {
-      pomo.totalMs = phaseDurationMs(pomo.phase);
-      pomo.remainingMs = pomo.totalMs;
+      refillPomo();
       renderPomo(true);
     }
   });

@@ -321,7 +321,10 @@ export function initNotifications() {
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !panel.hidden) closePanel();
   });
-  window.addEventListener('resize', positionPanel);
+  window.addEventListener('resize', () => {
+    positionPanel();
+    positionToastHost();
+  });
   // Another tab of the same account added or cleared notifications.
   window.addEventListener('storage', event => {
     if (event.key === storeKey()) {

@@ -215,6 +215,30 @@ def test_per_user_isolation_across_all_notes_endpoints():
     assert c_b.get(f"/api/graph?center={na['id']}").status_code == 404
 
 
+def test_titles_stay_linkable():
+    app = make_app()
+    client = app.test_client()
+    signup(client)
+
+    for title in ("C# tips", "a|b", "[draft]"):
+        res = client.post("/api/notes", json={"title": title, "content": ""})
+        assert res.status_code == 400 and "title" in res.get_json()["error"]
+    note = client.post("/api/notes", json={"title": "Tips", "content": "one"}).get_json()
+    assert client.patch(f"/api/notes/{note['id']}", json={"title": "C# tips"}).status_code == 400
+
+    # A note named before this rule can still be edited, and renamed to something linkable.
+    with app.app_context():
+        db.session.get(Note, note["id"]).title = "C# tips"
+        db.session.commit()
+    saved = client.patch(f"/api/notes/{note['id']}", json={"title": "C# tips", "content": "two"})
+    assert saved.status_code == 200 and saved.get_json()["content"] == "two"
+    assert client.patch(f"/api/notes/{note['id']}", json={"title": "C tips"}).get_json()["title"] == "C tips"
+
+    # Imported files are renamed instead of refused.
+    client.post("/api/notes/import", data={"file": (io.BytesIO(b"text"), "[draft] C# and F#.md")})
+    assert "draft C and F" in [n["title"] for n in client.get("/api/notes").get_json()]
+
+
 def test_graph_counts_ghosts_and_local_depth():
     app = make_app()
     client = app.test_client()
@@ -227,6 +251,7 @@ def test_graph_counts_ghosts_and_local_depth():
     g = client.get("/api/graph").get_json()
     titles = {n["title"]: n for n in g["nodes"]}
     assert "Unresolved" in titles and titles["Unresolved"]["ghost"] is True
+    assert titles["A"]["folder_id"] is None  # the graph filter "path:" needs it
     assert len(g["edges"]) == 3
 
     local1 = client.get(f"/api/graph?center={a['id']}&depth=1").get_json()

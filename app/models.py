@@ -16,6 +16,9 @@ class User(UserMixin, db.Model):
     period_len = db.Column(db.Integer, nullable=True)
     # Website blocker list, one domain per line.
     blocked_sites = db.Column(db.Text, default="", server_default="", nullable=False)
+    # Automatic backups: the backup password locked to this Windows account, and the on/off switch.
+    auto_backup_key = db.Column(db.LargeBinary, nullable=True)
+    auto_backup_on = db.Column(db.Boolean, default=False, server_default="0", nullable=False)
 
 
 class Note(db.Model):
@@ -30,6 +33,8 @@ class Note(db.Model):
     aliases = db.Column(db.Text, default="[]", nullable=False)
     legacy_html = db.Column(db.Text, nullable=True)
     migrated_md = db.Column(db.Boolean, default=True, nullable=False)
+    # Set while the note is in the trash. Queries skip such notes; see _hide_trash in notes/models.py.
+    deleted_at = db.Column(db.DateTime(timezone=True), nullable=True)
 
 
 class Task(db.Model):
@@ -88,6 +93,17 @@ class HabitLog(db.Model):
     day = db.Column(db.Date, nullable=False)
 
     __table_args__ = (db.UniqueConstraint("habit_id", "day", name="uq_habit_log_day"),)
+
+
+class FocusDay(db.Model):
+    """Minutes of Pomodoro focus on one day."""
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True)
+    day = db.Column(db.Date, nullable=False)
+    minutes = db.Column(db.Integer, default=0, nullable=False)
+
+    __table_args__ = (db.UniqueConstraint("user_id", "day", name="uq_focus_day_user_day"),)
 
 
 class AuthSession(db.Model):

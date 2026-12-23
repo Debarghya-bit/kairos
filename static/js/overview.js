@@ -527,8 +527,11 @@ export function initOverview() {
       if (priorityEl) priorityEl.value = 'Medium';
       await refresh();
       emitTaskSync();
-    } catch {
-      // Ignore transient network errors
+    } catch (err) {
+      const note = $('#home-quick-preview');
+      note.textContent = err.message || 'Could not add the task.';
+      note.classList.add('is-error');
+      input.addEventListener('input', () => note.classList.remove('is-error'), { once: true });
     }
   });
 

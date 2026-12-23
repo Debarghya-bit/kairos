@@ -1,4 +1,4 @@
-import { applyPrefs, defaults, getPrefs } from './prefs.js';
+import { applyPrefs, defaults, getPrefs, isMotionEnabled } from './prefs.js';
 import { bindPrefs, settingsMarkup, syncSettingsUI, syncWorkspaceSettingsUI } from './settings.js';
 import { initModals } from './modal.js';
 import { initNotes } from './notes/index.js';
@@ -14,7 +14,10 @@ import { initNotifications } from './notifications.js';
 import { initCycle } from './cycle.js';
 import { initHabits } from './habits.js';
 import { initCycleInsights } from './cycle-insights.js';
-import { initBackup } from './backup.js';
+import { initBackup, syncAutoBackup } from './backup.js';
+import { initCalendarFile } from './calendar-file.js';
+import { initDesktopOptions, syncDesktopOptions } from './desktop-options.js';
+import { initOverdue } from './overdue.js';
 import { initSidebarAnimations, initSidebarGlass } from './sprite-anim.js';
 
 const VIEWS = new Set(['home', 'notes', 'tasks', 'habits', 'analytics', 'cycle', 'settings']);
@@ -31,6 +34,9 @@ initCycle();
 initHabits();
 initCycleInsights();
 initBackup();
+initCalendarFile();
+initDesktopOptions();
+initOverdue();
 initSidebarAnimations(document.getElementById('app-sidebar'));
 initSidebarGlass(document.getElementById('app-sidebar'));
 
@@ -42,7 +48,7 @@ function initSidebar() {
   const sidebar = document.querySelector('#app-sidebar');
   const modeBtn = document.querySelector('#sidebar-mode-btn');
   const menu = document.querySelector('#sidebar-mode-menu');
-  const appShell = document.querySelector('.app-shell');
+  const page = document.querySelector('.main-content');
   if (!sidebar || !modeBtn || !menu) return;
 
   const STORAGE_KEY = 'routine.sidebarMode';
@@ -64,8 +70,18 @@ function initSidebar() {
   const syncSidebarState = () => {
     const expanded = mode === 'expanded' || (mode === 'hover' && (isHovered || isMenuOpen || isKeyboardFocus));
     const root = document.documentElement;
+    const pageLeft = page.getBoundingClientRect().left;
     root.dataset.sidebarMode = mode;
     root.dataset.sidebarExpanded = expanded ? 'true' : 'false';
+    // Pinning or unpinning lays the page out once at its new width; it then slides there
+    // in step with the sidebar (same time and easing as layout.css).
+    const shift = pageLeft - page.getBoundingClientRect().left;
+    if (shift && isMotionEnabled()) {
+      page.animate([{ transform: `translateX(${shift}px)` }, { transform: 'none' }], {
+        duration: 220,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      });
+    }
     modeBtn.title = `Sidebar mode: ${MODE_LABELS[mode]}`;
     options.forEach(opt => {
       const active = opt.dataset.sidebarModeOption === mode;
@@ -181,8 +197,8 @@ function initSidebar() {
 
   window.addEventListener('resize', positionMenu);
 
-  appShell?.addEventListener('transitionend', event => {
-    if (event.target === appShell && event.propertyName === 'grid-template-columns') {
+  sidebar.addEventListener('transitionend', event => {
+    if (event.target === sidebar && event.propertyName === 'transform') {
       window.dispatchEvent(new Event('resize'));
       if (isMenuOpen) positionMenu();
     }
@@ -217,6 +233,8 @@ function showView(name) {
     const settingsRoot = document.querySelector('#settings-root');
     syncSettingsUI(settingsRoot, getPrefs());
     syncWorkspaceSettingsUI(settingsRoot);
+    syncAutoBackup();
+    syncDesktopOptions();
   }
 }
 
@@ -241,6 +259,8 @@ document.addEventListener('click', event => {
   if (event.target.closest('[data-action="reset-prefs"]')) {
     const prefs = applyPrefs(defaults, true);
     mountSettings(prefs);
+    syncAutoBackup();
+    syncDesktopOptions();
     recolorChart();
     return;
   }
@@ -255,8 +275,7 @@ initSidebar();
 mountSettings();
 initOverview();
 initResizableWorkspaces();
-showAnalytics(false);
-// Only refetch stats when Analytics is on screen; opening it calls showAnalytics() anyway.
+// Only fetch stats while Analytics is on screen; opening it calls showAnalytics() anyway.
 document.addEventListener('routine:tasks-changed', () => {
   if (document.querySelector('#view-analytics')?.classList.contains('is-active')) showAnalytics(false);
 });
@@ -282,6 +301,11 @@ function checkDayRollover() {
 }
 checkDayRollover();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDayRollover(); });
+// A task added in the quick-add box (quick-window.js).
+new BroadcastChannel('routine-tasks').addEventListener('message', () => {
+  document.dispatchEvent(new CustomEvent('routine:drilldown-changed'));
+  document.dispatchEvent(new CustomEvent('routine:tasks-changed'));
+});
 document.addEventListener('routine:open-calendar-date', () => showView('tasks'));
 document.addEventListener('routine:open-note', () => showView('notes'));
 document.addEventListener('routine:open-daily-note', () => showView('notes'));

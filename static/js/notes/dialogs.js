@@ -38,7 +38,7 @@ export function createDailyCalendarHook() {
   };
 }
 
-export function showActionPrompt(root, { title, placeholder = '', value = '', confirmLabel = 'Save', isTextarea = false }) {
+export function showActionPrompt(root, { title, placeholder = '', value = '', confirmLabel = 'Save', isTextarea = false, onInput = null }) {
   return new Promise(resolve => {
     const modal = root.querySelector('#notes-action-modal');
     const inp = root.querySelector('#notes-modal-input');
@@ -50,6 +50,7 @@ export function showActionPrompt(root, { title, placeholder = '', value = '', co
     area.hidden = !isTextarea;
     if (isTextarea) area.value = value;
     else inp.value = value;
+    inp.oninput = onInput && (() => onInput(inp));
     inp.placeholder = placeholder;
     okBtn.textContent = confirmLabel;
     modal.hidden = false;

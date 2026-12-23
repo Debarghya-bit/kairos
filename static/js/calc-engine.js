@@ -321,8 +321,14 @@ function combinations(kind, n, r) {
   if (!Number.isInteger(n) || !Number.isInteger(r) || n < 0 || r < 0 || r > n) {
     throw new CalcError('Invalid input');
   }
-  const nr = factorial(n - r);
-  return kind === 'npr' ? factorial(n) / nr : factorial(n) / (factorial(r) * nr);
+  // Multiply step by step: 200! is too big for a number, but nCr(200, 2) is just 19900.
+  const steps = kind === 'npr' ? r : Math.min(r, n - r);
+  let result = 1;
+  for (let i = 1; i <= steps && Number.isFinite(result); i++) {
+    result = kind === 'npr' ? result * (n - i + 1) : (result * (n - steps + i)) / i;
+  }
+  if (!Number.isFinite(result)) throw new CalcError('Invalid input');
+  return result;
 }
 
 function round(value) {

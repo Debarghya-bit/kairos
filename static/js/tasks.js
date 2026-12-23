@@ -270,14 +270,8 @@ export function initTasks() {
     } else if (viewMode === 'week') {
       const start = startOfWeekDate(anchorDate);
       const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6, 12);
-      const sameMonth = start.getMonth() === end.getMonth();
-      const sFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(start);
-      const eFmt = new Intl.DateTimeFormat(undefined, {
-        month: sameMonth ? undefined : 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }).format(end);
-      title.textContent = `${sFmt} – ${eFmt}`;
+      title.textContent = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+        .formatRange(start, end);
     } else if (viewMode === 'schedule') {
       const end = parseLocalDate(addDaysToKey(localDateString(anchorDate), 30));
       const sFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(anchorDate);
@@ -538,7 +532,10 @@ export function initTasks() {
   };
 
   let loadSeq = 0;
+  const isVisible = () => Boolean(document.querySelector('#view-tasks')?.classList.contains('is-active'));
   const loadAndRender = async () => {
+    // Opening the Calendar (routine:view-changed) always loads, so a hidden one can wait.
+    if (!isVisible()) return;
     const seq = ++loadSeq;
     const { fetchStart, fetchEnd } = getVisibleRange();
     let fetched;
@@ -796,7 +793,7 @@ export function initTasks() {
 
   deleteBtn?.addEventListener('click', async () => {
     const id = Number(idInput.value);
-    if (!id) return;
+    if (!id || !window.confirm(`Delete “${tasksCache.find(t => t.id === id)?.content || 'this task'}”?`)) return;
     errEl.hidden = true;
     try {
       await api(`/api/tasks/${id}`, { method: 'DELETE' });
@@ -1351,8 +1348,9 @@ export function initTasks() {
 
   document.addEventListener('routine:open-task-modal', event => {
     const detail = event.detail || {};
-    if (detail.task && !tasksCache.some(t => t.id === detail.task.id)) {
-      tasksCache.push(detail.task);
+    if (detail.task) {
+      // The sender's copy is newer: the cache is not refreshed while the Calendar is hidden.
+      tasksCache = [...tasksCache.filter(t => t.id !== detail.task.id), detail.task];
     }
     openEventModal(detail);
   });
@@ -1377,6 +1375,4 @@ export function initTasks() {
       loadAndRender();
     }
   });
-
-  loadAndRender();
 }

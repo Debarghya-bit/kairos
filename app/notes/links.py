@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import datetime, timezone
 
 from sqlalchemy import func, update
@@ -9,6 +10,8 @@ from .models import NoteLink, NoteTag, note_aliases_list, sync_note_fts
 from .parser import parse_aliases, parse_links, parse_tags
 
 MAX_NOTE_BYTES = 1_048_576
+# Links read these as marks, [[Note#Heading|text]], so a title with one could never be linked.
+TITLE_MARKS = re.compile(r"[#|\[\]]")
 
 
 def build_title_lookup(user_id):

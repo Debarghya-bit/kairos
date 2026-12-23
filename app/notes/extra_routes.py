@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import re
 
 from flask import jsonify, request, send_file
@@ -9,6 +9,7 @@ from ..extensions import db, json_body
 from ..models import Note
 from .export import build_export_zip, import_notes_upload
 from .graph import build_graph
+from .review import build_review
 from .links import MAX_NOTE_BYTES, sync_note_metadata
 from .models import Folder, NoteTag, note_aliases_list
 
@@ -47,32 +48,47 @@ def register_extra_routes(bp, serialize_summary, serialize_detail, owned_note):
         except ValueError:
             return jsonify({"error": "Date must use YYYY-MM-DD."}), 400
 
-        daily_folder = Folder.query.filter(
-            Folder.user_id == current_user.id,
-            Folder.parent_id.is_(None),
-            func.lower(Folder.name) == "daily",
-        ).first()
-        if not daily_folder:
-            daily_folder = Folder(name="Daily", parent_id=None, user_id=current_user.id)
-            db.session.add(daily_folder)
-            db.session.flush()
+        template = str(data.get("template") or "---\ntags: [daily]\n---\n# {{date}}\n\n## Focus\n- [ ] \n\n## Notes\n")
+        return _open_or_create("Daily", target_date, lambda: template.replace("{{date}}", target_date))
 
+    @bp.route("/notes/weekly", methods=["POST"])
+    @login_required
+    def weekly_review():
+        """Open the review of the week (Sunday to Saturday) that holds `date`, writing it first if it is new."""
+        data = json_body()
+        try:
+            today = date.fromisoformat(str(data.get("today")))
+            day = date.fromisoformat(str(data.get("date") or today))
+        except ValueError:
+            return jsonify({"error": "Date must use YYYY-MM-DD."}), 400
+        start = day - timedelta(days=(day.weekday() + 1) % 7)
+        return _open_or_create("Reviews", f"Week of {start}", lambda: build_review(current_user.id, start, today))
+
+    def _open_or_create(folder_name, title, build_content):
         existing = Note.query.filter(
             Note.user_id == current_user.id,
-            func.lower(Note.title) == target_date.lower(),
+            func.lower(Note.title) == title.lower(),
         ).first()
         if existing:
             return jsonify({"created": False, "note": serialize_detail(existing)})
 
-        template = str(data.get("template") or "---\ntags: [daily]\n---\n# {{date}}\n\n## Focus\n- [ ] \n\n## Notes\n")
-        content = template.replace("{{date}}", target_date)
+        content = build_content()
         if len(content.encode("utf-8")) > MAX_NOTE_BYTES:
             return jsonify({"error": "Template exceeds 1 MB limit."}), 400
+        folder = Folder.query.filter(
+            Folder.user_id == current_user.id,
+            Folder.parent_id.is_(None),
+            func.lower(Folder.name) == folder_name.lower(),
+        ).first()
+        if not folder:
+            folder = Folder(name=folder_name, parent_id=None, user_id=current_user.id)
+            db.session.add(folder)
+            db.session.flush()
         now = datetime.now(timezone.utc)
         note = Note(
-            title=target_date,
+            title=title,
             content=content,
-            folder_id=daily_folder.id,
+            folder_id=folder.id,
             created_at=now,
             updated_at=now,
             user_id=current_user.id,

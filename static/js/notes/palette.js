@@ -1,5 +1,7 @@
 import { escapeHtml } from '../text.js';
 
+const KEY_NAMES = { ArrowLeft: '←', ArrowRight: '→' };
+
 function fuzzyScore(text, query) {
   if (!query) return 1;
   const t = text.toLowerCase();
@@ -22,7 +24,9 @@ function fuzzyScore(text, query) {
 }
 
 export function createPalette({ overlayEl, inputEl, listEl, hintEl, getNotes, onOpenNote, onCreateNote, getCommands }) {
-  let mode = null; // 'switcher' | 'commands'
+  let mode = null; // 'switcher' | 'commands' | 'pick'
+  let opener = null; // what had the focus before the palette opened
+  let choices = []; // for 'pick': [{label, run}]
   let items = [];
   let selectedIdx = 0;
 
@@ -33,6 +37,7 @@ export function createPalette({ overlayEl, inputEl, listEl, hintEl, getNotes, on
   };
 
   const close = () => {
+    if (mode) opener?.focus({ preventScroll: true });
     mode = null;
     items = [];
     overlayEl.hidden = true;
@@ -57,12 +62,11 @@ export function createPalette({ overlayEl, inputEl, listEl, hintEl, getNotes, on
         .slice(0, 15);
       hintEl.textContent = 'Enter to open · Shift+Enter to create · Esc to close';
     } else {
-      const cmds = getCommands();
-      items = cmds
+      items = (mode === 'pick' ? choices : getCommands())
         .map(c => ({ kind: 'cmd', cmd: c, score: fuzzyScore(c.label, q) }))
         .filter(x => x.score >= 0)
         .sort((a, b) => b.score - a.score);
-      hintEl.textContent = 'Enter to run command · Esc to close';
+      hintEl.textContent = `Enter to ${mode === 'pick' ? 'choose' : 'run command'} · Esc to close`;
     }
 
     if (selectedIdx >= items.length) selectedIdx = 0;
@@ -80,16 +84,18 @@ export function createPalette({ overlayEl, inputEl, listEl, hintEl, getNotes, on
           const aliases = (item.note.aliases || []).length ? `<small>${escapeHtml(item.note.aliases.join(', '))}</small>` : '';
           return `<button type="button" class="${cls}" data-palette-idx="${idx}"><span>${escapeHtml(item.note.title)}</span>${aliases}</button>`;
         }
-        return `<button type="button" class="${cls}" data-palette-idx="${idx}"><span>${escapeHtml(item.cmd.label)}</span><kbd>${escapeHtml(item.cmd.shortcut || '')}</kbd></button>`;
+        return `<button type="button" class="${cls}" data-palette-idx="${idx}"><span>${escapeHtml(item.cmd.label)}</span>${item.cmd.shortcut ? `<kbd>${escapeHtml(item.cmd.shortcut)}</kbd>` : ''}</button>`;
       })
       .join('');
+    listEl.querySelector('.is-selected')?.scrollIntoView({ block: 'nearest' });
   };
 
-  const open = nextMode => {
+  const open = (nextMode, placeholder = nextMode === 'switcher' ? 'Jump to note or create…' : 'Type a command…') => {
     mode = nextMode;
     selectedIdx = 0;
+    if (overlayEl.hidden) opener = document.activeElement;
     inputEl.value = '';
-    inputEl.placeholder = nextMode === 'switcher' ? 'Jump to note or create…' : 'Type a command…';
+    inputEl.placeholder = placeholder;
     overlayEl.hidden = false;
     render();
     inputEl.focus();
@@ -154,19 +160,25 @@ export function createPalette({ overlayEl, inputEl, listEl, hintEl, getNotes, on
     if (e.target === overlayEl) close();
   });
 
+  const toggle = nextMode => (mode === nextMode ? close() : open(nextMode));
+
+  /** Every notes shortcut is the `shortcut` of a command, so the palette always shows the real keys. */
   document.addEventListener('keydown', e => {
-    if (!isNotesViewActive()) return;
-    const mod = e.ctrlKey || e.metaKey;
-    if (!mod || e.altKey) return;
-    const k = e.key.toLowerCase();
-    if (k === 'k' && !e.shiftKey) {
-      e.preventDefault();
-      mode === 'switcher' ? close() : open('switcher');
-    } else if (k === 'p' && e.shiftKey) {
-      e.preventDefault();
-      mode === 'commands' ? close() : open('commands');
-    }
+    if (!isNotesViewActive() || e.isComposing) return;
+    const keys = [(e.ctrlKey || e.metaKey) && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', KEY_NAMES[e.key] || e.key.toUpperCase()];
+    const pressed = keys.filter(Boolean).join('+');
+    const cmd = getCommands().find(c => c.shortcut === pressed || c.also === pressed);
+    // Behind an open palette or question nothing may act; the palette's own keys still close it.
+    const overlay = overlayEl.parentElement.querySelector('.notes-overlay:not([hidden])');
+    if (!cmd || (overlay && !(overlay === overlayEl && cmd.palette))) return;
+    e.preventDefault();
+    cmd.run();
   });
 
-  return { open, close, isOpen: () => mode !== null };
+  return {
+    open,
+    close,
+    toggle,
+    pick: (placeholder, list) => { choices = list; open('pick', placeholder); },
+  };
 }

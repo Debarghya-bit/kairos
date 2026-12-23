@@ -136,7 +136,114 @@ body.has-modal .modal-backdrop {
   background: var(--well);
 }
 
+/* A countdown drawn as a bar that fills up (Timer, Pomodoro, website blocker) */
+.time-bar {
+  width: min(420px, 100%);
+  height: 12px;
+  overflow: hidden;
+  justify-self: center;
+  border-radius: 999px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.clock-pane .time-bar {
+  width: min(420px, 72vw); /* the pane shrinks to its contents, so 100% would follow the clock's width */
+}
+
+.time-bar[hidden] {
+  display: none;
+}
+
+.time-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transform: translateX(-100%);
+  /* It moves once a second; easing each step over that second keeps it smooth. */
+  transition: transform 1s linear, background-color 0.2s ease;
+}
+
 /* Website blocker */
+.blocker-apps {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: var(--space-2);
+}
+
+.blocker-app {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 12px 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--well);
+  color: var(--muted);
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.blocker-app svg {
+  width: 24px;
+  height: 24px;
+  color: var(--brand);
+}
+
+.blocker-app input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.blocker-app:hover,
+.blocker-app:has(:checked) {
+  border-color: var(--accent);
+}
+
+.blocker-app:has(:checked) {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Marks a chosen app by shape as well as colour. */
+.blocker-app:has(:checked)::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  right: 9px;
+  width: 5px;
+  height: 9px;
+  border: solid var(--accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.blocker-app:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.blocker-fields:disabled .blocker-app {
+  cursor: default;
+}
+
+#blocker-form .time-bar {
+  width: 100%;
+}
+
+.is-paused .time-bar span {
+  background: var(--muted);
+}
+
 .blocker-fields {
   margin: 0;
   border: 0;
@@ -165,58 +272,9 @@ body.has-modal .modal-backdrop {
   font-size: 0.84rem;
 }
 
-.pomo-ring-wrap {
-  position: relative;
-  width: 184px;
-  height: 184px;
-  display: grid;
-  place-items: center;
-}
-
-.pomo-ring {
-  width: 100%;
-  height: 100%;
-  transform: rotate(-90deg);
-}
-
-.pomo-ring-track,
-.pomo-ring-progress {
-  fill: none;
-  stroke-width: 10;
-}
-
-.pomo-ring-track {
-  stroke: var(--well);
-}
-
-.pomo-ring-progress {
-  stroke: var(--accent);
-  stroke-linecap: round;
-  transition: stroke-dashoffset 0.25s linear, stroke 0.2s ease;
-}
-
-.pomo-pane.is-running .pomo-ring-progress {
-  /* The countdown updates once a second; ease each step over that second. */
-  transition: stroke-dashoffset 1s linear, stroke 0.2s ease;
-}
-
-.pomo-pane[data-phase="short"] .pomo-ring-progress,
-.pomo-pane[data-phase="long"] .pomo-ring-progress {
-  stroke: var(--success);
-}
-
-.pomo-center {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 4px;
-}
-
-.pomo-center time {
-  font-size: 2.3rem;
-  line-height: 1;
+.pomo-pane[data-phase="short"] .time-bar span,
+.pomo-pane[data-phase="long"] .time-bar span {
+  background: var(--success);
 }
 
 .pomo-status {

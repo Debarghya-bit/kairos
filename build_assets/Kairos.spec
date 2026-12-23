@@ -102,19 +102,18 @@ a.datas = [x for x in a.datas if _keep(x)]
 a.binaries = [x for x in a.binaries if _keep(x)]
 pyz = PYZ(a.pure)
 
+# A folder (Kairos.exe + _internal), not a single file: a single file unpacks itself
+# to %TEMP% on every launch, which doubled the start-up time.
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
     [],
+    exclude_binaries=True,
     name="Kairos",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    upx_exclude=[],
-    runtime_tmpdir=None,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -123,3 +122,4 @@ exe = EXE(
     entitlements_file=None,
     icon=[ICON],
 )
+coll = COLLECT(exe, a.binaries, a.datas, name="Kairos", strip=False, upx=False)

@@ -42,7 +42,8 @@ const BENTO_DEFAULTS = {
     'settings-workspace': { cols: 7, rows: 4, minCols: 4, maxCols: 12, minRows: 2, maxRows: 6 },
     'settings-account': { cols: 5, rows: 3, minCols: 4, maxCols: 12, minRows: 1, maxRows: 5 },
     'settings-password': { cols: 5, rows: 3, minCols: 4, maxCols: 12, minRows: 1, maxRows: 5 },
-    'settings-backup': { cols: 7, rows: 3, minCols: 4, maxCols: 12, minRows: 1, maxRows: 5 },
+    'settings-backup': { cols: 7, rows: 4, minCols: 4, maxCols: 12, minRows: 1, maxRows: 6 },
+    'settings-desktop': { cols: 5, rows: 3, minCols: 4, maxCols: 12, minRows: 1, maxRows: 5 },
   },
   calculator: {
     'calc-display': { cols: 12, rows: 1, minCols: 4, maxCols: 12, minRows: 1, maxRows: 3 },
@@ -325,6 +326,8 @@ function bindBentoGrid(folder, gridEl, getStore, persistStore) {
   });
 }
 
+const NOTES_CHROME = 170; // page padding and the button row above the notes panels
+
 function setupNotesResizable(getStore, persistStore) {
   const ws = document.querySelector('#notes-workspace');
   if (!ws) return;
@@ -347,7 +350,9 @@ function setupNotesResizable(getStore, persistStore) {
 
     ws.style.setProperty('--notes-left-w', `${leftW}px`);
     ws.style.setProperty('--notes-right-w', `${rightW}px`);
-    ws.style.setProperty('--notes-min-h', `${minH}px`);
+    // Until someone sets a height, the panels fill the window and each one scrolls by itself.
+    const fills = minH === WORKSPACE_DEFAULTS.notes.minH;
+    ws.style.setProperty('--notes-h', fills ? `max(520px, calc(100dvh - ${NOTES_CHROME}px))` : `${minH}px`);
     ws.style.setProperty('--notes-split-left', `${splitRatio.toFixed(3)}fr`);
     ws.style.setProperty('--notes-split-right', `${(1 - splitRatio).toFixed(3)}fr`);
 
@@ -359,7 +364,7 @@ function setupNotesResizable(getStore, persistStore) {
     }
     if (center) {
       ensureAllHandles(center, ALL_EDGES.filter(([e]) => e === 'top' || e === 'bottom'), ALL_CORNERS);
-      ensureBadge(center).textContent = `${Math.round(minH)}px tall`;
+      ensureBadge(center).textContent = fills ? 'Fits the window' : `${Math.round(minH)}px tall`;
     }
     if (rightPanel) {
       ensureAllHandles(rightPanel, ALL_EDGES.filter(([e]) => e === 'left' || e === 'bottom' || e === 'top'), ALL_CORNERS);

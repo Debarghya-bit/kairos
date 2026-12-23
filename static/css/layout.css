@@ -1,51 +1,67 @@
+/* The sidebar is always laid out at its full width. Collapsing slides the panel out to
+   the left while its contents slide the same distance back, so the icons stay where they
+   are. Only transform and opacity animate: no frame has to lay the page out again. */
 :root {
-  --sidebar-width: 248px;
-  --sidebar-collapsed-width: 74px;
+  --sidebar-full: 248px;
+  --sidebar-rail: 74px;
+  --sidebar-hidden: calc(var(--sidebar-full) - var(--sidebar-rail));
+  --sidebar-pad: 12px;
+  --sidebar-tile: calc(var(--sidebar-rail) - 1px - 2 * var(--sidebar-pad));
+  --sidebar-time: 0.22s;
+  --sidebar-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --sidebar-head-shift: 46px; /* room for the mode button under the logo */
 }
 
-html[data-sidebar-expanded="false"] {
-  --sidebar-width: var(--sidebar-collapsed-width);
+html[data-motion="off"] {
+  --sidebar-time: 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-motion="system"] {
+    --sidebar-time: 0s;
+  }
 }
 
 .app-shell {
   min-height: 100dvh;
   display: grid;
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
-  transition: grid-template-columns 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  grid-template-columns: var(--sidebar-rail) minmax(0, 1fr);
+  overflow-x: clip; /* the page slides in from the side when the sidebar is pinned or unpinned */
+}
+
+/* Only the pinned sidebar takes room from the page. "Expand when hovered" opens over it. */
+html[data-sidebar-mode="expanded"] .app-shell {
+  grid-template-columns: var(--sidebar-full) minmax(0, 1fr);
 }
 
 .sidebar {
   position: sticky;
   top: 0;
+  z-index: 18;
+  width: var(--sidebar-full);
   height: 100dvh;
-  overflow-y: auto;
+  overflow: hidden;
+  border-right: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ground) var(--surface-alpha), transparent);
+}
+
+.sidebar-scroll {
+  height: 100%;
   overflow-x: hidden;
-  padding: var(--space-4);
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: var(--space-4) var(--sidebar-pad);
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  border-right: 1px solid var(--line);
-  background: color-mix(in srgb, var(--ground) var(--surface-alpha), transparent);
-  backdrop-filter: blur(var(--blur));
-  transition: padding 0.22s ease, transform 0.25s ease, opacity 0.25s ease;
-}
-
-html[data-sidebar-expanded="false"] .sidebar {
-  padding: var(--space-4) var(--space-3);
 }
 
 .sidebar-header {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-height: 40px;
-}
-
-html[data-sidebar-expanded="false"] .sidebar-header {
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-2);
+  flex-shrink: 0;
+  height: 40px;
 }
 
 .sidebar .wordmark {
@@ -53,6 +69,7 @@ html[data-sidebar-expanded="false"] .sidebar-header {
   align-items: center;
   gap: 10px;
   min-width: 0;
+  margin-left: calc((var(--sidebar-tile) - 26px) / 2);
 }
 
 .wordmark-mark {
@@ -75,23 +92,17 @@ html[data-sidebar-expanded="false"] .sidebar-header {
   text-overflow: ellipsis;
 }
 
-html[data-sidebar-expanded="false"] .wordmark-text {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-}
-
 .sidebar-mode-btn {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  width: var(--sidebar-tile);
   min-height: 36px;
   padding: 6px 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  flex-shrink: 0;
   color: var(--muted);
 }
 
@@ -102,10 +113,6 @@ html[data-sidebar-expanded="false"] .wordmark-text {
 
 .sidebar-mode-btn[aria-expanded="true"] {
   background: var(--well);
-}
-
-html[data-sidebar-expanded="false"] .sidebar-mode-btn {
-  width: 100%;
 }
 
 .sidebar nav {
@@ -121,15 +128,6 @@ html[data-sidebar-expanded="false"] .sidebar-mode-btn {
   white-space: nowrap;
 }
 
-html[data-sidebar-expanded="false"] .sidebar .nav-label {
-  font-size: 0;
-  height: 1px;
-  width: 28px;
-  margin: var(--space-1) auto var(--space-2);
-  background: color-mix(in srgb, var(--line) 80%, transparent);
-  overflow: hidden;
-}
-
 .nav-item {
   display: flex;
   align-items: center;
@@ -137,7 +135,7 @@ html[data-sidebar-expanded="false"] .sidebar .nav-label {
   width: 100%;
   border: 0;
   border-radius: var(--radius-sm);
-  padding: 7px 10px;
+  padding: 7px calc((var(--sidebar-tile) - 20px) / 2);
   min-height: 34px;
   text-align: left;
   background: transparent;
@@ -182,7 +180,21 @@ html[data-sidebar-expanded="false"] .sidebar .nav-label {
 }
 
 .sidebar-tools .nav-label {
+  position: relative;
   margin-bottom: var(--space-1);
+  padding-left: calc((var(--sidebar-tile) - 20px) / 2);
+}
+
+/* The rail shows a short divider where the full sidebar says "Tools". */
+.sidebar-tools .nav-label::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: calc((var(--sidebar-tile) - 28px) / 2);
+  width: 28px;
+  height: 1px;
+  background: color-mix(in srgb, var(--line) 80%, transparent);
+  opacity: 0;
 }
 
 .tool-launch {
@@ -191,23 +203,6 @@ html[data-sidebar-expanded="false"] .sidebar .nav-label {
   gap: 10px;
   width: 100%;
   text-align: left;
-}
-
-html[data-sidebar-expanded="false"] .sidebar .nav-item,
-html[data-sidebar-expanded="false"] .sidebar .tool-launch {
-  justify-content: center;
-  gap: 0;
-  padding-left: 0;
-  padding-right: 0;
-}
-
-html[data-sidebar-expanded="false"] .sidebar .nav-text {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
 }
 
 .user-menu {
@@ -228,7 +223,7 @@ html[data-sidebar-expanded="false"] .sidebar .nav-text {
   align-items: center;
   gap: 10px;
   min-width: 0;
-  padding: 2px 4px;
+  padding: 2px calc((var(--sidebar-tile) - 28px) / 2);
   color: var(--muted);
   font-size: 0.85rem;
 }
@@ -252,20 +247,6 @@ html[data-sidebar-expanded="false"] .sidebar .nav-text {
   white-space: nowrap;
   font-weight: 500;
   color: var(--ink);
-}
-
-html[data-sidebar-expanded="false"] .user-identity {
-  justify-content: center;
-  padding: 2px 0;
-}
-
-html[data-sidebar-expanded="false"] .user-name {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
 }
 
 #logout-form {
@@ -336,6 +317,82 @@ html[data-sidebar-expanded="false"] .user-name {
 
 .sidebar-mode-option.is-active .sidebar-mode-dot {
   background: var(--accent);
+}
+
+/* --- Rail (collapsed) and the slide between the two ----------------- */
+@media (min-width: 851px) {
+  .sidebar,
+  .sidebar-scroll,
+  .sidebar-mode-btn,
+  .sidebar nav,
+  .sidebar-tools {
+    transition: transform var(--sidebar-time) var(--sidebar-ease);
+  }
+
+  .sidebar,
+  .sidebar-scroll {
+    will-change: transform;
+  }
+
+  .sidebar :is(.nav-text, .user-name, .wordmark-text),
+  .sidebar-tools .nav-label::after {
+    transition: opacity var(--sidebar-time) ease;
+  }
+
+  html[data-sidebar-expanded="false"] .sidebar {
+    transform: translateX(calc(-1 * var(--sidebar-hidden)));
+  }
+
+  html[data-sidebar-expanded="false"] .sidebar-scroll {
+    transform: translateX(var(--sidebar-hidden));
+  }
+
+  html[data-sidebar-expanded="false"] .sidebar-mode-btn {
+    transform: translate(calc(-1 * var(--sidebar-hidden)), 42px);
+  }
+
+  html[data-sidebar-expanded="false"] :is(.sidebar nav, .sidebar-tools) {
+    transform: translateY(var(--sidebar-head-shift));
+  }
+
+  html[data-sidebar-expanded="false"] .sidebar-tools {
+    margin-bottom: var(--sidebar-head-shift); /* a short window scrolls instead of overlapping */
+  }
+
+  html[data-sidebar-expanded="false"] .sidebar :is(.nav-text, .user-name) {
+    opacity: 0;
+  }
+
+  html[data-sidebar-expanded="false"] .sidebar .wordmark-text {
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity var(--sidebar-time) ease, visibility 0s var(--sidebar-time);
+  }
+
+  html[data-sidebar-expanded="false"] .sidebar-tools .nav-label {
+    color: transparent;
+  }
+
+  html[data-sidebar-expanded="false"] .sidebar-tools .nav-label::after {
+    opacity: 1;
+  }
+
+  /* Items keep their full width until the panel has slid away, then become square tiles. */
+  html[data-sidebar-expanded="false"] .sidebar :is(.nav-item, .tool-launch, .user-menu-meta) {
+    width: var(--sidebar-tile);
+    animation: rail-tile 1ms var(--sidebar-time) backwards;
+  }
+
+  /* Opened over the page: lift it off the content underneath. */
+  html[data-sidebar-mode="hover"][data-sidebar-expanded="true"] .sidebar {
+    box-shadow: 10px 0 30px -14px rgba(24, 18, 12, 0.35);
+  }
+}
+
+@keyframes rail-tile {
+  from {
+    width: 100%;
+  }
 }
 
 .main-content {
@@ -412,14 +469,17 @@ html[data-sidebar-expanded="false"] .user-name {
     top: auto;
     z-index: 5;
     inset: auto 0 0;
+    width: auto;
     height: 68px;
-    overflow-y: visible;
+    border-right: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .sidebar-scroll {
     padding: 8px 10px;
     flex-direction: row;
     align-items: center;
     gap: 0;
-    border-right: 0;
-    border-top: 1px solid var(--line);
   }
 
   .sidebar-header,
@@ -450,14 +510,6 @@ html[data-sidebar-expanded="false"] .user-name {
 
   .sidebar nav .nav-icon {
     display: none;
-  }
-
-  .sidebar nav .nav-text {
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: hidden;
-    clip: auto;
   }
 
   .mobile-only-nav {

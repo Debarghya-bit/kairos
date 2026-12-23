@@ -1,8 +1,10 @@
 import { getBacklinks, linkUnlinkedMention } from './api.js';
-import { extractHeadings } from './markdown.js';
+import { extractHeadings, extractLinks, plainText } from './markdown.js';
 import { escapeHtml } from '../text.js';
 
-export function createBacklinksPanel({ root, linkedEl, unlinkedEl, outlineEl, onOpenNote, onJumpHeading, onLinkedMention }) {
+export function createBacklinksPanel({
+  root, linkedEl, unlinkedEl, outgoingEl, outlineEl, getKnownTitles, onOpenNote, onOpenLink, onJumpHeading, onLinkedMention, onTab,
+}) {
   let currentNoteId = null;
   let fetchToken = 0;
 
@@ -26,12 +28,19 @@ export function createBacklinksPanel({ root, linkedEl, unlinkedEl, outlineEl, on
     root.querySelectorAll('[data-right-pane]').forEach(pane => {
       pane.hidden = pane.dataset.rightPane !== tab;
     });
+    onTab(tab);
   };
 
   root.addEventListener('click', async e => {
     const tabBtn = e.target.closest('[data-right-tab]');
     if (tabBtn) {
       setTab(tabBtn.dataset.rightTab);
+      return;
+    }
+    const outBtn = e.target.closest('.wikilink');
+    if (outBtn) {
+      e.preventDefault();
+      onOpenLink(outBtn.dataset.wikilinkTarget, '');
       return;
     }
     const openBtn = e.target.closest('[data-open-source-note]');
@@ -108,11 +117,16 @@ export function createBacklinksPanel({ root, linkedEl, unlinkedEl, outlineEl, on
   };
 
   const refreshOutline = markdown => {
+    const known = getKnownTitles();
+    const links = extractLinks(markdown);
+    outgoingEl.innerHTML = links.length
+      ? links.map(t => `<a href="#" class="wikilink outgoing-link${known.has(t.toLowerCase()) ? '' : ' is-unresolved'}" data-wikilink-target="${escapeHtml(t)}" data-wikilink-heading="">${escapeHtml(t)}</a>`).join('')
+      : '<p class="notes-empty">This note links to nothing yet.</p>';
     const headings = extractHeadings(markdown);
     outlineEl.innerHTML = headings.length
       ? headings
           .map(
-            h => `<button type="button" class="outline-item depth-${h.level}" data-outline-line="${h.line}" data-outline-text="${escapeHtml(h.text)}">${escapeHtml(h.text)}</button>`
+            h => `<button type="button" class="outline-item depth-${h.level}" data-outline-line="${h.line}" data-outline-text="${escapeHtml(h.text)}">${escapeHtml(plainText(h.text))}</button>`
           )
           .join('')
       : emptyStateHtml(OUTLINE_ICON, 'No headings in this note.', 'Start a line with # or ## to build an outline.');

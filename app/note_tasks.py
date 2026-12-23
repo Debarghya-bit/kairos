@@ -10,6 +10,7 @@ LINE_RE = re.compile(r"^([ \t]*[-*+] \[)( |x|X)(\] )(.+)$", re.M)
 DATE_RE = re.compile(r"(?:@|📅\s*)(\d{4}-\d{2}-\d{2})\b")
 PRIORITY_RE = re.compile(r"(?:^|\s)!(high|medium|low)\b", re.I)
 MAX_NOTE_TASKS = 200
+FROM_NOTE_RE = re.compile(r"From note \[\[[^\]\n]*\]\]")
 
 
 def _parse_line(body):
@@ -37,11 +38,17 @@ def sync_note_tasks(note):
             wanted[parsed[0]] = (parsed[1], parsed[2], match.group(2) != " ")
     existing = {t.content: t for t in Task.query.filter_by(user_id=note.user_id, note_id=note.id)}
     for content, (due, priority, done) in wanted.items():
-        task = existing.pop(content, None) or Task(
-            user_id=note.user_id, note_id=note.id, content=content, description=f"From note [[{note.title}]]",
-        )
+        source = f"From note [[{note.title}]]"
+        task = existing.pop(content, None) or Task(user_id=note.user_id, note_id=note.id, content=content, description=source)
+        if FROM_NOTE_RE.fullmatch(task.description or ""):  # follow a rename; keep a description someone wrote
+            task.description = source
+        ticked = done and not task.completed
         task.due_date, task.priority, task.completed = due, priority, done
         db.session.add(task)
+        if ticked and task.recurrence:
+            from .tasks import spawn_next  # tasks imports this module
+
+            spawn_next(task)
     for task in existing.values():
         db.session.delete(task)
 
@@ -60,11 +67,12 @@ def _edit_line(note, content, edit):
     new_content = LINE_RE.sub(swap, note.content or "")
     if new_content == note.content:
         return False
-    from .notes.links import sync_note_metadata  # notes imports this module
-
     note.content = new_content
     note.updated_at = datetime.now(timezone.utc)
-    sync_note_metadata(note)
+    if note.deleted_at is None:  # a note in the trash is indexed again when it is restored
+        from .notes.links import sync_note_metadata  # notes imports this module
+
+        sync_note_metadata(note)
     return True
 
 

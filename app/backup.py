@@ -1,15 +1,18 @@
 import json
 import os
 import tempfile
+import threading
+import time
 from datetime import date, datetime, timezone
+from pathlib import Path
 
-from flask import Blueprint, Response, jsonify, request
+from flask import Blueprint, Response, current_app, jsonify, request
 from flask_login import current_user, login_required
 from sqlalchemy import text
 
-from .db_crypto import _pragma_key_sql, sqlcipher_dbapi
+from .db_crypto import _atomic_write_bytes, _dpapi_protect, _dpapi_unprotect, _pragma_key_sql, sqlcipher_dbapi
 from .extensions import db, json_body, limiter
-from .models import CycleDay, Habit, HabitLog, Note, Task, User
+from .models import CycleDay, FocusDay, Habit, HabitLog, Note, Task, User
 from .notes.links import MAX_NOTE_BYTES, build_title_lookup, refresh_incoming_targets, sync_note_metadata
 from .notes.models import Folder, NoteLink, NoteTag
 
@@ -17,6 +20,11 @@ bp = Blueprint("backup", __name__, url_prefix="/api/backup")
 VERSION = 1
 MIN_PASSWORD = 8
 MAX_BACKUP_BYTES = 30 * 1024 * 1024
+AUTO_COPIES = 7
+AUTO_RETRY_SECONDS = 15 * 60
+
+_auto_lock = threading.Lock()
+_auto_failures = {}  # user id -> (when, message) of the last automatic backup that failed
 
 
 def _iso(value):
@@ -25,7 +33,7 @@ def _iso(value):
 
 def collect(user_id):
     folders = Folder.query.filter_by(user_id=user_id).all()
-    notes = Note.query.filter_by(user_id=user_id).all()
+    notes = Note.query.execution_options(with_trash=True).filter_by(user_id=user_id).all()
     habits = Habit.query.filter_by(user_id=user_id).all()
     logs = {}
     if habits:
@@ -42,7 +50,7 @@ def collect(user_id):
         "folders": [{"id": f.id, "name": f.name, "parent_id": f.parent_id} for f in folders],
         "notes": [
             {"id": n.id, "title": n.title, "content": n.content, "folder_id": n.folder_id, "pinned": bool(n.pinned),
-             "created_at": _iso(n.created_at), "updated_at": _iso(n.updated_at)}
+             "created_at": _iso(n.created_at), "updated_at": _iso(n.updated_at), "deleted_at": _iso(n.deleted_at)}
             for n in notes
         ],
         "tasks": [task_json(t) for t in Task.query.filter_by(user_id=user_id)],
@@ -51,6 +59,7 @@ def collect(user_id):
             {"day": c.day.isoformat(), "flow": c.flow, "symptoms": json.loads(c.symptoms or "[]"), "mood": c.mood, "note": c.note}
             for c in CycleDay.query.filter_by(user_id=user_id)
         ],
+        "focus_days": [{"day": f.day.isoformat(), "minutes": f.minutes} for f in FocusDay.query.filter_by(user_id=user_id)],
     }
 
 
@@ -145,9 +154,10 @@ def restore(user, data):
                 or not isinstance(symptoms, list) or any(s not in SYMPTOMS for s in symptoms)):
             raise ValueError("A cycle day in the backup is damaged.")
         cycle_days.append((date.fromisoformat(raw["day"]), raw))
+    focus_days = {date.fromisoformat(raw["day"]): int(raw["minutes"]) for raw in _list(data, "focus_days")}
 
     uid = user.id
-    note_ids = [n.id for n in Note.query.filter_by(user_id=uid)]
+    note_ids = [n.id for n in Note.query.execution_options(with_trash=True).filter_by(user_id=uid)]
     Task.query.filter_by(user_id=uid).delete()
     NoteLink.query.filter_by(user_id=uid).delete()
     NoteTag.query.filter_by(user_id=uid).delete()
@@ -161,6 +171,7 @@ def restore(user, data):
         HabitLog.query.filter(HabitLog.habit_id.in_(habit_ids)).delete(synchronize_session=False)
     Habit.query.filter_by(user_id=uid).delete()
     CycleDay.query.filter_by(user_id=uid).delete()
+    FocusDay.query.filter_by(user_id=uid).delete()
     db.session.flush()
 
     folder_map, pending = {}, list(folders)
@@ -182,11 +193,13 @@ def restore(user, data):
             content=raw.get("content") or "", folder_id=folder_map.get(raw.get("folder_id")),
             pinned=bool(raw.get("pinned")), created_at=_when(raw.get("created_at")),
             updated_at=_when(raw.get("updated_at")), user_id=uid, migrated_md=True,
+            deleted_at=_when(raw["deleted_at"]) if raw.get("deleted_at") else None,
         )
         db.session.add(note)
         db.session.flush()
         note_map[raw.get("id")] = note.id
-        new_notes.append(note)
+        if note.deleted_at is None:
+            new_notes.append(note)
 
     for fields, completed, note_id in tasks:
         db.session.add(Task(**fields, completed=completed, note_id=note_map.get(note_id), user_id=uid))
@@ -207,6 +220,9 @@ def restore(user, data):
     for day, raw in cycle_days:
         db.session.add(CycleDay(user_id=uid, day=day, flow=raw.get("flow", ""), mood=raw.get("mood", ""),
                                 symptoms=json.dumps(sorted(set(raw["symptoms"]))), note=str(raw.get("note") or "")[:500]))
+
+    for day, minutes in focus_days.items():
+        db.session.add(FocusDay(user_id=uid, day=day, minutes=minutes))
 
     settings = data.get("settings") or {}
     for key, low, high in (("cycle_len", 15, 90), ("period_len", 1, 15)):
@@ -242,6 +258,69 @@ def export_backup():
     name = f"kairos-{current_user.username}-{date.today().isoformat()}.kairos-backup"
     return Response(blob, mimetype="application/octet-stream",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+def _auto_files(user):
+    """This account's automatic backups, oldest first."""
+    return sorted(Path(current_app.config["BACKUP_DIR"]).glob(f"kairos-auto-{user.username}-{user.id}-????-??-??.kairos-backup"))
+
+
+def auto_backup(user, now=False):
+    """Save today's encrypted copy if it is due, and keep the newest AUTO_COPIES."""
+    if not (user.auto_backup_on and user.auto_backup_key):
+        return
+    folder = Path(current_app.config["BACKUP_DIR"])
+    target = folder / f"kairos-auto-{user.username}-{user.id}-{date.today().isoformat()}.kairos-backup"
+    failed_at = _auto_failures.get(user.id, (None, ""))[0]
+    if not now and (target.exists() or (failed_at is not None and time.monotonic() - failed_at < AUTO_RETRY_SECONDS)):
+        return
+    with _auto_lock:
+        if target.exists() and not now:
+            return
+        try:
+            password = _dpapi_unprotect(user.auto_backup_key).decode("utf-8")
+            _atomic_write_bytes(target, encrypt(collect(user.id), password))
+            for old in _auto_files(user)[:-AUTO_COPIES]:
+                old.unlink()
+            _auto_failures.pop(user.id, None)
+        except RuntimeError:
+            _auto_failures[user.id] = (time.monotonic(), "Windows can't unlock the saved backup password. Set it again.")
+        except Exception as exc:  # a full disk must not break the page's heartbeat, which runs this
+            current_app.logger.exception("Automatic backup failed")
+            _auto_failures[user.id] = (time.monotonic(), f"The last automatic backup failed: {getattr(exc, 'strerror', None) or exc}.")
+
+
+@bp.route("/auto", methods=["GET", "POST"])
+@login_required
+@limiter.limit("20 per minute", methods=["POST"])
+def auto_settings():
+    """Read the automatic backup settings, or change the password and/or the on/off switch."""
+    user = current_user._get_current_object()
+    if request.method == "POST":
+        body = json_body()
+        if "password" in body:
+            if os.name != "nt":
+                return jsonify({"error": "Automatic backups need Windows, which protects the saved password."}), 400
+            try:
+                user.auto_backup_key = _dpapi_protect(_password(body["password"]).encode("utf-8"))
+            except ValueError as exc:
+                return jsonify({"error": str(exc)}), 400
+            user.auto_backup_on = True
+        elif isinstance(body.get("on"), bool) and user.auto_backup_key:
+            user.auto_backup_on = body["on"]
+        else:
+            return jsonify({"error": "Choose a backup password first."}), 400
+        db.session.commit()
+        auto_backup(user, now="password" in body)
+    files = _auto_files(user)
+    return jsonify({
+        "on": bool(user.auto_backup_on),
+        "has_password": user.auto_backup_key is not None,
+        "folder": str(current_app.config["BACKUP_DIR"]),
+        "copies": AUTO_COPIES,
+        "latest": files[-1].name[-len("2026-01-01.kairos-backup"):][:10] if files else None,
+        "error": _auto_failures.get(user.id, (None, ""))[1],
+    })
 
 
 @bp.route("/restore", methods=["POST"])

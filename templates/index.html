@@ -15,7 +15,7 @@
 {% endblock %}
 {% block body %}
 <div class="app-shell">
-  <aside class="sidebar" id="app-sidebar" aria-label="Main navigation">
+  <aside class="sidebar" id="app-sidebar" aria-label="Main navigation"><div class="sidebar-scroll">
     <div class="sidebar-header">
       <a class="wordmark" href="/" title="Kairos" data-anim-logo="logo-hover" data-anim-name="name-kairos">
         <span class="wordmark-mark" aria-hidden="true">{% with size=26 %}{% include '_kairos_mark.html' %}{% endwith %}</span>
@@ -102,6 +102,15 @@
 
     <div class="sidebar-tools">
       <p class="nav-label">Tools</p>
+      <button type="button" class="keycap tool-launch" data-modal="clock" title="Clock, timer, Pomodoro and stopwatch">
+        <span class="nav-icon" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"/>
+            <polyline points="12 7 12 12 15.5 14"/>
+          </svg>
+        </span>
+        <span class="nav-text">Clock</span>
+      </button>
       <button type="button" class="keycap tool-launch" data-modal="calculator" title="Calculator">
         <span class="nav-icon" aria-hidden="true">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
@@ -168,7 +177,7 @@
         </form>
       </div>
     </div>
-  </aside>
+  </div></aside>
 
   <div class="surface sidebar-mode-menu" id="sidebar-mode-menu" role="menu" aria-label="Sidebar display mode" hidden>
     <p class="nav-label sidebar-mode-heading">Sidebar</p>
@@ -347,7 +356,10 @@
             <span class="overview-pill-count" id="home-radar-badge">0 overdue · 0 upcoming</span>
           </div>
           <div class="overview-subblock" id="home-overdue-wrap" hidden>
-            <p class="overview-sublabel">Overdue</p>
+            <div class="overview-sublabel-row">
+              <p class="overview-sublabel">Overdue</p>
+              <button type="button" class="keycap mini-keycap" data-action="reschedule-overdue">Reschedule…</button>
+            </div>
             <ul class="overview-task-list" id="home-overdue-list"></ul>
           </div>
           <div class="overview-subblock">
@@ -404,9 +416,9 @@
           <button type="button" class="keycap notes-mobile-toggle" data-action="toggle-notes-sidebar" aria-label="Toggle files panel">Files</button>
           <button type="button" class="keycap notes-mobile-toggle" data-action="toggle-notes-backlinks" aria-label="Toggle links panel">Links</button>
           <button type="button" class="keycap" data-action="daily-note" title="Open today's daily note">Today</button>
-          <button type="button" class="keycap" data-action="quick-switcher" title="Quick Switcher (Ctrl/Cmd+K)">Switch</button>
-          <button type="button" class="keycap" data-action="command-palette" title="Command Palette (Ctrl/Cmd+Shift+P)">Commands</button>
-          <button type="button" class="keycap" id="notes-graph-toggle" data-action="toggle-graph" title="Toggle link graph">Graph</button>
+          <button type="button" class="keycap" data-action="quick-switcher" title="Open a note (Ctrl+O or Ctrl+K)">Open</button>
+          <button type="button" class="keycap" data-action="command-palette" title="All notes commands (Ctrl+P)">Commands</button>
+          <button type="button" class="keycap" id="notes-graph-toggle" data-action="toggle-graph" aria-pressed="false" title="Graph view (Ctrl+G)">Graph</button>
           <div class="notes-menu-wrap">
             <button type="button" class="keycap notes-more-btn" id="notes-header-more-btn" data-notes-menu-toggle="notes-header-more-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="notes-header-more-menu" aria-label="Layout actions" title="Layout actions">⋯</button>
             <div class="surface notes-dropdown-menu" id="notes-header-more-menu" role="menu" aria-label="Layout actions" hidden>
@@ -426,24 +438,26 @@
 
       <div class="notes-workspace" id="notes-workspace" data-editor-mode="split">
         <aside class="surface notes-sidebar" id="notes-sidebar" aria-label="Notes explorer" data-resize-tab="notes-sidebar">
-          <div class="notes-search-row">
-            <div class="notes-search-box">
-              <input id="notes-search" type="search" placeholder="Search (tag:, path:, &quot;exact&quot;, -term)" aria-label="Search notes">
-              <button type="button" class="icon-button" id="notes-search-clear" hidden aria-label="Clear search">×</button>
-            </div>
-            <button type="button" class="keycap mini-keycap notes-add-folder-btn" data-action="new-folder" title="Create new folder" aria-label="New folder">+ Folder</button>
+          <div class="notes-search-box">
+            <input id="notes-search" type="search" placeholder="Search notes" title="Also: tag:work, path:Projects, &quot;exact phrase&quot;, -word" aria-label="Search notes">
+            <button type="button" class="icon-button" id="notes-search-clear" hidden aria-label="Clear search">×</button>
           </div>
           <div class="notes-explorer-controls">
+            <button type="button" class="notes-tool-btn" data-action="new-note" title="New note (Ctrl+N)" aria-label="New note"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h8"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button>
+            <button type="button" class="notes-tool-btn" data-action="new-folder" title="New folder" aria-label="New folder"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10.5v5M9.5 13h5"/></svg></button>
+            <button type="button" class="notes-tool-btn" data-action="toggle-folders" title="Close or open all folders" aria-label="Close or open all folders"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 20 5-5 5 5M7 4l5 5 5-5"/></svg></button>
             <select id="notes-sort" aria-label="Sort notes">
               <option value="modified">Modified</option>
               <option value="created">Created</option>
               <option value="az">A–Z</option>
             </select>
             <div class="notes-menu-wrap">
-              <button type="button" class="keycap mini-keycap notes-more-btn" id="notes-explorer-more-btn" data-notes-menu-toggle="notes-explorer-more-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="notes-explorer-more-menu" aria-label="Import and export notes" title="Import &amp; Export">⋯</button>
+              <button type="button" class="notes-tool-btn" id="notes-explorer-more-btn" data-notes-menu-toggle="notes-explorer-more-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="notes-explorer-more-menu" aria-label="Import and export notes" title="Import &amp; Export">⋯</button>
               <div class="surface notes-dropdown-menu" id="notes-explorer-more-menu" role="menu" aria-label="Note archive actions" hidden>
                 <button type="button" class="keycap mini-keycap notes-menu-item" role="menuitem" data-action="export-notes" title="Export .zip">Export</button>
                 <button type="button" class="keycap mini-keycap notes-menu-item" role="menuitem" data-action="import-notes" title="Import .md or .zip">Import</button>
+                <button type="button" class="keycap mini-keycap notes-menu-item" role="menuitem" data-action="weekly-review" title="Write or open this week's review">Weekly review</button>
+                <button type="button" class="keycap mini-keycap notes-menu-item" role="menuitem" data-action="notes-trash" title="Notes deleted in the last 30 days">Trash</button>
               </div>
             </div>
             <input type="file" id="notes-import-input" multiple accept=".md,.markdown,.zip" hidden>
@@ -460,24 +474,30 @@
           <div id="notes-editor-shell" class="notes-editor-shell">
             <div class="note-tabs" id="note-tabs" role="tablist" aria-label="Open notes"></div>
             <div class="note-title-bar">
-              <label class="sr-only" for="note-title">Note title</label>
-              <input id="note-title" class="note-title" placeholder="Untitled note" maxlength="100">
+              <button type="button" class="notes-tool-btn" id="note-back" disabled title="Back (Alt+←)" aria-label="Back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
+              <button type="button" class="notes-tool-btn" id="note-forward" disabled title="Forward (Alt+→)" aria-label="Forward"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button>
+              <select id="note-folder-select" aria-label="Move to folder" title="Folder of this note"></select>
               <div class="note-meta-actions">
-                <select id="note-folder-select" aria-label="Move to folder"></select>
-                <button type="button" class="keycap mini-keycap" id="note-pin-btn" aria-pressed="false" title="Pin note">Pin</button>
+                <button type="button" class="notes-tool-btn" id="note-pin-btn" aria-pressed="false" title="Pin note" aria-label="Pin note"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l-1 6 4 4v2H6v-2l4-4zM12 15v6"/></svg></button>
                 <div class="notes-mode-group" role="group" aria-label="Editor mode">
                   <button type="button" class="notes-mode-btn" data-notes-mode="source" aria-pressed="false">Source</button>
                   <button type="button" class="notes-mode-btn" data-notes-mode="split" aria-pressed="true">Split</button>
-                  <button type="button" class="notes-mode-btn" data-notes-mode="reading" aria-pressed="false">Reading</button>
+                  <button type="button" class="notes-mode-btn" data-notes-mode="reading" aria-pressed="false" title="Switch with Ctrl+E">Reading</button>
                 </div>
-                <button type="button" class="keycap mini-keycap notes-panel-toggle-btn" id="notes-right-toggle" data-action="toggle-right-panel" aria-expanded="true" aria-controls="notes-right-panel" aria-label="Toggle Backlinks and Outline panel" title="Toggle Backlinks &amp; Outline">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="3" y="4" width="18" height="16" rx="2.5"/>
-                    <line x1="15" y1="4" x2="15" y2="20"/>
-                  </svg>
-                </button>
+                <button type="button" class="notes-tool-btn notes-panel-toggle-btn" id="notes-right-toggle" data-action="toggle-right-panel" aria-expanded="true" aria-controls="notes-right-panel" aria-label="Links, outline and local graph" title="Links, outline and local graph"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M15 4v16"/></svg></button>
               </div>
             </div>
+
+            <div class="note-find" id="note-find" role="search" hidden>
+              <input type="search" placeholder="Find in this note" aria-label="Find in this note">
+              <span data-find-count aria-live="polite"></span>
+              <button type="button" class="notes-tool-btn" data-find="prev" title="Previous (Shift+Enter)" aria-label="Previous match"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
+              <button type="button" class="notes-tool-btn" data-find="next" title="Next (Enter)" aria-label="Next match"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+              <button type="button" class="notes-tool-btn" data-find="close" title="Close (Esc)" aria-label="Close find"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+            </div>
+
+            <label class="sr-only" for="note-title">Note title</label>
+            <input id="note-title" class="note-title" placeholder="Untitled note" maxlength="100" autocomplete="off" spellcheck="false">
 
             <div class="editor-tools notes-toolbar" role="toolbar" aria-label="Markdown formatting">
               <button type="button" class="notes-tool-btn" data-md-action="bold" title="Bold (Ctrl+B)" aria-label="Bold (Ctrl+B)">
@@ -564,17 +584,17 @@
               </div>
             </div>
 
-            <details class="note-properties" id="note-properties" hidden>
+            <details class="note-properties" id="note-properties" open hidden>
               <summary>Properties</summary>
               <div class="note-properties-body" id="note-properties-body"></div>
             </details>
 
             <div class="notes-panes">
               <div class="notes-source-wrap" data-resize-tab="notes-source">
-                <textarea id="notepad" class="notes-source" aria-label="Markdown editor" placeholder="Start writing Markdown… Type [[ to link notes or #tag"></textarea>
+                <textarea id="notepad" class="notes-source" aria-label="Markdown editor" placeholder="Start writing… Type [[ to link a note, # for a tag" spellcheck="true"></textarea>
                 <div class="wikilink-autocomplete" id="wikilink-autocomplete" hidden></div>
               </div>
-              <div class="notes-reading-pane" id="note-preview" aria-label="Rendered note"></div>
+              <div class="notes-reading-pane md-body" id="note-preview" aria-label="Rendered note"></div>
             </div>
 
             <footer class="notes-footer">
@@ -587,22 +607,47 @@
           </div>
 
           <div id="notes-graph-panel" class="notes-graph-panel" hidden>
-            <div class="notes-graph-controls">
-              <input id="graph-filter" type="search" placeholder="Filter nodes or #tag" aria-label="Filter graph">
-              <label class="graph-check"><input type="checkbox" id="graph-orphans" checked> Orphans</label>
-              <label class="graph-check"><input type="checkbox" id="graph-local"> Local</label>
-              <select id="graph-depth" aria-label="Local graph depth">
-                <option value="1">Depth 1</option>
-                <option value="2">Depth 2</option>
-                <option value="3">Depth 3</option>
-              </select>
-              <button type="button" class="keycap mini-keycap" id="graph-zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
-              <button type="button" class="keycap mini-keycap" id="graph-zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
-              <button type="button" class="keycap mini-keycap" id="graph-reset">Reset</button>
-            </div>
             <div class="notes-graph-canvas-wrap">
-              <canvas id="notes-graph-canvas" aria-label="Note link graph"></canvas>
+              <canvas id="notes-graph-canvas" role="img" aria-label="Note link graph"></canvas>
               <div id="notes-graph-tooltip" class="notes-graph-tooltip" hidden></div>
+              <span class="graph-count" id="graph-count"></span>
+              <div class="graph-buttons">
+                <button type="button" class="notes-tool-btn" id="graph-settings-toggle" aria-expanded="false" aria-controls="graph-settings" title="Graph settings" aria-label="Graph settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
+                <button type="button" class="notes-tool-btn" id="graph-zoom-in" title="Zoom in" aria-label="Zoom in"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+                <button type="button" class="notes-tool-btn" id="graph-zoom-out" title="Zoom out" aria-label="Zoom out"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+                <button type="button" class="notes-tool-btn" id="graph-reset" title="Show everything (or double-click the background)" aria-label="Show everything"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+              </div>
+              <div class="surface graph-settings" id="graph-settings" hidden>
+              <details open>
+                <summary>Filters</summary>
+                <input type="search" placeholder="Words, #tag or path:folder" aria-label="Filter graph" data-graph-setting="q">
+                <label class="graph-check"><span>Tags</span><input type="checkbox" data-graph-setting="tags"></label>
+                <label class="graph-check"><span>Existing notes only</span><input type="checkbox" data-graph-setting="existing"></label>
+                <label class="graph-check"><span>Orphans</span><input type="checkbox" data-graph-setting="orphans"></label>
+                <label class="graph-check"><span>Only around the open note</span><input type="checkbox" data-graph-setting="local"></label>
+                <label class="graph-slider"><span>Depth</span><input type="range" min="1" max="3" step="1" data-graph-setting="depth"></label>
+              </details>
+              <details>
+                <summary>Groups</summary>
+                <div id="graph-groups"></div>
+                <button type="button" class="keycap mini-keycap" data-graph-add-group>New group</button>
+              </details>
+              <details>
+                <summary>Display</summary>
+                <label class="graph-check"><span>Arrows</span><input type="checkbox" data-graph-setting="arrows"></label>
+                <label class="graph-slider"><span>Show names from</span><input type="range" min="-1" max="1" step="0.1" data-graph-setting="fade"></label>
+                <label class="graph-slider"><span>Note size</span><input type="range" min="0.5" max="2" step="0.1" data-graph-setting="size"></label>
+                <label class="graph-slider"><span>Line thickness</span><input type="range" min="0.5" max="3" step="0.1" data-graph-setting="thickness"></label>
+              </details>
+              <details>
+                <summary>Forces</summary>
+                <label class="graph-slider"><span>Pull to centre</span><input type="range" min="0" max="1" step="0.05" data-graph-setting="center"></label>
+                <label class="graph-slider"><span>Push apart</span><input type="range" min="0" max="1.5" step="0.05" data-graph-setting="repel"></label>
+                <label class="graph-slider"><span>Link pull</span><input type="range" min="0" max="1" step="0.05" data-graph-setting="link"></label>
+                <label class="graph-slider"><span>Link length</span><input type="range" min="15" max="200" step="5" data-graph-setting="distance"></label>
+              </details>
+              <button type="button" class="keycap mini-keycap" data-graph-defaults>Restore defaults</button>
+              </div>
             </div>
           </div>
         </div>
@@ -610,8 +655,9 @@
         <aside class="surface notes-right-panel" id="notes-right-panel" aria-label="Backlinks and outline" data-resize-tab="notes-right">
           <div class="notes-right-header">
             <div class="notes-right-tabs" role="tablist">
-              <button type="button" class="notes-right-tab is-active" role="tab" aria-selected="true" data-right-tab="backlinks">Backlinks</button>
+              <button type="button" class="notes-right-tab is-active" role="tab" aria-selected="true" data-right-tab="backlinks">Links</button>
               <button type="button" class="notes-right-tab" role="tab" aria-selected="false" data-right-tab="outline">Outline</button>
+              <button type="button" class="notes-right-tab" role="tab" aria-selected="false" data-right-tab="graph">Graph</button>
             </div>
             <button type="button" class="icon-button notes-right-collapse-btn" id="notes-right-collapse" data-action="collapse-right-panel" aria-label="Collapse panel" title="Collapse panel">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -623,12 +669,16 @@
           <div class="notes-right-pane" data-right-pane="backlinks">
             <p class="nav-label">Linked mentions</p>
             <div id="backlinks-linked" class="backlinks-group"></div>
+            <p class="nav-label">Outgoing links</p>
+            <div id="outgoing-links" class="outgoing-links"></div>
             <p class="nav-label">Unlinked mentions</p>
             <div id="backlinks-unlinked" class="backlinks-group"></div>
           </div>
           <div class="notes-right-pane" data-right-pane="outline" hidden>
-            <p class="nav-label">Headings</p>
             <div id="notes-outline-list" class="outline-list"></div>
+          </div>
+          <div class="notes-right-pane local-graph-pane" data-right-pane="graph" hidden>
+            <div class="local-graph-wrap"><canvas id="notes-local-graph" role="img" aria-label="Graph around this note"></canvas></div>
           </div>
         </aside>
       </div>
@@ -656,11 +706,11 @@
       <div class="notes-overlay" id="notes-folder-delete-modal" hidden>
         <div class="surface notes-modal-card" role="dialog" aria-modal="true">
           <h3>Delete folder <span id="notes-folder-delete-name"></span>?</h3>
-          <p class="notes-modal-desc">Choose what to do with notes inside this folder:</p>
+          <p class="notes-modal-desc">Choose what to do with the notes inside this folder. Deleted notes stay in the trash for 30 days.</p>
           <div class="notes-modal-actions">
             <button type="button" class="keycap mini-keycap" id="folder-del-cancel">Cancel</button>
             <button type="button" class="keycap mini-keycap" id="folder-del-move">Move notes out</button>
-            <button type="button" class="keycap primary mini-keycap" id="folder-del-all">Delete all</button>
+            <button type="button" class="keycap primary mini-keycap" id="folder-del-all">Delete notes too</button>
           </div>
         </div>
       </div>
@@ -728,6 +778,12 @@
                 <span class="gcal-filter-dot is-done"></span>
                 <span>Show completed</span>
               </label>
+              <p class="nav-label">Calendar file (.ics)</p>
+              <div class="control-row">
+                <button type="button" class="keycap mini-keycap" data-action="import-calendar" title="Add events from Google Calendar, Outlook or Apple Calendar">Import</button>
+                <button type="button" class="keycap mini-keycap" data-action="export-calendar" title="Save your tasks as a calendar file">Export</button>
+                <input type="file" id="calendar-file" accept=".ics,text/calendar" hidden>
+              </div>
             </div>
 
             <div class="gcal-day-panel" data-resize-tab="cal-daylist">
@@ -994,6 +1050,7 @@
       <input id="timer-seconds" inputmode="numeric" value="00" aria-label="Seconds">
     </div>
     <time id="timer-display">05:00</time>
+    <div class="time-bar" id="timer-bar" role="progressbar" aria-label="Timer progress" aria-valuemin="0" aria-valuemax="100"><span></span></div>
     <div class="presets">
       <button type="button" class="keycap" data-timer-preset="5">5m</button>
       <button type="button" class="keycap" data-timer-preset="10">10m</button>
@@ -1020,16 +1077,9 @@
       <button type="button" class="keycap" data-pomo-phase="short">Short break</button>
       <button type="button" class="keycap" data-pomo-phase="long">Long break</button>
     </div>
-    <div class="pomo-ring-wrap">
-      <svg class="pomo-ring" viewBox="0 0 180 180" aria-hidden="true">
-        <circle class="pomo-ring-track" cx="90" cy="90" r="78"></circle>
-        <circle class="pomo-ring-progress" id="pomo-ring-progress" cx="90" cy="90" r="78"></circle>
-      </svg>
-      <div class="pomo-center">
-        <time id="pomo-display">25:00</time>
-        <span class="pomo-status" id="pomo-status">Focus · Cycle 1/4</span>
-      </div>
-    </div>
+    <time id="pomo-display">25:00</time>
+    <div class="time-bar" id="pomo-bar" role="progressbar" aria-label="Pomodoro progress" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+    <span class="pomo-status" id="pomo-status">Focus · Cycle 1/4</span>
     <div class="control-row">
       <button type="button" class="keycap primary" id="pomo-toggle">Start</button>
       <button type="button" class="keycap" id="pomo-skip">Skip</button>
@@ -1061,7 +1111,28 @@
       <button type="button" class="icon-button" data-action="close-modal" aria-label="Close">Close</button>
     </div>
   </header>
-  <div id="calculator-root"></div>
+  <div id="calculator-root" tabindex="-1" autofocus></div>
+</dialog>
+
+<dialog id="overdue-modal" class="modal event-modal" aria-modal="true" aria-labelledby="overdue-title">
+  <header>
+    <h2 id="overdue-title">Overdue tasks</h2>
+    <button type="button" class="icon-button" data-action="close-modal" aria-label="Close">Close</button>
+  </header>
+  <form id="overdue-form" class="event-form">
+    <label class="overdue-check"><input type="checkbox" id="overdue-all"> Select all</label>
+    <ul class="overdue-list" id="overdue-list"></ul>
+    <p class="event-form-error" id="overdue-error" role="alert" hidden></p>
+    <div class="control-row overdue-actions">
+      <button type="button" class="keycap primary" data-overdue="today" autofocus>Move to today</button>
+      <span class="overdue-pick">
+        <input type="date" id="overdue-date" aria-label="New date">
+        <button type="button" class="keycap" data-overdue="date">Move to this date</button>
+      </span>
+      <button type="button" class="keycap" data-overdue="drop">Drop…</button>
+    </div>
+    <label class="overdue-check"><input type="checkbox" id="overdue-ask"> Ask me each morning</label>
+  </form>
 </dialog>
 
 <dialog id="blocker-modal" class="modal event-modal" aria-modal="true" aria-labelledby="blocker-title">
@@ -1071,8 +1142,12 @@
   </header>
   <form id="blocker-form" class="event-form">
     <fieldset class="event-form blocker-fields">
-      <label class="event-field">Websites to block, one per line
-        <textarea id="blocker-sites" rows="6" spellcheck="false" placeholder="youtube.com&#10;instagram.com"></textarea>
+      <div class="event-field">
+        <span id="blocker-apps-label">Apps to block</span>
+        <div class="blocker-apps" id="blocker-apps" role="group" aria-labelledby="blocker-apps-label"></div>
+      </div>
+      <label class="event-field">Other websites, one per line
+        <textarea id="blocker-sites" rows="3" spellcheck="false" placeholder="news.example.com"></textarea>
       </label>
       <label class="event-field">Minutes (leave empty to block until you stop it)
         <input id="blocker-minutes" type="number" min="1" max="1440" step="1">
@@ -1085,12 +1160,16 @@
       </div>
     </fieldset>
     <p class="event-form-error" id="blocker-error" role="alert" hidden></p>
+    <div class="time-bar" id="blocker-bar" role="progressbar" aria-label="Blocking progress" aria-valuemin="0" aria-valuemax="100" hidden><span></span></div>
     <div class="event-modal-actions">
       <strong id="blocker-status">Blocking is off</strong>
-      <button type="submit" class="keycap primary" id="blocker-start">Start blocking</button>
-      <button type="button" class="keycap primary" id="blocker-stop" hidden>Stop blocking</button>
+      <div class="control-row">
+        <button type="submit" class="keycap primary" id="blocker-start">Start blocking</button>
+        <button type="button" class="keycap primary" id="blocker-pause" hidden>Pause</button>
+        <button type="button" class="keycap" id="blocker-stop" hidden>Stop blocking</button>
+      </div>
     </div>
-    <small>Works in browsers that follow the Windows proxy setting. Blocking ends when you stop it, log out or close Kairos.</small>
+    <small>Works in browsers that follow the Windows proxy setting. Blocking ends when you stop it, log out or quit Kairos.</small>
   </form>
 </dialog>
 
@@ -1250,6 +1329,7 @@
     <section>
       <h3>1. Start every day in the daily note</h3>
       <p>Press <b>Today</b> to open a note named after today's date. Use it as your inbox: thoughts, meeting notes, ideas, tasks. You don't need to decide where anything belongs yet. Change what a new daily note starts with under <b>Commands → Edit daily note template</b>. <code>{{ '{{date}}' }}</code> is replaced with the date.</p>
+      <p>For other notes you write often, keep templates in a folder named <b>Templates</b> and use <b>Commands → Insert template</b>. <code>{{ '{{title}}' }}</code>, <code>{{ '{{date}}' }}</code> and <code>{{ '{{time}}' }}</code> are filled in.</p>
     </section>
     <section>
       <h3>2. Turn lines into calendar tasks</h3>
@@ -1262,40 +1342,43 @@
       <ul>
         <li><code>[[Note title]]</code> links to a note. Type <code>[[</code> for suggestions.</li>
         <li><code>[[Note#Heading]]</code> jumps to a section. <code>[[Note|text]]</code> shows different text.</li>
-        <li><code>![[Note]]</code> embeds another note inline.</li>
+        <li><code>![[Note]]</code> embeds another note inline. <code>![[Note#Heading]]</code> embeds one section.</li>
+        <li>Rest the pointer on a link to preview that note. <kbd>Alt</kbd>+<kbd>←</kbd> takes you back after following one.</li>
         <li>You can link to a note before it exists. It shows as a faint node in the graph until you write it.</li>
-        <li>Renaming a note updates every link to it.</li>
+        <li>Renaming a note updates every link to it. Titles can't contain <code>#</code>, <code>|</code>, <code>[</code> or <code>]</code>, because links use them.</li>
       </ul>
     </section>
     <section>
       <h3>4. Let backlinks do the organising</h3>
-      <p>The right panel lists every note that links to the one you're reading. <b>Unlinked mentions</b> finds places where the title appears as plain text. Link them with one click. Over time a project note collects its meetings, ideas and decisions without you moving anything.</p>
+      <p>The right panel lists every note that links to the one you're reading, and every note it links to. <b>Unlinked mentions</b> finds places where the title appears as plain text. Link them with one click. Over time a project note collects its meetings, ideas and decisions without you moving anything.</p>
     </section>
     <section>
       <h3>5. Tags, aliases and properties</h3>
-      <p>Write <code>#tag</code> anywhere. Nested tags like <code>#project/routine</code> work too. A block at the very top of a note adds properties:</p>
+      <p>Write <code>#tag</code> anywhere. Nested tags like <code>#project/kairos</code> work too. A block at the very top of a note adds properties:</p>
       <pre>---
 tags: [work, idea]
 aliases: [KA, Kairos app]
 ---</pre>
-      <p>Aliases make <code>[[RT]]</code> open this note.</p>
+      <p>Aliases make <code>[[KA]]</code> open this note.</p>
     </section>
     <section>
       <h3>6. Find anything fast</h3>
       <ul>
-        <li><kbd>Ctrl</kbd>+<kbd>K</kbd> jumps to any note by title or alias.</li>
-        <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> opens every notes command.</li>
+        <li><kbd>Ctrl</kbd>+<kbd>O</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd> jumps to any note by title or alias.</li>
+        <li><kbd>Ctrl</kbd>+<kbd>P</kbd> opens every notes command and shows its shortcut.</li>
+        <li><kbd>Ctrl</kbd>+<kbd>F</kbd> finds text in the open note.</li>
+        <li>Right-click a note or folder, or press its <b>⋯</b>, to rename, move, pin or delete it. Deleted notes stay in <b>⋯ → Trash</b> for 30 days.</li>
         <li>Search accepts <code>tag:work</code>, <code>path:Projects</code>, <code>"exact phrase"</code> and <code>-word</code> to exclude.</li>
         <li><b>Outline</b> in the right panel lists the headings of a long note. Pin the notes you open daily.</li>
       </ul>
     </section>
     <section>
       <h3>7. Use the graph to spot gaps</h3>
-      <p>Turn on <b>Local</b> to see only the current note's neighbours, up to 3 links away. Leave <b>Orphans</b> on to find notes nothing links to. Link them or delete them.</p>
+      <p><kbd>Ctrl</kbd>+<kbd>G</kbd> opens it. Scroll to zoom, drag the background to move around, and rest the pointer on a note to see only its links. The settings button can show tags, colour groups such as <code>#work</code> or <code>path:Projects</code>, or keep only the notes around the open one. Leave <b>Orphans</b> on to find notes nothing links to. The <b>Graph</b> tab in the right panel always shows the open note's neighbours.</p>
     </section>
     <section>
       <h3>8. Write comfortably</h3>
-      <p><kbd>Ctrl</kbd>+<kbd>B</kbd>/<kbd>I</kbd>/<kbd>L</kbd> for bold, italic and link. You can also use <code>==highlight==</code>, tables, footnotes <code>[^1]</code> and callouts like <code>&gt; [!tip] Title</code>. Switch between Source, Split and Reading, or press <b>Focus</b> to hide everything but the editor.</p>
+      <p><kbd>Ctrl</kbd>+<kbd>B</kbd>/<kbd>I</kbd>/<kbd>L</kbd> for bold, italic and link. You can also use <code>==highlight==</code>, tables, footnotes <code>[^1]</code> and callouts like <code>&gt; [!tip] Title</code>. Add <code>-</code> after the type, as in <code>[!tip]-</code>, to fold one. Text between <code>%%</code> marks shows only while editing. <kbd>Enter</kbd> continues a list, <kbd>Tab</kbd> indents it and <kbd>Ctrl</kbd>+<kbd>Enter</kbd> ticks a checkbox. <kbd>Ctrl</kbd>+<kbd>E</kbd> switches between editing and reading, and <b>Focus</b> hides everything but the editor.</p>
     </section>
     <section>
       <h3>A simple routine</h3>
@@ -1303,7 +1386,7 @@ aliases: [KA, Kairos app]
         <li><b>During the day:</b> capture everything in the daily note.</li>
         <li><b>End of day (5 min):</b> give dates to the checkboxes you'll act on so they reach the calendar. Copy anything worth keeping into a topic note and link it, e.g. <code>[[Project X]]</code>.</li>
         <li><b>Per project:</b> one note with a <code>## Next actions</code> checklist using dates.</li>
-        <li><b>Weekly:</b> open the graph with Orphans on, tidy loose notes, and review anything tagged <code>#later</code>.</li>
+        <li><b>Weekly:</b> choose <b>⋯ → Weekly review</b> for a note with the week's finished and slipped tasks, habits and focus time. To change its layout, make a note named <b>Weekly review</b> in your <b>Templates</b> folder, using <code>{{ '{{week}}' }}</code>, <code>{{ '{{score}}' }}</code>, <code>{{ '{{focus}}' }}</code>, <code>{{ '{{completed}}' }}</code>, <code>{{ '{{slipped}}' }}</code> and <code>{{ '{{habits}}' }}</code>. Then open the graph with Orphans on and tidy loose notes.</li>
       </ol>
       <p>Your notes are plain Markdown. <b>⋯ → Export</b> in the file list saves them all as a .zip, and Import brings .md or .zip files back in.</p>
     </section>

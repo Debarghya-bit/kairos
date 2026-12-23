@@ -189,6 +189,11 @@
   flex-direction: column;
 }
 
+/* It only takes the focus so typing works at once; it is not a control. */
+#calculator-root:focus-visible {
+  outline: 0;
+}
+
 .calculator-modal.is-custom-sized #calculator-root {
   flex: 1 0 auto;
   display: grid;
@@ -458,7 +463,7 @@
 .notes-workspace {
   --notes-left-w: 245px;
   --notes-right-w: 235px;
-  --notes-min-h: 600px;
+  --notes-h: 600px;
   --notes-split-left: 1fr;
   --notes-split-right: 1fr;
 }

@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 import json
 
 from sqlalchemy import event, text
+from sqlalchemy.orm import with_loader_criteria
 
 from ..extensions import db
 from ..models import Note
@@ -72,6 +73,13 @@ def delete_note_fts(note_id, session=None):
     target.execute(text("DELETE FROM note_fts WHERE note_id = :nid"), {"nid": note_id})
 
 
+@event.listens_for(db.session, "do_orm_execute")
+def _hide_trash(state):
+    """Every ORM read skips notes in the trash unless it asks with execution_options(with_trash=True)."""
+    if state.is_select and not state.is_column_load and not state.execution_options.get("with_trash"):
+        state.statement = state.statement.options(with_loader_criteria(Note, Note.deleted_at.is_(None)))
+
+
 @event.listens_for(Note, "before_insert")
 def _default_note_timestamps(_mapper, _connection, target):
     if target.created_at is None:
@@ -82,6 +90,8 @@ def _default_note_timestamps(_mapper, _connection, target):
 
 @event.listens_for(Note, "after_insert")
 def _index_inserted_note(_mapper, connection, target):
+    if target.deleted_at:  # a backup's trash
+        return
     connection.execute(
         text(
             "CREATE VIRTUAL TABLE IF NOT EXISTS note_fts USING fts5("

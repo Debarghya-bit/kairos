@@ -3,8 +3,7 @@ import { escapeHtml, formatRelativeTime } from '../text.js';
 
 export function createSidebar({
   treeEl, tagsEl, filterChipEl, sortEl, folderSelect,
-  onSelectNote, onDeleteNote, onPinNote, onCreateFolder, onRenameFolder,
-  onDeleteFolderRequest, onMoveNoteToFolder, onMoveFolder, onToggleTag, onClearFilters, onSortChange,
+  onSelectNote, onNoteMenu, onFolderMenu, onMoveNoteToFolder, onMoveFolder, onToggleTag, onClearFilters, onSortChange,
 }) {
   const collapsed = new Set(JSON.parse(localStorage.getItem(accountKey('routine.notes.collapsedFolders')) || '[]'));
   let folders = [];
@@ -13,6 +12,7 @@ export function createSidebar({
   let activeId = null;
   let activeFolder = null;
   let activeTag = null;
+  let searching = false;
   let dragPayload = null;
 
   const saveCollapsed = () => {
@@ -42,57 +42,49 @@ export function createSidebar({
     if (cur) folderSelect.value = cur;
   };
 
+  const MORE_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>';
+  const CHEVRON = '<svg class="folder-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+  const PIN_ICON = '<svg class="note-pin-badge" width="11" height="11" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="Pinned"><path d="M9 3h6l-1 6 4 4v2h-5v6l-1 1-1-1v-6H6v-2l4-4z"/></svg>';
+
   const noteItemHtml = note => {
-    const pinBadge = note.pinned ? '<span class="note-pin-badge" title="Pinned">★</span>' : '';
-    const relTime = formatRelativeTime(note.updated_at);
-    const metaHtml = relTime ? `<div class="note-item-meta">${escapeHtml(relTime)}</div>` : '';
+    const title = escapeHtml(note.title);
     const snippetHtml = (note.snippet || []).length
-      ? `<div class="note-snippet">${note.snippet.map(s => s.match ? `<mark>${escapeHtml(s.text)}</mark>` : escapeHtml(s.text)).join('')}</div>`
+      ? `<div class="note-snippet">${note.snippet.map(s => (s.match ? `<mark>${escapeHtml(s.text)}</mark>` : escapeHtml(s.text))).join('')}</div>`
       : '';
     return `
       <div class="note-item ${note.id === activeId ? 'is-active' : ''}" data-note-row="${note.id}" draggable="true">
-        <button type="button" class="note-select" data-note-id="${note.id}" title="${escapeHtml(note.title)}">
-          ${pinBadge}<span class="note-item-title">${escapeHtml(note.title)}</span>
+        <button type="button" class="note-select" data-note-id="${note.id}" title="${title}">
+          <span class="note-item-title">${title}</span>${note.pinned ? PIN_ICON : ''}
         </button>
-        <div class="note-item-actions">
-          <button type="button" class="icon-button note-pin-btn ${note.pinned ? 'is-pinned' : ''}" data-pin-note="${note.id}" title="${note.pinned ? 'Unpin' : 'Pin'}" aria-label="Pin ${escapeHtml(note.title)}">★</button>
-          <button type="button" class="icon-button delete-note" data-delete-note="${note.id}" aria-label="Delete ${escapeHtml(note.title)}">×</button>
-        </div>
-        ${metaHtml}
+        <span class="note-item-meta">${escapeHtml(formatRelativeTime(note.updated_at))}</span>
+        <button type="button" class="icon-button row-menu-btn" data-note-menu="${note.id}" aria-haspopup="menu" aria-label="Actions for ${title}">${MORE_ICON}</button>
         ${snippetHtml}
       </div>`;
   };
 
-  const renderFolderBranch = (parentId, byParent, notesByFolder, depth = 0) => {
-    const children = byParent.get(parentId) || [];
-    return children
-      .map(f => {
-        const isCollapsed = collapsed.has(f.id);
-        const fNotes = notesByFolder.get(f.id) || [];
-        const hasChildren = (byParent.get(f.id) || []).length > 0 || fNotes.length > 0;
-        const inner = isCollapsed
-          ? ''
-          : `${renderFolderBranch(f.id, byParent, notesByFolder, depth + 1)}${fNotes.map(noteItemHtml).join('')}`;
-        return `
-          <div class="folder-branch" data-folder-branch="${f.id}" style="--folder-depth:${depth}">
-            <div class="folder-row ${activeFolder === f.id ? 'is-active' : ''}" data-folder-drop="${f.id}" draggable="true" data-folder-drag="${f.id}">
-              <button type="button" class="icon-button folder-toggle" data-toggle-folder="${f.id}" aria-label="Toggle ${escapeHtml(f.name)}">${hasChildren ? (isCollapsed ? '▸' : '▾') : '·'}</button>
-              <button type="button" class="folder-name-btn" data-select-folder="${f.id}">${escapeHtml(f.name)}</button>
-              <div class="folder-actions">
-                <button type="button" class="icon-button" data-rename-folder="${f.id}" title="Rename folder" aria-label="Rename ${escapeHtml(f.name)}">✎</button>
-                <button type="button" class="icon-button" data-delete-folder="${f.id}" title="Delete folder" aria-label="Delete ${escapeHtml(f.name)}">×</button>
-              </div>
-            </div>
-            <div class="folder-children" ${isCollapsed ? 'hidden' : ''}>${inner}</div>
-          </div>`;
-      })
-      .join('');
-  };
+  const renderFolderBranch = (parentId, byParent, notesByFolder) => (byParent.get(parentId) || [])
+    .map(f => {
+      const open = !collapsed.has(f.id);
+      const name = escapeHtml(f.name);
+      const inner = open
+        ? renderFolderBranch(f.id, byParent, notesByFolder) + (notesByFolder.get(f.id) || []).map(noteItemHtml).join('')
+        : '';
+      return `
+        <div class="folder-branch" data-folder-branch="${f.id}">
+          <div class="folder-row" data-folder-drop="${f.id}" draggable="true" data-folder-drag="${f.id}">
+            <button type="button" class="folder-name-btn" data-toggle-folder="${f.id}" aria-expanded="${open}" title="${name}">${CHEVRON}<span>${name}</span></button>
+            <button type="button" class="icon-button row-menu-btn" data-folder-menu="${f.id}" aria-haspopup="menu" aria-label="Actions for folder ${name}">${MORE_ICON}</button>
+          </div>
+          <div class="folder-children" ${open ? '' : 'hidden'}>${inner || '<p class="folder-empty">Empty</p>'}</div>
+        </div>`;
+    })
+    .join('');
 
   const renderTree = () => {
     renderFilterChip();
     renderFolderSelect();
-    if (activeFolder !== null || activeTag) {
+    // A flat list: inside the tree, a hit in a closed folder would stay hidden.
+    if (activeFolder !== null || activeTag || searching) {
       treeEl.innerHTML = notes.length ? notes.map(noteItemHtml).join('') : '<p class="notes-empty">No matching notes.</p>';
       return;
     }
@@ -110,9 +102,9 @@ export function createSidebar({
       notesByFolder.get(fid).push(n);
     });
     const rootNotes = notesByFolder.get(null) || [];
-    const html = renderFolderBranch(null, byParent, notesByFolder, 0) +
-      `<div class="root-drop-zone" data-folder-drop="root">${rootNotes.map(noteItemHtml).join('')}</div>`;
-    treeEl.innerHTML = html || '<p class="notes-empty">No notes yet.</p>';
+    treeEl.innerHTML = folders.length || notes.length
+      ? `${renderFolderBranch(null, byParent, notesByFolder)}<div class="root-drop-zone" data-folder-drop="root">${rootNotes.map(noteItemHtml).join('')}</div>`
+      : '<p class="notes-empty">No notes yet.</p>';
   };
 
   const renderTags = () => {
@@ -142,33 +134,38 @@ export function createSidebar({
     });
   };
 
+  const setCollapsed = (fid, closed) => {
+    closed ? collapsed.add(fid) : collapsed.delete(fid);
+    saveCollapsed();
+  };
+
   treeEl.addEventListener('click', e => {
-    const del = e.target.closest('[data-delete-note]');
-    if (del) return onDeleteNote(Number(del.dataset.deleteNote));
-    const pin = e.target.closest('[data-pin-note]');
-    if (pin) return onPinNote(Number(pin.dataset.pinNote));
+    const menuBtn = e.target.closest('[data-note-menu], [data-folder-menu]');
+    if (menuBtn) {
+      const box = menuBtn.getBoundingClientRect();
+      const { noteMenu, folderMenu } = menuBtn.dataset;
+      if (noteMenu) onNoteMenu(Number(noteMenu), box.left, box.bottom + 4, menuBtn);
+      else onFolderMenu(Number(folderMenu), box.left, box.bottom + 4, menuBtn);
+      return;
+    }
     const noteBtn = e.target.closest('[data-note-id]');
     if (noteBtn) return onSelectNote(Number(noteBtn.dataset.noteId));
-
-    const tog = e.target.closest('[data-toggle-folder]');
-    if (tog) {
-      const fid = Number(tog.dataset.toggleFolder);
-      collapsed.has(fid) ? collapsed.delete(fid) : collapsed.add(fid);
-      saveCollapsed();
+    const toggle = e.target.closest('[data-toggle-folder]');
+    if (toggle) {
+      const fid = Number(toggle.dataset.toggleFolder);
+      setCollapsed(fid, !collapsed.has(fid));
       renderTree();
-      return;
+      treeEl.querySelector(`[data-toggle-folder="${fid}"]`)?.focus({ preventScroll: true });
     }
-    const selF = e.target.closest('[data-select-folder]');
-    if (selF) {
-      const fid = Number(selF.dataset.selectFolder);
-      activeFolder = activeFolder === fid ? null : fid;
-      onClearFilters({ folder: activeFolder, tag: activeTag });
-      return;
-    }
-    const renF = e.target.closest('[data-rename-folder]');
-    if (renF) return onRenameFolder(Number(renF.dataset.renameFolder));
-    const delF = e.target.closest('[data-delete-folder]');
-    if (delF) return onDeleteFolderRequest(Number(delF.dataset.deleteFolder));
+  });
+
+  treeEl.addEventListener('contextmenu', e => {
+    const note = e.target.closest('[data-note-row]');
+    const folder = e.target.closest('[data-folder-drag]');
+    if (!note && !folder) return;
+    e.preventDefault();
+    if (note) onNoteMenu(Number(note.dataset.noteRow), e.clientX, e.clientY, note.querySelector('.note-select'));
+    else onFolderMenu(Number(folder.dataset.folderDrag), e.clientX, e.clientY, folder.querySelector('.folder-name-btn'));
   });
 
   treeEl.addEventListener('dragstart', e => {
@@ -228,7 +225,8 @@ export function createSidebar({
   sortEl.addEventListener('change', () => onSortChange(sortEl.value));
 
   return {
-    setData: ({ notes: nextNotes, folders: nextFolders, tags: nextTags }) => {
+    setData: ({ notes: nextNotes, folders: nextFolders, tags: nextTags, searching: nextSearching = searching }) => {
+      searching = nextSearching;
       if (nextNotes !== undefined) notes = nextNotes;
       if (nextFolders !== undefined) folders = nextFolders;
       if (nextTags !== undefined) tags = nextTags;
@@ -237,17 +235,37 @@ export function createSidebar({
     },
     setActiveId: id => { activeId = id; syncSelection(); },
     setFilters: ({ folder, tag }) => { activeFolder = folder; activeTag = tag; renderTree(); renderTags(); },
-    updateNoteInPlace: updated => {
-      const item = notes.find(n => n.id === updated.id);
-      if (item) {
-        item.title = updated.title;
-        item.pinned = updated.pinned;
-        item.folder_id = updated.folder_id;
-        if (updated.updated_at !== undefined) item.updated_at = updated.updated_at;
-        syncSelection();
-      }
+    updateNoteInPlace: ({ id, title, pinned, folder_id, updated_at }) => {
+      const item = notes.find(n => n.id === id);
+      if (!item) return;
+      Object.assign(item, { title, pinned, folder_id, updated_at });
+      syncSelection();
     },
-    getNotes: () => notes,
-    getFolders: () => folders,
+    /** The title being typed, shown before it is saved. The note itself is untouched until then. */
+    showDraftTitle: (id, title) => {
+      const span = treeEl.querySelector(`[data-note-row="${id}"] .note-item-title`);
+      if (span) span.textContent = title;
+    },
+    /** Open the folders around a note and bring it into view. */
+    reveal: id => {
+      let fid = notes.find(n => n.id === id)?.folder_id;
+      let changed = false;
+      while (fid) {
+        if (collapsed.has(fid)) {
+          setCollapsed(fid, false);
+          changed = true;
+        }
+        fid = folders.find(f => f.id === fid)?.parent_id;
+      }
+      if (changed) renderTree();
+      treeEl.querySelector(`[data-note-row="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+    },
+    /** Close every folder, or open them all when they are all closed. */
+    toggleAll: () => {
+      const allClosed = folders.every(f => collapsed.has(f.id));
+      folders.forEach(f => (allClosed ? collapsed.delete(f.id) : collapsed.add(f.id)));
+      saveCollapsed();
+      renderTree();
+    },
   };
 }
