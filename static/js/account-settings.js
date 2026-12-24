@@ -70,6 +70,7 @@ export function initAccountSettings() {
     const form = event.target.closest?.('[data-account-settings]');
     if (!form) return;
     const status = form.nextElementSibling;
+    status.textContent = ''; // "Saved." was about the change before
     if (!form.reportValidity()) return;
     // The whole card goes along: hours belong together, so one of them alone may not be valid.
     const values = Object.fromEntries(FIELDS[form.dataset.accountSettings].map(([key, , type, , , scale = 1]) => {

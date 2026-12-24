@@ -254,11 +254,12 @@ WENT_WRONG = r"""
   await until('deleted', `document.querySelector('#save-status').textContent === 'Folder deleted.'`);
   same('after deleting it', await beside(), []);
 
-  // A link finds a note whose title was too long to be kept whole.
+  // A link finds a note whose title was too long to be kept whole, and its own text is shown as it was written.
   const long = 'How '.repeat(30) + 'it ends';
   const target = await ask('/api/notes', 'POST', { title: long });
-  const source = await ask('/api/notes', 'POST', { title: 'Source', content: `[[${long}]]` });
+  const source = await ask('/api/notes', 'POST', { title: 'Source', content: `[[${long}|==a== \\#1]] ==b==` });
   await tell('open-note', { id: source.id });
+  await until('the preview', `document.querySelector('#note-preview').textContent.trim() === '==a== #1 b'`);
   await click('#outgoing-links .wikilink:not(.is-unresolved)');
   await until('the linked note', `document.querySelector('#note-title').value === ${JSON.stringify(target.title)}`);
 
@@ -326,6 +327,15 @@ WENT_WRONG = r"""
   await until('the snoozed notice', `document.querySelector('.notify-toast') !== null`);
   same('after the snooze', await notices(), ['clash with View']);
 
+  // "Saved." is about the last change: it goes when the next one can't be saved.
+  await open('settings');
+  const planning = `document.querySelector('[data-account-settings="plan"]')`;
+  await until('the settings', `${planning}.elements.session.value === '90'`);
+  await set('[data-account-settings="plan"] [name="session"]', '60');
+  await until('saved', `${planning}.nextElementSibling.textContent === 'Saved.'`);
+  await set('[data-account-settings="plan"] [name="session"]', '5');
+  same('5 minutes are too short', await js(`${planning}.nextElementSibling.textContent`), '');
+
   // The hormone curves peak in the ovulatory phase, also when the period is late. The server has the real date.
   const start = new Date(Date.now() - 39 * 86400000).toLocaleDateString('sv');
   const { summary } = await ask('/api/cycle/period', 'POST', { start, days: 5 });
@@ -338,12 +348,41 @@ WENT_WRONG = r"""
   const [from, to] = summary.phase_ranges.ovulatory;
   same(`the peak on day ${peak} is in ${from}-${to}`, peak >= from && peak <= to, true);
 
+  // What the home page and the analytics say about the cycle follows the log, also when it is cleared.
+  const cycleTexts = async (phase, chart) => {
+    await open('home');
+    await until(`home: ${phase}`, `document.querySelector('#home-cycle-phase').textContent.startsWith('${phase}')`);
+    await open('analytics');
+    await until(`analytics: ${chart}`, `document.querySelector('#cycle-chart-sub').textContent.startsWith('${chart}')`);
+  };
+  await cycleTexts('Day 40', 'Last 6 months');
+  for (let n = 0; n < 5; n++) await ask(`/api/cycle/day/${new Date(Date.parse(start) + n * 86400000).toISOString().slice(0, 10)}`, 'PUT', {});
+  await cycleTexts('Log a period', 'Log your periods');
+  await ask('/api/cycle/period', 'POST', { start, days: 5 });
+  await cycleTexts('Day 40', 'Last 6 months');
+
   // Kairos stays open for a week: the report shows the new one.
   await open('analytics');
   await click('[data-analytics-tab="report"]');
   const week = await until('the report', `document.querySelector('#report-range').textContent`);
   await later(7 * 24 * 60);
   await until('the next week', `document.querySelector('#report-range').textContent !== ${JSON.stringify(week)}`);
+
+  // The quick-add box closes a moment after a task was added, but not on the next one that is being typed.
+  await send('Page.navigate', { url: `${base}/quick-add` });
+  await middle('#quick-input');
+  await js(`{ window.putAway = 0; window.pywebview = { api: { close: () => { window.putAway += 1; } } }; }`);
+  const add = async () => {
+    await click('#quick-form [type="submit"]');
+    await until('it is added', `document.querySelector('#quick-preview').textContent.startsWith('Added')`);
+  };
+  await type('#quick-input', 'Water plants');
+  await add();
+  await type('#quick-input', 'Feed the cat');
+  await sleep(1000);
+  same('it stays open', [await js('window.putAway'), await js(`document.querySelector('#quick-input').value`)], [0, 'Feed the cat']);
+  await add();
+  await until('it closes', 'window.putAway === 1');
 """
 
 END = r"""

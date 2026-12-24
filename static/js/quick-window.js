@@ -23,7 +23,7 @@ if (form) {
       new BroadcastChannel('routine-tasks').postMessage('changed');
       form.reset();
       preview.textContent = `Added “${task.content}” on ${task.date}${task.start_time ? ` at ${task.start_time}` : ''}`;
-      setTimeout(close, 900);
+      setTimeout(() => { if (!input.value.trim()) close(); }, 900); // the next task may be half typed by now
     } catch (err) {
       preview.textContent = err.message;
       preview.classList.add('is-error');

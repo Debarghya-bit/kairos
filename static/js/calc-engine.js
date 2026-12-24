@@ -122,7 +122,7 @@ export function evaluate(expression, { angle = 'DEG', ans = 0 } = {}) {
       if ((op === '/' || op === 'mod') && right === 0) {
         throw new CalcError('Cannot divide by zero');
       }
-      left = op === '*' ? val(left) * right : op === '/' ? val(left) / right : trimNoise(val(left) % right, val(left));
+      left = op === '*' ? val(left) * right : op === '/' ? val(left) / right : remainder(val(left), right);
     }
     return left;
   }
@@ -342,6 +342,12 @@ function round(value) {
 function trimNoise(value, largest) {
   const decimals = 14 - Math.floor(Math.log10(Math.abs(largest)));
   return decimals >= 0 && decimals <= 100 ? Number(value.toFixed(decimals)) : value;
+}
+
+/** 1 mod 0.1 is 0. Plain % leaves almost another 0.1, because 0.1 is not exact. */
+function remainder(a, b) {
+  const rest = trimNoise(a % b, a);
+  return Math.abs(rest) === Math.abs(trimNoise(b, a)) ? 0 : rest;
 }
 
 const BMI_CATEGORIES = [

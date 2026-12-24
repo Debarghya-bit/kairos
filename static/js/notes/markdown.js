@@ -130,7 +130,6 @@ function transformInlineTokens(text, knownTitlesSet, phPrefix, allPlaceholders) 
     return token;
   };
   let out = text.replace(/\\(\[\[|#)/g, (_, ch) => stash(escapeHtml(ch)));
-  out = out.replace(/==(?=\S)([^=\n]*[^=\s])==/g, (_, inner) => `${stash('<mark class="md-highlight">')}${inner}${stash('</mark>')}`);
   out = out.replace(/(!?)\[\[([^\[\]\n]+?)\]\]/g, (_, bang, inner) => {
     const [targetPart, displayPart] = inner.split('|');
     const [rawTarget, rawHeading] = (targetPart || '').split('#');
@@ -145,6 +144,7 @@ function transformInlineTokens(text, knownTitlesSet, phPrefix, allPlaceholders) 
     const cls = resolved ? 'wikilink' : 'wikilink is-unresolved';
     return stash(`<a href="#" class="${cls}" data-wikilink-target="${escapeHtml(target)}" data-wikilink-heading="${escapeHtml(heading)}">${escapeHtml(label)}</a>`);
   });
+  out = out.replace(/==(?=\S)([^=\n]*[^=\s])==/g, (_, inner) => `${stash('<mark class="md-highlight">')}${inner}${stash('</mark>')}`);
   out = tagsToButtons(out, stash);
   out = out.replace(/\[\^([A-Za-z0-9_-]+)\]/g, (_, fid) => stash(`<sup class="md-footnote-ref">[${escapeHtml(fid)}]</sup>`));
   return out;
@@ -241,9 +241,10 @@ export function renderMarkdownToElement(container, markdown, knownTitlesSet = ne
   const phPrefix = `@@NPH${Math.random().toString(36).slice(2, 8)}_`;
   const { body, bodyStartLine } = splitFrontmatter(markdown);
   const { mdText, placeholders } = preprocessMarkdown(body, bodyStartLine, knownTitlesSet, phPrefix);
-  let html = getMd().render(mdText, { offset: bodyStartLine });
+  const html = getMd().render(mdText, { offset: bodyStartLine });
   const phRe = new RegExp(`${phPrefix}(\\d+)@@`, 'g');
-  html = html.replace(phRe, (_, idx) => placeholders[Number(idx)] ?? '');
-  container.innerHTML = sanitize(html);
+  // A placeholder can stand inside another one, for example a \# in the text of a link.
+  const fill = part => part.replace(phRe, (_, idx) => fill(placeholders[Number(idx)] ?? ''));
+  container.innerHTML = sanitize(fill(html));
   postprocess(container);
 }

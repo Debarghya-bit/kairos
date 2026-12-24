@@ -658,7 +658,8 @@ def test_report_numbers_and_insights():
     texts = " ".join(i["text"] for i in report["insights"])
     assert "typically 100% over the estimate" in texts and "50% of the tasks on days planned over your limit and 100%" in texts and "in the morning: 100%" in texts
     assert all("2026-12-01 to 2026-12-30" in i["basis"] for i in report["insights"])
-    for bad in ("start=x&end=y", "start=2026-12-02&end=2026-12-01", "start=2020-01-01&end=2026-01-01", "start=2026-12-01&end=2026-12-02&priority=Huge"):
+    for bad in ("start=x&end=y", "start=2026-12-02&end=2026-12-01", "start=2020-01-01&end=2026-01-01", "start=2026-12-01&end=2026-12-02&priority=Huge",
+                "start=0001-01-01&end=0001-12-31", "start=1969-12-30&end=1969-12-31", "start=9999-12-31&end=9999-12-31"):
         assert client.get(f"/api/reports?{bad}").status_code == 400
 
 

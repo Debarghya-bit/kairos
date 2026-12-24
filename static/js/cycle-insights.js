@@ -17,6 +17,9 @@ const TIP = {
 export function initCycleInsights() {
   if (document.querySelector('meta[name="user-gender"]')?.content !== 'female') return;
   let chart = null;
+  // What the page says while no period is logged; clearing the log brings it back.
+  const phaseHint = document.querySelector('#home-cycle-phase')?.textContent;
+  const chartText = document.querySelector('#cycle-chart-sub')?.textContent;
 
   const load = async () => {
     try {
@@ -29,7 +32,12 @@ export function initCycleInsights() {
   const renderHome = data => {
     const phaseEl = document.querySelector('#home-cycle-phase');
     const tipEl = document.querySelector('#home-cycle-tip');
-    if (!phaseEl || !data?.has_data || !data.phase) return;
+    if (!phaseEl || !data) return;
+    if (!data.phase) {
+      phaseEl.textContent = phaseHint;
+      tipEl.textContent = '';
+      return;
+    }
     phaseEl.textContent = `Day ${data.cycle_day} · ${LABEL[data.phase]} phase`;
     const mine = data.phases[data.phase];
     const all = PHASES.map(p => data.phases[p]).filter(p => p.days);
@@ -51,7 +59,7 @@ export function initCycleInsights() {
     if (!canvas || !data || !document.querySelector('#view-analytics.is-active')) return;
     if (!chartReady(() => renderChart(data))) return;
     const sub = document.querySelector('#cycle-chart-sub');
-    if (!data.has_data && sub) sub.textContent = 'Log your periods in the Cycle tab to compare phases.';
+    if (sub) sub.textContent = data.has_data ? chartText : 'Log your periods in the Cycle tab to compare phases.';
     const v = cssVars();
     chart?.destroy();
     chart = new window.Chart(canvas, {

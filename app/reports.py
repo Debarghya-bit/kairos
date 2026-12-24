@@ -247,6 +247,8 @@ def report():
     priority = request.args.get("priority") or None
     if priority and priority not in PRIORITIES:
         return jsonify({"error": "Priority must be High, Medium or Low."}), 400
+    if start.year < 1971 or end.year > 2999:  # Windows can't work out clock times outside these years
+        return jsonify({"error": "Choose a period between the years 1971 and 2999."}), 400
     if not 0 <= (end - start).days < MAX_DAYS:
         return jsonify({"error": "Choose a period of up to two years that ends after it starts."}), 400
     if project_id is not None and not Project.query.filter_by(id=project_id, user_id=current_user.id).first():

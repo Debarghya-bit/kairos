@@ -582,6 +582,7 @@ def test_frontend_logic():
       same('long whole numbers stay exact', evaluate('1234567890123+1'), 1234567890124);
       for (const [sum, want] of [
         ['0.1+0.2', 0.3], ['0.1+0.2-0.3', 0], ['1000.1-1000', 0.1], ['(1000.1-1000)-0.1', 0], ['200*1.1', 220], ['0.9 mod 0.3', 0], ['814 mod 0.666', 0.148],
+        ['1 mod 0.1', 0], ['10 mod 0.025', 0], ['-1 mod 0.1', 0], ['1 mod 0.3', 0.1],
         ['sin(180)', 0], ['cos(90)', 0], ['tan(180)', 0], ['sin(36000030)', 0.5], ['sqrt(2)^2-2', 0], ['asin(0.5)', 30],
       ]) same('rounding noise goes: ' + sum, evaluate(sum), want);
       for (const [sum, want] of [
