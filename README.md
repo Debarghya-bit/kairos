@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/overview.png" alt="The Kairos overview page: today's tasks, the next task, quick add and the daily goal" width="860">
+  <img src="docs/overview.png" alt="The Kairos overview page: today's tasks, the next task, quick add and what needs attention" width="860">
 </p>
 
 Kairos runs entirely on your own computer. Your data is stored in an encrypted local database, and the app has no cloud service, online account or telemetry. It needs no installer, and it can also run as a local web app in your browser.
@@ -80,7 +80,7 @@ Kairos runs entirely on your own computer. Your data is stored in an encrypted l
 ### Planning
 
 - **Plan** (in the calendar) suggests a time for every task that has a day but no time. It looks at deadlines, estimates, priorities, what a task waits for, your working and focus hours, breaks and the most work you want in a day, and says why it chose each time.
-- When something slips or a new event gets in the way, it suggests new times for just those tasks. You accept all, some or none of them.
+- When something slips or a new event gets in the way, it suggests new times for just those tasks. You accept all, some or none of them. For a repeating task, only that day moves.
 - Events, pinned times and deadlines are never moved. Every applied plan can be undone.
 - In **Settings → Planning** you choose whether Kairos only shows problems, suggests times, or also fills in times by itself for tasks with an estimate. It never moves a time that is already set.
 
@@ -308,7 +308,7 @@ static/               Styles, scripts, fonts, animations and vendored libraries
 templates/            Jinja templates
 tests/                Test suite
 tools/kairos_anim/    Animation source
-docs/                 Images for this page
+docs/                 Picture for this page and the engineering report
 windows/              Windows-only features
   backdrop.py         Windows 11 acrylic window effect
   site_blocker.py     Website blocking through the Windows proxy setting
