@@ -58,12 +58,13 @@ HELPERS = r"""
     }
     throw new Error(`Never happened: ${what}. Errors on the page: ${problems.join(' | ') || 'none'}`);
   };
-  /** The middle of an element that can really be clicked: visible, enabled, nothing in front of it, and no longer moving. */
+  /** The middle of an element that can really be clicked: visible, enabled, nothing in front of it, and no longer moving.
+      A new page has to be painted first: the browser drops clicks that come earlier. */
   const middle = async selector => {
     for (let before = {}; ; await sleep(60)) {
       const now = await until(`${selector} can be clicked`, `(() => {
         const el = document.querySelector(${JSON.stringify(selector)});
-        if (document.readyState !== 'complete' || !el || el.disabled) return null;
+        if (document.readyState !== 'complete' || !performance.getEntriesByType('paint').length || !el || el.disabled) return null;
         el.scrollIntoView({ block: 'nearest' });
         const box = el.getBoundingClientRect();
         const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -326,6 +327,11 @@ WENT_WRONG = r"""
   await later(60);
   await until('the snoozed notice', `document.querySelector('.notify-toast') !== null`);
   same('after the snooze', await notices(), ['clash with View']);
+
+  // The buttons of a habit stay inside its row.
+  await open('habits');
+  await until('the habit', `document.querySelector('.habit-actions') !== null`);
+  same('the row is wide enough', await js(`(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth)(document.querySelector('.habit-actions').parentElement)`), true);
 
   // "Saved." is about the last change: it goes when the next one can't be saved.
   await open('settings');

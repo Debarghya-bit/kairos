@@ -291,7 +291,7 @@ button.gcal-event-title { font-weight: 600; }
 .board-card small { display: block; color: var(--muted); }
 
 .timeline { display: grid; gap: 4px; }
-.timeline-head, .timeline-row { display: grid; grid-template-columns: minmax(90px, 200px) minmax(0, 1fr); align-items: center; gap: var(--space-3); }
+.timeline-head, .timeline-row { display: grid; grid-template-columns: minmax(90px, min(200px, 40%)) minmax(0, 1fr); align-items: center; gap: var(--space-3); }
 .timeline-head { color: var(--muted); font-size: 0.8rem; }
 .timeline-head > div { display: flex; justify-content: space-between; }
 .timeline-name { overflow: hidden; font-size: 0.86rem; text-overflow: ellipsis; white-space: nowrap; }

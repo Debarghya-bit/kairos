@@ -1732,6 +1732,11 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
+  min-width: 0;
+}
+
+.analytics-ctrl-group select {
+  max-width: 100%;
 }
 
 .analytics-segmented {
@@ -1912,7 +1917,7 @@
 
 .prio-chart-layout {
   display: grid;
-  grid-template-columns: 140px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 140px) minmax(max-content, 1fr);
   align-items: center;
   gap: var(--space-4);
 }
