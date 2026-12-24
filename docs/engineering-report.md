@@ -187,8 +187,7 @@ Three checks of the whole code followed. What they and the final check of the `.
 ## 14. Outstanding
 
 - Import one real export each from Google Calendar, Outlook and Apple Calendar.
-- Retake `docs/overview.png`: the picture in the README shows the old home page.
-- Closing Kairos sometimes writes a socket error to the log: the page's last request can arrive while the server stops. No effect was seen. The code for closing was not changed.
+- Closing Kairos sometimes writes a socket error to the log: the page's last request can arrive while the server stops. No effect was seen.
 
 **Release decision:** no known security or data-loss problem blocks a release. Section 14 lists what to try first.
 
