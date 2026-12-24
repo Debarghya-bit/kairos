@@ -1,15 +1,15 @@
 # Kairos engineering report, 24 December 2026
 
-All work is uncommitted on `main`, on top of `22468fe`.
+The work is on the branch `planning-and-fixes`, on top of `22468fe` (`main`).
 
 ## 1. Summary
 
 Kairos now has projects, a scheduling engine, a planner that repairs a slipped day, reports with insights, configurable reminders, real repeat rules and a safer restore. They share one task record, one calendar and one set of settings.
 
-- **Tests:** 187 pass, none fail (131 before the work). Four original tests had their expectations changed, see section 12.
+- **Tests:** 209 pass, none fail (131 before the work). Four original tests had their expectations changed, see section 12.
 - **Existing data:** an old database is upgraded in place, after a checked copy is made. This was tested on copies, never on the real database.
 - **Security:** no critical or high-severity problem was found. One medium one was fixed.
-- **Desktop app:** `release\Kairos.exe` is rebuilt, and the main new screens were tried in its own window.
+- **Desktop app:** `release\Kairos.exe` is rebuilt, and every page was tried in its own window.
 
 ## 2. Architecture before the work
 
@@ -62,7 +62,7 @@ The structure was sound, so nothing was rewritten. The main debt:
 
 - **Backend:** `recurrence.py`, `scheduler.py`, `planner.py`, `projects.py`, `focus.py`, `reports.py`, `dashboard.py`, `reminders.py`, `settings.py` in `app/`
 - **Page:** `planner.js`, `projects.js`, `report.js`, `reminders.js`, `account-settings.js`, `task-plan-fields.js` in `static/js/`, and `static/css/planning.css`
-- **Tests:** `test_planning.py`, `test_data_safety.py`, `test_reminders.py`, `schema_v1.sql` in `tests/`
+- **Tests:** `test_planning.py`, `test_data_safety.py`, `test_reminders.py`, `test_browser.py`, `schema_v1.sql` in `tests/`
 - **Documentation:** this report
 
 ## 6. Database changes
@@ -147,16 +147,18 @@ Same computer, same data: 5,000 tasks, 1,500 notes, 10 habits and 365 days of hi
 | --- | --- |
 | Original suite, before the work | 131 passed |
 | Original test files against the new code | Only the four in section 12 fail |
-| Full suite after the work, in four parallel parts | 187 passed: 21, 61, 85 and 20 |
+| Full suite after the work, in six parallel parts | 209 passed: 23, 62, 76, 24, 22 and 2 |
 | `tests/check_contrast.py` | 352 colour pairs pass |
 | `node --check` on every page script | No errors |
 | `desktop.py --smoke-test`, and the same with the rebuilt `Kairos.exe` | Exit code 0 each time |
 | Rebuilt `Kairos.exe` on a copy of an old database | Upgraded with a copy made first; 5,000 tasks and 1,501 notes readable |
 | In the window of `Kairos.exe` | Plan, apply and undo, dragging a board card, all calendar views, report saved as a note, backup made and checked; no script errors |
+| Both tests of `tests/test_browser.py`, in the window of `Kairos.exe` | Passed. After that every page, tool and theme was opened, and a backup was made and restored |
+| `Kairos.exe` on data made by the version on `main` | Upgraded; tasks, notes, habits and the cycle log are there, and planning works on them |
 | Windows notification | Same desktop code run from source with a listener: Windows reported it as shown |
 | In the browser | Every screen, dark and light, and at phone width; no script errors |
 
-After the last full run, only this documentation changed.
+After the last full run, only a comment and this documentation changed.
 
 ## 12. Test results in detail
 
@@ -170,6 +172,8 @@ Defects found during this work, each with a test unless noted:
 - The project page was too wide for a phone (checked in the app only).
 - A task without an estimate lost its length when the planner moved it: an hour became 30 minutes.
 - In the week view, "1 of 2" and "due" hid the title of a split task (checked in the app only).
+
+Three checks of the whole code followed. What they and the final check of the `.exe` found is fixed in the commits after `b137a5c`; their messages say what was wrong.
 
 ## 13. Known limitations
 
@@ -192,4 +196,3 @@ Defects found during this work, each with a test unless noted:
 
 1. Update Flask to 3.1.1 or later.
 2. Add a setting that blocks images from other websites in notes.
-3. Add click-through tests for the main screens, which are now checked by hand.
