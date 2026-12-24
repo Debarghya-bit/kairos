@@ -217,6 +217,14 @@ WENT_WRONG = r"""
   await task('Plant roses');
   await until('the field is empty', `document.querySelector('[data-add="task"] input').value === ''`);
 
+  // The Kairos window sends this before it closes (windows/tray.py): what was just typed is saved at once.
+  await open('notes');
+  await js(`{ const real = fetch; window.sent = []; window.fetch = (url, options = {}) => { sent.push([options.method, options.keepalive, options.body]); return real(url, options); }; }`);
+  await type('#notepad', 'Typed at the end. ');
+  await js(`dispatchEvent(new Event('pagehide'))`);
+  await until('the note was sent', `sent.some(([method, last, body]) => method === 'PATCH' && last && body.includes('Typed at the end.'))`);
+  await open('projects');
+
   // A note made in a project is in the list and in the tabs of Notes, which was open before.
   await click('[data-project-tab="notes"]');
   await click('[data-project-action="new-note"]');

@@ -4,6 +4,7 @@ import ctypes
 import json
 import logging
 import threading
+import time
 from ctypes import wintypes
 from pathlib import Path
 
@@ -13,6 +14,7 @@ HOTKEY_LABEL = "Ctrl+Alt+K"
 _MODIFIERS, _KEY = 0x4001 | 0x2, ord("K")  # Alt + "do not repeat while held", Ctrl
 _WM_HOTKEY, _WM_QUIT = 0x0312, 0x0012
 DEFAULTS = {"hotkey": True, "tray": False}
+SAVE_SECONDS = 0.3  # for the page's last requests, before its window closes
 
 logger = logging.getLogger("kairos.desktop.tray")
 
@@ -126,13 +128,16 @@ class Companion:
         self._icon = icon
 
         def closing(_sender, args):
-            # Only the user's own click on X goes to the tray: never hold up a Windows shutdown.
-            if self._options["tray"] and not self._quitting and args.CloseReason == WinForms.CloseReason.UserClosing:
-                args.Cancel = True
-                form.Hide()
-                if not self._told:
-                    self._told = True
-                    icon.ShowBalloonTip(4000, "Kairos is still running", "Click this icon to open it again.", WinForms.ToolTipIcon.Info)
+            # Only the user's own click on X goes to the tray or waits for a save: never hold up a Windows shutdown.
+            if self._quitting or args.CloseReason != WinForms.CloseReason.UserClosing:
+                return
+            args.Cancel = True
+            form.Hide()
+            if not self._options["tray"]:
+                self._later(self.quit)()
+            elif not self._told:
+                self._told = True
+                icon.ShowBalloonTip(4000, "Kairos is still running", "Click this icon to open it again.", WinForms.ToolTipIcon.Info)
 
         def closed(_sender, _args):
             icon.Visible = False  # otherwise Windows keeps a dead icon until the pointer passes over it
@@ -165,6 +170,11 @@ class Companion:
 
     def quit(self) -> None:
         self._quitting = True
+        self._window.hide()
+        # Closing the window ends the sign-in before the page hears of it, and its last save is refused. So tell it first,
+        # in a thread of its own: a page that hangs must not keep Kairos open.
+        self._later(lambda: self._window.run_js("dispatchEvent(new Event('pagehide'))"))()
+        time.sleep(SAVE_SECONDS)
         self._window.destroy()
 
     @staticmethod

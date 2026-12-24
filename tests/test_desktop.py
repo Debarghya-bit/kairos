@@ -1,15 +1,22 @@
-"""The desktop shell without a window: its port, and the quick-add box and notifications of the tray."""
+"""The desktop shell without a window: its port, closing it, and the quick-add box and notifications of the tray."""
 
 import logging
 import os
 import socket
 import sys
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
 import desktop
 from windows import tray
+
+
+class Handlers(list):
+    """A .NET event: handlers are added with +=."""
+
+    __iadd__ = lambda self, handler: self.append(handler) or self
 
 
 def test_a_second_kairos_gets_its_own_port(monkeypatch):
@@ -39,14 +46,11 @@ def test_the_log_stays_small(monkeypatch, tmp_path):
 
 
 def test_the_hotkey_still_works_after_the_box_was_closed_from_outside(monkeypatch, tmp_path):
-    class Closed(list):
-        __iadd__ = lambda self, handler: self.append(handler) or self
-
     boxes = []
 
     def create_window(*_args, **_kw):
         handle = SimpleNamespace(ToInt64=lambda: len(boxes))
-        boxes.append(SimpleNamespace(native=SimpleNamespace(Handle=handle), events=SimpleNamespace(closed=Closed())))
+        boxes.append(SimpleNamespace(native=SimpleNamespace(Handle=handle), events=SimpleNamespace(closed=Handlers())))
         return boxes[-1]
 
     monkeypatch.setitem(sys.modules, "webview", SimpleNamespace(create_window=create_window))
@@ -59,6 +63,32 @@ def test_the_hotkey_still_works_after_the_box_was_closed_from_outside(monkeypatc
         handler()
     companion.open_quick_add()
     assert len(boxes) == 2
+
+
+def test_the_page_hears_that_kairos_closes_while_it_is_still_signed_in(monkeypatch, tmp_path):
+    system = MagicMock()
+    for name, module in (("System", system), ("System.Windows", system.Windows), ("System.Windows.Forms", system.Windows.Forms), ("System.Drawing", system.Drawing)):
+        monkeypatch.setitem(sys.modules, name, module)
+    reasons, done = system.Windows.Forms.CloseReason, []
+    monkeypatch.setattr(tray, "time", SimpleNamespace(sleep=lambda _seconds: done.append("wait")))
+    monkeypatch.setattr(tray.Companion, "_later", staticmethod(lambda action: lambda *_: action()))
+    form = SimpleNamespace(Hide=lambda: None, FormClosing=Handlers(), FormClosed=Handlers())
+    window = SimpleNamespace(native=form, hide=lambda: done.append("hide"), run_js=done.append, destroy=lambda: done.append("destroy"))
+    companion = tray.Companion(window, "http://x", tmp_path / "i.ico", tmp_path / "desktop.json")
+    companion._build_icon()
+
+    def held_up(reason):
+        args = SimpleNamespace(CloseReason=reason, Cancel=False)
+        form.FormClosing[0](None, args)
+        return args.Cancel
+
+    companion.set_option("tray", True)
+    assert held_up(reasons.UserClosing) and done == []  # only hidden
+    companion.set_option("tray", False)
+    assert not held_up(reasons.WindowsShutDown) and done == []
+    assert held_up(reasons.UserClosing)
+    assert done == ["hide", "dispatchEvent(new Event('pagehide'))", "wait", "destroy"]
+    assert not held_up(reasons.UserClosing)  # now it really closes
 
 
 def test_windows_is_only_told_when_the_window_is_not_in_front(monkeypatch, tmp_path):
