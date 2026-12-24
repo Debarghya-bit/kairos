@@ -84,7 +84,13 @@ export function createEditor({ elements, getKnownTitles, onSaved, onOpenNote, on
     saveError = '';
     setStatus('Saving…');
     try {
-      const saved = await updateNote(snap.id, { title: snap.title, content: snap.content }, expected, { keepalive });
+      const save = () => updateNote(snap.id, { title: snap.title, content: snap.content }, expected, { keepalive });
+      const saved = await save().catch(err => {
+        const now = err.status === 409 && err.data.server_note;
+        if (!now || activeNote?.id !== snap.id || now.title !== activeNote.title || now.content !== activeNote.content) throw err;
+        expected = now.updated_at; // only its pin, folder or project changed, not the text
+        return save();
+      });
       if (activeNote && activeNote.id === saved.id) {
         activeNote = saved;
         expectedUpdatedAt = saved.updated_at;

@@ -2,6 +2,8 @@
 import io
 import json
 import sqlite3
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 
@@ -250,3 +252,33 @@ def test_settings_in_a_backup_are_checked_like_any_other(full):
         data = backup.collect(User.query.one().id)
     data["settings"]["kairos"]["plan"] = {"work_start": "18:00", "work_end": "09:00"}
     assert send(client, "restore", backup.encrypt(json.loads(json.dumps(data)), PASSWORD)).status_code == 400
+
+
+def test_a_double_click_counts_once(tmp_path):
+    """The same change sent twice at the same moment, as on a busy computer: no error, and nothing is there twice."""
+    app = create_app({"TESTING": True, "WTF_CSRF_ENABLED": False, "RATELIMIT_ENABLED": False, "BACKUP_DIR": tmp_path / "copies",
+                      "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path / 'x.db'}", "DB_KEY_FILE": str(tmp_path / ".db.key.dpapi")})
+    windows = [app.test_client(), app.test_client()]
+    signup(windows[0])
+    login_as(app, windows[1], 1)
+
+    def twice(method, path, body):
+        together = threading.Barrier(2)
+
+        def press(window):
+            together.wait()
+            return window.open(path, method=method, json=body).status_code
+
+        with ThreadPoolExecutor(2) as pool:
+            return max(pool.map(press, windows))
+
+    [habit] = windows[0].post("/api/habits", json={"name": "Read"}).get_json()
+    for n in range(1, 10):
+        assert twice("PUT", f"/api/habits/{habit['id']}/days/2026-12-0{n}?today={MON}", {"done": True}) == 200
+        gym = make(windows[0], f"Gym {n}", recurrence="daily")
+        assert twice("PATCH", f"/api/tasks/{gym['id']}", {"completed": True}) == 200
+        assert twice("POST", "/api/notes/daily", {"date": f"2026-12-0{n}"}) == 201
+    assert len(windows[0].get("/api/tasks").get_json()) == 18  # each one and its next day
+    assert len([n for n in windows[0].get("/api/notes").get_json() if n["title"].startswith("2026-12-0")]) == 9
+    with app.app_context():
+        db.engine.dispose()

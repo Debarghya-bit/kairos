@@ -4,10 +4,11 @@ import os
 import secrets
 import shutil
 import sys
+import threading
 from datetime import date
 from pathlib import Path
 
-from flask import Flask
+from flask import Flask, g, request
 from sqlalchemy import text
 
 from windows import site_blocker
@@ -190,6 +191,21 @@ def create_app(test_config=None):
         purge_all_sessions,
         validate_request_session,
     )
+
+    # One change at a time. Many changes look first and then write, so without this a double click could
+    # fail, or make two notes for one day.
+    turn = threading.Lock()
+
+    @app.before_request
+    def take_turn():
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            turn.acquire()
+            g.has_turn = True
+
+    @app.teardown_request
+    def end_turn(_error):
+        if g.pop("has_turn", False):
+            turn.release()
 
     app.before_request(validate_request_session)
     app.before_request(check_account_header)

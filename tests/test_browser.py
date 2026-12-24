@@ -262,6 +262,21 @@ WENT_WRONG = r"""
   await click('#outgoing-links .wikilink:not(.is-unresolved)');
   await until('the linked note', `document.querySelector('#note-title').value === ${JSON.stringify(target.title)}`);
 
+  // Pinning a note makes a new version of it. What is typed at that moment is saved without a question about it.
+  await js(`{
+    const real = fetch;
+    window.fetch = async (path, options) => {
+      const answer = await real(path, options);
+      if (/"pinned"/.test(options?.body)) await new Promise(done => setTimeout(done, 300));
+      return answer;
+    };
+  }`);
+  await click('#note-pin-btn');
+  await type('#notepad', 'Typed meanwhile');
+  await until('it is saved', `fetch('/api/notes/${target.id}').then(r => r.json()).then(note => note.pinned && note.content === 'Typed meanwhile')`);
+  same('one save was not up to date', problems.splice(0).map(text => /409/.test(text)), [true]);
+  same('no question', await js(`document.querySelector('#note-conflict-bar').hidden`), true);
+
   // Without animations the graph stands still at once.
   await js(`document.documentElement.dataset.motion = 'off'`);
   await click('#notes-graph-toggle');
